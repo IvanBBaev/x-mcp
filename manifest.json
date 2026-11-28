@@ -45,6 +45,7 @@
         "X_MCP_DAILY_BUDGET": "${user_config.daily_budget}",
         "X_MCP_MONTHLY_BUDGET": "${user_config.monthly_budget}",
         "X_MCP_SPEND_LEDGER_FILE": "${user_config.spend_ledger_file}",
+        "X_MCP_AUDIT_FILE": "${user_config.audit_file}",
         "X_MCP_ALLOW_PROXY": "${user_config.allow_proxy}"
       }
     }
@@ -187,6 +188,12 @@
       "type": "string",
       "title": "Spend ledger file",
       "description": "Path of the persisted spend ledger. Empty = off unless a daily or monthly budget is set (then ~/.config/x-mcp/spend-ledger.jsonl).",
+      "default": ""
+    },
+    "audit_file": {
+      "type": "string",
+      "title": "Write audit file",
+      "description": "Path of the write audit log: one JSON line per write-tool call (outcome, cost, ids; never text). Empty = off.",
       "default": ""
     },
     "allow_proxy": {

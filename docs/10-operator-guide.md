@@ -358,6 +358,25 @@ the same file:
 - **Resetting.** Delete or truncate the file; every process starts again from the new
   contents. `x_usage_get` reports the totals as `spend_ledger`.
 
+**Write audit log** (opt-in). `X_MCP_AUDIT_FILE=<path>` (`~` expanded, no default) appends
+one JSON line per call of a write tool, whatever happened to it:
+
+```json
+{"ts":"2026-11-28T10:00:00.000Z","tool":"x_dm_send","cell":"write:dm","outcome":"ok","cost_usd":0.015,"target":{"participant":"777"},"result":{"conversation_id":"9-777","event_id":"1900000000000000009"},"profile":"work","pid":4242}
+```
+
+- **Outcomes.** `ok` (settled cost, result ids), `refused` (stopped locally before anything
+  was sent: schema, policy, budget, rate-limit window; cost 0), `failed` (failed after a
+  request was sent; the charged cost), `dry_run` (cost 0). Reads are not recorded.
+- **Ids only.** Lines carry the tool, policy cell, outcome, error class, cost, `action` and
+  numeric ids. Never post or DM text, handles, URLs, names, paths or tokens.
+- **Safe to share across processes.** Append-only, one write per line, `0600`. Use `pid`
+  and `profile` to tell processes and accounts apart.
+- **Never blocks a call.** If the file cannot be written the call proceeds; one stderr
+  warning names the error code.
+- **Reading it.** `jq -c 'select(.outcome != "ok")' audit.jsonl` lists refusals and
+  failures; rotate it by moving the file away (the next event creates a new one).
+
 ## 6. Env recipes
 
 The full variable table is in the [README](../README.md#environment-variables); docs/02 §4

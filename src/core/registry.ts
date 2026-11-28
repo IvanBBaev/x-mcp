@@ -27,6 +27,8 @@
 // real modules, tests wire fakes. `core` stays pure — all non-determinism/side-effects flow
 // through `Ports`, the injected gates, and the `EndpointInvoker` from `ToolContext`.
 
+import type { AuditEvent, AuditOutcome, AuditSink } from './audit.js';
+import { auditAction, auditErrorClass, isAuditedCell, resultIds, targetIds } from './audit.js';
 import type { Ports } from './ports.js';
 import { POLICY_CELLS } from './tooldef.js';
 import type { ResolveCache } from './resolve.js';
@@ -86,8 +88,12 @@ export interface BudgetReservation {
  * tool call produce exactly one charge.
  */
 export interface BudgetGate {
-  /** `tool` is the called tool's name, for per-tool attribution; it never changes the price. */
-  check(estimate: CostEstimate, tool?: string): void;
+  /**
+   * `tool` is the called tool's name, for per-tool attribution; it never changes the price.
+   * A gate that charges here may return the reservation it took: the write audit (Q16)
+   * reports it as the charge of a call that fails after sending. Returning nothing is valid.
+   */
+  check(estimate: CostEstimate, tool?: string): BudgetReservation | void;
   reserve(estimate: CostEstimate, units?: number): BudgetReservation;
   /**
    * Hand back the reservation `check` took for a call whose handler failed BEFORE it sent a
@@ -146,6 +152,13 @@ export interface RegistryDeps {
    * refusal (mapped by api/errors) is the only signal.
    */
   readonly credentialMode?: CredentialMode;
+  /**
+   * The write audit (Q16, docs/07 §22). When it is set, every call of a write tool (any cell
+   * that is not `read:*`) reports one event once it has ended, whatever the outcome. The sink
+   * is called after the outcome is fixed and inside a guard, so it can neither fail nor
+   * change a call (AUDIT-6).
+   */
+  readonly audit?: AuditSink;
 }
 
 // --- Per-call and projection shapes --------------------------------------------------
@@ -282,6 +295,36 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       // An unknown tool name is a malformed request (the name is an argument).
       throw validationError(`Unknown tool "${name}".`);
     }
+    const audit = deps.audit;
+    if (audit === undefined || !isAuditedCell(tool.policy)) return run(tool, rawInput, ctx, {});
+
+    // Q16 — the write audit. `run` fills the trace in as the call advances, so the event can
+    // tell a local refusal from a failure after sending, and name what was charged.
+    const trace: CallTrace = {};
+    try {
+      const result = await run(tool, rawInput, ctx, trace);
+      emitAudit(audit, tool, trace, trace.dryRun === true ? 'dry_run' : 'ok', {
+        cost_usd: trace.dryRun === true ? 0 : result.meta.cost_usd,
+        data: result.data,
+      });
+      return result;
+    } catch (err) {
+      const failed = trace.sent === true;
+      emitAudit(audit, tool, trace, failed ? 'failed' : 'refused', {
+        cost_usd: failed ? (trace.charged?.cost_usd ?? 0) : 0,
+        error: err,
+      });
+      throw err;
+    }
+  };
+
+  const run = async (
+    tool: AnyToolDef,
+    rawInput: unknown,
+    ctx: CallContext,
+    trace: CallTrace,
+  ): Promise<ToolResult> => {
+    const name = tool.name;
 
     // (0) MCP-7: a call the host already cancelled does NOTHING — no validation, no gate,
     //     no handler, no reservation. It leaves as a typed error like every other refusal.
@@ -298,6 +341,7 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       throw validationError(`Invalid input for "${name}": ${detail}`);
     }
     const input: unknown = parsed.data;
+    trace.input = input;
 
     // (2) policy check (POL-1/POL-2/POL-7). Denied tools stay LISTED but the call is terminal;
     //     the gate owns the message so no unlock hint leaks for sensitive cells (SEC-F10).
@@ -336,10 +380,12 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
         throw apiError(`Dry run for "${tool.name}" is unavailable: the budget gate cannot quote.`);
       }
       const quote = deps.budget.quote(estimate);
+      trace.dryRun = true;
       return previewResult(runPreviewer(tool, input, ctx), estimate, quote);
     }
 
-    deps.budget.check(estimate, tool.name);
+    const charged = deps.budget.check(estimate, tool.name);
+    if (charged !== undefined) trace.charged = charged;
 
     // (5) invoke the handler through its ToolContext (the only place a handler ever runs).
     //     A handler that throws BEFORE its first request left through the invoker refused
@@ -358,7 +404,8 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     try {
       output = await invokeHandler(tool, input, buildToolContext(ctx, invoker.http), ctx.signal);
     } catch (err) {
-      if (!invoker.sent()) deps.budget.release?.(estimate);
+      if (invoker.sent()) trace.sent = true;
+      else deps.budget.release?.(estimate);
       throw err;
     }
 
@@ -387,6 +434,52 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     listForMcp,
     call,
   };
+}
+
+// --- Write audit (Q16) ---------------------------------------------------------------
+
+/** What `run` learned about one call, for its audit event. Written only by `run`. */
+interface CallTrace {
+  /** The validated input, once step 1 passed. */
+  input?: unknown;
+  /** The reservation step 4 took, when the gate returned one. */
+  charged?: BudgetReservation;
+  /** The handler failed after handing at least one request to its invoker. */
+  sent?: boolean;
+  /** The call returned a dry-run preview. */
+  dryRun?: boolean;
+}
+
+/**
+ * Build and hand over one audit event. Ids come only from the validated input and the result
+ * data, through core/audit's id-only filter; an error is reduced to its class. A throwing
+ * sink is swallowed here: the audit records the call and is never a part of it (AUDIT-6).
+ */
+function emitAudit(
+  sink: AuditSink,
+  tool: AnyToolDef,
+  trace: CallTrace,
+  outcome: AuditOutcome,
+  end: { cost_usd: number; data?: unknown; error?: unknown },
+): void {
+  try {
+    const target = trace.input === undefined ? undefined : targetIds(trace.input);
+    const action = trace.input === undefined ? undefined : auditAction(trace.input);
+    const result = outcome === 'ok' ? resultIds(end.data) : undefined;
+    const event: AuditEvent = {
+      tool: tool.name,
+      cell: tool.policy,
+      outcome,
+      ...(end.error !== undefined ? { error: auditErrorClass(end.error) } : {}),
+      cost_usd: end.cost_usd,
+      ...(action !== undefined ? { action } : {}),
+      ...(target !== undefined ? { target } : {}),
+      ...(result !== undefined ? { result } : {}),
+    };
+    sink.record(event);
+  } catch {
+    // AUDIT-6: never fail or alter the call because the audit could not be written.
+  }
 }
 
 // --- Credential mode (AUTH-17, OD-1) -------------------------------------------------

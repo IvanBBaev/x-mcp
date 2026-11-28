@@ -130,6 +130,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_DAILY_BUDGET` | — (no cap) | Persisted spend cap per **UTC day**, USD; operator-set and model-immutable. Setting it turns the spend ledger on (§7, [07 §21](07-corner-cases.md) LEDGER-*) |
 | `X_MCP_MONTHLY_BUDGET` | — (no cap) | Persisted spend cap per **UTC month**, USD; turns the spend ledger on. A daily cap above it is accepted with a warning (LEDGER-10) |
 | `X_MCP_SPEND_LEDGER_FILE` | resolved (`<config dir>/x-mcp/spend-ledger.jsonl`) | Path of the append-only spend ledger; setting it alone turns the ledger on, uncapped. Give each profile/account its own file to keep their totals apart |
+| `X_MCP_AUDIT_FILE` | — (off) | Opt-in append-only JSONL write audit: one line per write-tool call (`ok`/`refused`/`failed`/`dry_run`, cost, ids only — never text). No default path ([07 §22](07-corner-cases.md) AUDIT-*) |
 | `X_MCP_AVAILABILITY` | conservative (none) | Which account-gated surface is reachable; gates only `pilot`/`premium-user`/`enterprise` tool registration (archive & `user_search` are `app+user`, budget-guarded), surfaced in `auth_status`. Value vocabulary is defined by [01](01-api-landscape.md) (WP-0.10) |
 | `X_MCP_MEDIA_DIR` | — (default-deny) | **Required** for `media_upload`; every upload must `realpath` inside it (SEC-T9/MEDIA-5) |
 | `X_MCP_PROFILES_FILE` | — | JSON file defining multiple named accounts (work/personal/bot) |
@@ -439,6 +440,14 @@ X-F4; cases COST-1…7):
   releases it to $0. Same `warn`/`hard` semantics; a ledger I/O failure fails closed in
   `hard` and warns in `warn`. The cross-process check is not a lock — a hard cap may be
   overshot by at most one in-flight reservation per other process ([07 §21](07-corner-cases.md)).
+- **Write audit (Q16, opt-in).** With `X_MCP_AUDIT_FILE` set, the registry hands an
+  `AuditSink` one event per call of a write tool (every non-`read:*` cell) once the call has
+  ended: `ok` with the settled cost, `refused` (anything before a request left; cost 0),
+  `failed` (after a send; the cost charged at check) or `dry_run` (cost 0). `core/audit`
+  reduces the input and result to digit ids under id-shaped keys, so no text can reach the
+  line; `api/auditlog` appends it with one `O_APPEND` write (0600, never through a symlink).
+  A failing write never fails the call: one stderr warning, by error code
+  ([07 §22](07-corner-cases.md)).
 - **Reads are priced per resource returned, writes per request** ([01 §3.1](01-api-landscape.md)).
   A handler reports how many billable resources its response carried (`ToolOutput.units`);
   the registry hands that count to the budget's settle step, and the price is

@@ -97,6 +97,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_DAILY_BUDGET',
   'X_MCP_MONTHLY_BUDGET',
   'X_MCP_SPEND_LEDGER_FILE',
+  'X_MCP_AUDIT_FILE',
   'X_MCP_AVAILABILITY',
   'X_MCP_MEDIA_DIR',
   'X_MCP_PROFILES_FILE',
@@ -168,6 +169,11 @@ export interface Config {
   readonly availability: readonly AvailabilityClass[];
   /** Resolved media root (`~` expanded); absent → uploads default-deny (SEC-T9). */
   readonly mediaDir?: string;
+  /**
+   * The write-audit JSONL file (`X_MCP_AUDIT_FILE`, `~` expanded; Q16, docs/07 §22). Opt-in:
+   * absent → no audit is written.
+   */
+  readonly auditFile?: string;
   readonly profile?: ProfileSelection;
   readonly baseUrl: string;
   readonly allowInsecureBaseUrl: boolean;
@@ -502,6 +508,7 @@ const EnvObject = z.object({
   X_MCP_DAILY_BUDGET: usdAmountField('X_MCP_DAILY_BUDGET').optional(),
   X_MCP_MONTHLY_BUDGET: usdAmountField('X_MCP_MONTHLY_BUDGET').optional(),
   X_MCP_SPEND_LEDGER_FILE: z.string().optional(),
+  X_MCP_AUDIT_FILE: z.string().optional(),
   X_MCP_AVAILABILITY: availabilityField().optional(),
   X_MCP_MEDIA_DIR: z.string().optional(),
   X_MCP_PROFILES_FILE: z.string().optional(),
@@ -802,6 +809,7 @@ export function parseConfig(
     X_MCP_DAILY_BUDGET: normTrim(env.X_MCP_DAILY_BUDGET),
     X_MCP_MONTHLY_BUDGET: normTrim(env.X_MCP_MONTHLY_BUDGET),
     X_MCP_SPEND_LEDGER_FILE: norm(env.X_MCP_SPEND_LEDGER_FILE),
+    X_MCP_AUDIT_FILE: norm(env.X_MCP_AUDIT_FILE),
     X_MCP_AVAILABILITY: normTrim(env.X_MCP_AVAILABILITY),
     X_MCP_MEDIA_DIR: norm(env.X_MCP_MEDIA_DIR),
     X_MCP_PROFILES_FILE: norm(env.X_MCP_PROFILES_FILE),
@@ -904,6 +912,8 @@ export function parseConfig(
     tokenKeychain,
   );
   const mediaDir = d.X_MCP_MEDIA_DIR !== undefined ? expandTilde(d.X_MCP_MEDIA_DIR) : undefined;
+  // Q16 — the write audit is opt-in and has no default path (AUDIT-1).
+  const auditFile = d.X_MCP_AUDIT_FILE !== undefined ? expandTilde(d.X_MCP_AUDIT_FILE) : undefined;
   const profile: ProfileSelection | undefined =
     d.X_MCP_PROFILES_FILE !== undefined && profileName !== undefined
       ? { file: expandTilde(d.X_MCP_PROFILES_FILE), name: profileName }
@@ -966,6 +976,7 @@ export function parseConfig(
     budget,
     availability: toAvailability(d.X_MCP_AVAILABILITY),
     ...(mediaDir !== undefined ? { mediaDir } : {}),
+    ...(auditFile !== undefined ? { auditFile } : {}),
     ...(profile !== undefined ? { profile } : {}),
     baseUrl,
     allowInsecureBaseUrl,

@@ -10,6 +10,14 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- Write audit log (opt-in): `X_MCP_AUDIT_FILE` appends one JSON line per call of a write
+  tool — `ok` (settled cost and the ids it created), `refused` (stopped locally before
+  anything was sent; cost 0), `failed` (failed after sending; the charged cost) or `dry_run`
+  — with the tool, policy cell, error class, `action`, target ids, profile and pid. Lines
+  carry digit ids only, never post or DM text, handles, URLs, names or tokens. The file is
+  append-only (`0600`, one write per line, never through a symlink), safe to share across
+  processes, and a failure to write it never fails a call (one stderr warning). Reads are
+  not recorded. `tools/list` +0 B. docs/07 AUDIT-1..7.
 - Persisted spend ledger (opt-in): `X_MCP_DAILY_BUDGET` and `X_MCP_MONTHLY_BUDGET` cap the
   local spend estimate per UTC day and UTC month, and `X_MCP_SPEND_LEDGER_FILE` sets where it
   is kept (default `spend-ledger.jsonl` in the x-mcp config directory). Any of the three

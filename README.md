@@ -201,6 +201,7 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_DAILY_BUDGET` | | | Persisted spend cap per UTC day, USD. Turns the spend ledger on. |
 | `X_MCP_MONTHLY_BUDGET` | | | Persisted spend cap per UTC month, USD. Turns the spend ledger on. |
 | `X_MCP_SPEND_LEDGER_FILE` | OS-resolved | | Path of the spend ledger (`~` expanded). Setting it turns the ledger on, uncapped. |
+| `X_MCP_AUDIT_FILE` | | | Write audit log (`~` expanded): one JSON line per write-tool call — outcome, cost and ids only, never text. Unset = off. |
 | `X_MCP_AVAILABILITY` | | | Comma-separated availability classes to enable (`pilot`, `premium-user`, `enterprise`). |
 | `X_MCP_MEDIA_DIR` | | | Directory uploads must `realpath` inside (media default-deny). |
 | `X_MCP_PROFILES_FILE` | | | Multi-account profiles file. |

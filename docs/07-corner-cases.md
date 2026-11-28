@@ -956,3 +956,61 @@ parameter; `x_usage_get` gains an optional `spend_ledger` block (outputSchema on
   larger than the monthly cap is accepted with a startup warning (it can never be reached
   first). `~` in the file path is expanded. No tool or parameter can change a cap; profiles
   share the default file unless each sets its own `X_MCP_SPEND_LEDGER_FILE`.
+
+## 22. AUDIT — Write audit log *(Q16, Phase 4)*
+
+`[Q16]` = the Q16 item (owner pick 2026-11-28, feature analysis 4 D1). An opt-in,
+append-only JSONL record of every call of a write tool, whatever its outcome, so an operator
+can answer "what did the agent do on this account" after the fact. One variable:
+`X_MCP_AUDIT_FILE`. The event and its id-only filter are in `core/audit` (no I/O), the
+emission in `core/registry`, persistence in `api/auditlog`, wiring in `mcp/compose`. It adds
+no tool, no parameter and no output field (0 B `tools/list`).
+
+- **AUDIT-1 — Off by default** `P3` `[Q16]`
+  Without `X_MCP_AUDIT_FILE` (or with an empty value, as an MCPB host passes for an unset
+  option) no sink is built and nothing is written. There is no default path: the audit
+  exists only where the operator asked for it. `~` in the path is expanded.
+
+- **AUDIT-2 — One event per write call, none for reads** `P3` `[Q16]`
+  Every tool whose policy cell is not `read:*` (all `write:*` and `destructive:*` cells)
+  yields exactly one event when its call ends. A line is
+  `{"ts","tool","cell","outcome","error"?,"cost_usd","action"?,"target"?,"result"?,"profile"?,"pid"}`:
+  `target` holds the ids the validated input named (`participant`, `reply_to_id`,
+  `media_ids`, a `post`/`user` given as an id…), `result` the ids the result carried (the
+  created post's `id`, a thread's `posts.id`, a DM's `conversation_id` and `event_id`, a new
+  `list_id`…), `action` the enum of a `*_set` tool. Reads and unknown tool names are never
+  recorded. A thread that stops part-way returns normally, so it is `ok`, and `result`
+  lists the posts that were created.
+
+- **AUDIT-3 — Ids and enums only, never content** `P1` `[Q16]`
+  An event never carries post or DM text, titles, names, descriptions, bios, handles, URLs,
+  file paths, tokens or any third-party content (docs/04 §6). The filter works by shape: a
+  value is kept only when it is an all-digits id (or a `<id>-<id>` DM conversation id) under
+  an id-shaped key (`id`, `ids`, `*_id`, `*_ids`, or `post`/`user`/`participant`), so a
+  handle or URL given as a target is dropped, and a field a future tool adds cannot leak.
+  An error is reduced to its class (`policy`, `budget`, `forbidden`…), never its message.
+  At most 25 ids per key and 12 keys, one level of nesting.
+
+- **AUDIT-4 — Refusals and dry runs are recorded at zero cost** `P3` `[Q16]`
+  A call refused before anything was sent — schema, policy, credential mode, rate-limit
+  window, hard budget or ledger cap, or a handler's own local refusal — is `refused` with its
+  error class and `cost_usd: 0`. A dry run (Q14) is `dry_run` with `cost_usd: 0` and no
+  `result`. A successful call is `ok` with the settled cost the result's `meta.cost_usd`
+  reports.
+
+- **AUDIT-5 — Failures after sending keep their charge; append-only, multi-process** `P3` `[Q16]`
+  A call that failed after a request left the process (a 403 from X, a 5xx, a transport
+  error) is `failed` with its error class and the cost charged at check time (INT-2). Each
+  event is ONE `write` on a file opened `O_APPEND`, created `0600` in a `0700` directory,
+  so several server processes can share one file without losing or splitting lines. `pid`
+  and `profile` tell them apart.
+
+- **AUDIT-6 — The audit never fails a call** `P2` `[Q16]`
+  If the file cannot be written (`EACCES`, `ENOSPC`, `ELOOP`…), the call's result or error
+  is unchanged, one stderr warning names the error code (never the path), and later events
+  are still attempted without further warnings. A sink that throws is swallowed by the
+  registry as well.
+
+- **AUDIT-7 — Never through a symlink** `P3` `[Q16]`
+  The file is opened with `O_NOFOLLOW` where the platform has it; a symlink at the path is
+  an append failure (AUDIT-6), and the link's target is not written.

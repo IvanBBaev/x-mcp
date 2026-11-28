@@ -9,6 +9,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 
+import { createFileAuditSink } from '../api/auditlog.js';
 import { mapHttpError } from '../api/errors.js';
 import { createHttpClient } from '../api/http.js';
 import type { AuthorizationProvider, ErrorMapper } from '../api/http.js';
@@ -19,10 +20,12 @@ import { createRateLimitTracker, rateLimitKey } from '../api/ratelimit.js';
 import type { RateLimitTracker } from '../api/ratelimit.js';
 import { createHandleLookup } from '../api/endpoints/users.js';
 import { createFileLedgerStore } from '../api/spendledger.js';
+import type { AuditSink } from '../core/audit.js';
 import { createSessionBudget, createSpendByTool } from '../core/budget.js';
 import type { SessionBudget } from '../core/budget.js';
 import type { Config } from '../core/config.js';
 import { createSpendLedger } from '../core/ledger.js';
+import { formatLogLine } from '../core/log.js';
 import type { LedgerStore, SpendLedger } from '../core/ledger.js';
 import { resolvePolicy } from '../core/policy.js';
 import type { Clock, Dispatcher, Ports, Random, Sleep, TokenStore } from '../core/ports.js';
@@ -152,6 +155,10 @@ export interface ComposeOverrides {
   readonly tokenFilePermissionAlreadyReported?: boolean;
   /** Q15 — replaces the file-backed spend-ledger store; used only when the ledger is on. */
   readonly ledgerStore?: LedgerStore;
+  /** Q16 — replaces the file-backed write-audit sink; used only when `auditFile` is set. */
+  readonly auditSink?: AuditSink;
+  /** Runtime stderr notices (the audit's one failure warning); default: a CFG-5 JSON line. */
+  readonly warn?: (message: string) => void;
 }
 
 /** Everything the entrypoint (and the integrator) needs a handle on. */
@@ -338,6 +345,26 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
             : {}),
         });
 
+  // Q16 — the write audit, only when the operator configured a file (AUDIT-1). Its one failure
+  // notice goes to stderr like every other runtime warning, and not at all under `silent`.
+  const warn =
+    overrides.warn ??
+    ((message: string): void => {
+      if (config.logLevel === 'silent') return;
+      process.stderr.write(
+        `${formatLogLine('warn', message, new Date(clock.now()).toISOString())}\n`,
+      );
+    });
+  const audit: AuditSink | undefined =
+    config.auditFile === undefined
+      ? undefined
+      : (overrides.auditSink ??
+        createFileAuditSink(config.auditFile, {
+          now: () => clock.now(),
+          warn,
+          ...(config.profile !== undefined ? { profile: config.profile.name } : {}),
+        }));
+
   const session = createSessionProvider(config, policy);
   // WP-3.3 bridge: the media package's per-segment events reach the client as
   // notifications/progress, but only for a tools/call that sent a progressToken — the
@@ -396,6 +423,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     // AUTH-17 / OD-1: a call whose endpoint cannot take this process's credential is refused
     // locally, before the budget charge. The tools stay registered (no surface change).
     credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
+    ...(audit !== undefined ? { audit } : {}),
   });
 
   const resolver = {

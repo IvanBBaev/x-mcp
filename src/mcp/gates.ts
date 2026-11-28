@@ -99,6 +99,7 @@ export function createBudgetGate(
         ...(held !== undefined ? { ledger: held } : {}),
       });
       attribute(tool, meta.cost_usd);
+      return meta;
     },
     reserve(estimate, units) {
       const held = reserved.get(estimate);

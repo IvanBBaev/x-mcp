@@ -830,3 +830,16 @@ test('LEDGER-10: the three ledger variables are known (no CFG-8 unknown-variable
   });
   assert.ok(!cfg.warnings.some((w) => /unknown/i.test(w)));
 });
+
+// --- Q16: write audit (docs/07 §22 AUDIT-1) ------------------------------------------
+
+test('AUDIT-1: the write audit is off by default and for an empty value', () => {
+  assert.equal(Object.hasOwn(parseConfig({}), 'auditFile'), false);
+  assert.equal(Object.hasOwn(parseConfig({ X_MCP_AUDIT_FILE: '  ' }), 'auditFile'), false);
+});
+
+test('AUDIT-1: X_MCP_AUDIT_FILE turns the audit on with ~ expanded and is a known variable', () => {
+  const cfg = parseConfig({ X_MCP_AUDIT_FILE: '~/x/audit.jsonl' });
+  assert.equal(cfg.auditFile, path.join(os.homedir(), 'x/audit.jsonl'));
+  assert.ok(!cfg.warnings.some((w) => /unknown/i.test(w)));
+});

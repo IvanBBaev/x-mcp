@@ -125,6 +125,10 @@ controls are:
   environment; the model cannot raise or disable them, and every result reports `cost_usd`
   and the running session total. The spend ledger file is created `0600` in a `0700`
   directory and is never opened through a symlink.
+- **Write audit log (opt-in).** `X_MCP_AUDIT_FILE` records every write-tool call — allowed,
+  refused or failed — as one JSON line of ids, outcome and cost. It never contains post or
+  DM text, handles, URLs, names or tokens, is created `0600`, is never opened through a
+  symlink, and a failure to write it never blocks a call.
 
 ## Hardened defaults
 

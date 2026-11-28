@@ -387,6 +387,11 @@ result — then states plainly what these controls do **not** do.
   error before it is logged, so a verbatim error dump cannot leak the token.
 - **Strip the request query string** from `debug`-path logs — it can carry search terms
   and ids (third-party content, REND-7).
+- **The write audit is not a log layer.** `X_MCP_AUDIT_FILE` (Q16, opt-in) records one line
+  per write-tool call in an operator-chosen file — never on stdout or stderr — and obeys the
+  never-logged rule above by construction: only the tool, policy cell, outcome, error class,
+  cost, `action` and digit-only ids pass its filter, never text, handles, URLs, names,
+  paths or tokens ([07 §22](07-corner-cases.md) AUDIT-3).
 - No telemetry, no phone-home. The `npm audit` gate in `check` guards the supply chain; the
   runtime dependency surface is kept deliberately small (canonical list in
   [02-architecture.md](02-architecture.md)).

@@ -39,6 +39,7 @@ import type {
   ToolHandler,
   XApiRequest,
 } from '../../src/core/tooldef.js';
+import type { AuditEvent } from '../../src/core/audit.js';
 import { makePorts } from '../helpers/index.js';
 
 // --- Fixtures & fakes ----------------------------------------------------------------
@@ -1223,4 +1224,119 @@ test('Q14: the previewer sees the call resolve cache', async () => {
   );
   assert.equal(seen, '42');
   assert.match(out.summary ?? '', /^Dry run: 0 requests previewed/);
+});
+
+// --- Q16: write audit (docs/07 §22 AUDIT-*) ------------------------------------------
+
+function auditDeps(events: AuditEvent[], over: Partial<RegistryDeps> = {}): RegistryDeps {
+  return { ...deps(over), audit: { record: (event) => events.push(event) } };
+}
+
+const charging: BudgetGate = {
+  check: () => ({ cost_usd: 0.015, session_total_usd: 0.015 }),
+  reserve: () => ({ cost_usd: 0.015, session_total_usd: 0.015 }),
+};
+
+test('AUDIT-2: an ok write records the settled cost, the input targets and the result ids', async () => {
+  const events: AuditEvent[] = [];
+  const tool = makeTool({
+    name: 'x_like_set',
+    policy: 'write:engagement',
+    input: z.object({ post: z.string(), action: z.string() }),
+    handler: () => Promise.resolve({ data: { post_id: '42', url: 'https://x.com/i/42' } }),
+  });
+  const reg = createRegistry([tool], auditDeps(events, { budget: charging }));
+  await reg.call('x_like_set', { post: '42', action: 'like' }, callCtx());
+  assert.deepEqual(events, [
+    {
+      tool: 'x_like_set',
+      cell: 'write:engagement',
+      outcome: 'ok',
+      cost_usd: 0.015,
+      action: 'like',
+      target: { post: '42' },
+      result: { post_id: '42' },
+    },
+  ]);
+});
+
+test('AUDIT-2: reads and unknown tool names record nothing', async () => {
+  const events: AuditEvent[] = [];
+  const reg = createRegistry(
+    [makeTool({ name: 'x_post_get', policy: 'read:content' })],
+    auditDeps(events),
+  );
+  await reg.call('x_post_get', {}, callCtx());
+  await rejected(reg.call('x_nope', {}, callCtx()));
+  assert.deepEqual(events, []);
+});
+
+test('AUDIT-4: a handler refusal before any send is refused at zero cost; an unexpected throw is `api`', async () => {
+  const events: AuditEvent[] = [];
+  const tool = makeTool({
+    name: 'x_media_upload',
+    policy: 'write:content',
+    handler: () => Promise.reject(new Error('boom')),
+  });
+  const reg = createRegistry([tool], auditDeps(events, { budget: charging }));
+  await assert.rejects(reg.call('x_media_upload', {}, callCtx()), /failed unexpectedly/);
+  assert.deepEqual(events, [
+    {
+      tool: 'x_media_upload',
+      cell: 'write:content',
+      outcome: 'refused',
+      error: 'api',
+      cost_usd: 0,
+    },
+  ]);
+});
+
+test('AUDIT-5: a handler failure after a send is failed and keeps the charge taken at check', async () => {
+  const events: AuditEvent[] = [];
+  const tool = makeTool({
+    name: 'x_post_create',
+    policy: 'write:content',
+    handler: async (_input, ctx) => {
+      await ctx.http.send({ method: 'POST', path: '/2/tweets' });
+      return { data: {} };
+    },
+  });
+  const reg = createRegistry([tool], auditDeps(events, { budget: charging }));
+  await assert.rejects(reg.call('x_post_create', {}, callCtx()));
+  assert.deepEqual(
+    events.map((e) => [e.outcome, e.error, e.cost_usd]),
+    [['failed', 'api', 0.015]],
+  );
+});
+
+test('AUDIT-5: a gate whose check returns nothing reports a failed call at zero cost', async () => {
+  const events: AuditEvent[] = [];
+  const tool = makeTool({
+    name: 'x_post_create',
+    policy: 'write:content',
+    handler: async (_input, ctx) => {
+      await ctx.http.send({ method: 'POST', path: '/2/tweets' });
+      return { data: {} };
+    },
+  });
+  const reg = createRegistry([tool], auditDeps(events));
+  await assert.rejects(reg.call('x_post_create', {}, callCtx()));
+  assert.equal(events[0]?.outcome, 'failed');
+  assert.equal(events[0]?.cost_usd, 0);
+});
+
+test('AUDIT-6: a throwing sink changes neither a successful call nor a refusal', async () => {
+  const tool = makeTool({ name: 'x_post_create', policy: 'write:content' });
+  const reg = createRegistry([tool], {
+    ...deps(),
+    audit: {
+      record: () => {
+        throw new Error('disk full');
+      },
+    },
+  });
+  const out = await reg.call('x_post_create', {}, callCtx());
+  assert.deepEqual(out.data, { ok: true });
+  const err = await rejected(reg.call('x_post_create', 'not an object', callCtx()));
+  assert.equal(err.kind, 'validation');
 });

@@ -146,6 +146,12 @@
           "format": "string"
         },
         {
+          "name": "X_MCP_AUDIT_FILE",
+          "description": "Path of the opt-in write audit log: one JSON line per write-tool call, ids and outcome only.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "X_MCP_ALLOW_PROXY",
           "description": "Set to 1 to mark a Node env-proxying HTTP(S) proxy as trusted and silence the startup warning.",
           "isRequired": false,
