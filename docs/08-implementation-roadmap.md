@@ -185,6 +185,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > Spend ledger (2026-11-26, Q15, 1b175aa): the optional `spend_ledger` block in
 > `x_usage_get`'s outputSchema adds 611 B, to **77,015 B** (2,985 B of headroom).
+>
+> Write audit log (2026-11-28, Q16, 6628435): no tool, parameter or schema change, +0 B
+> (**77,015 B**).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -268,6 +271,18 @@ UTC month, so the totals survive restarts and are shared by every process on tha
 `warn`/`hard` semantics, fail-closed in `hard` on I/O errors, and dry runs quote against it.
 No tool or parameter was added. docs/07 LEDGER-1..10. `tools/list` +611 B, to **77,015 B**;
 model-visible +0 B (**40,105 B** of 44,000 B).
+
+**Write audit log shipped 2026-11-28 (queue Q16, 6628435; owner pick 2026-11-28):**
+`X_MCP_AUDIT_FILE` turns on an append-only JSONL audit with one line per call of a write tool
+(every cell that is not `read:*`): timestamp, tool, policy cell, outcome (`ok`/`dry_run`/
+`refused`/`failed`), target and result ids, error class, cost, profile and process id. It
+never records post/DM text, handles, URLs, names or tokens (docs/04 §6). `core/audit` holds
+the id-only filter (no I/O), `api/auditlog` the file (`0600` in a `0700` directory,
+`O_APPEND`, `O_NOFOLLOW`, one write per line, so concurrent processes interleave whole lines).
+Refusals and dry runs are recorded at $0, a failure after a send keeps its charge. A failing
+audit write never fails the call; it warns once on stderr by error code. Reads are not
+audited. No tool or parameter was added. docs/07 AUDIT-1..7. `tools/list` +0 B
+(**77,015 B**); model-visible +0 B (**40,105 B** of 44,000 B).
 
 ---
 
