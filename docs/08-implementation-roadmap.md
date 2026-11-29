@@ -191,6 +191,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > Write-rate guard (2026-11-29, Q19, a3f6e6b): no tool, parameter or schema change, +0 B
 > (**77,015 B**).
+>
+> Human write confirmation (2026-11-29, Q18, 097cd4b): no tool, parameter or schema change,
+> +0 B (**77,015 B**).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -302,6 +305,22 @@ closed. Dry runs report `write_limits` without counting; `x_usage_get` shows the
 Documented limits: up to 2× an hourly cap across the top of an hour, an overshoot of at most
 one call per other process. No tool or parameter was added. docs/07 WRATE-1..9. `tools/list`
 +0 B (**77,015 B**); model-visible +0 B (**40,105 B** of 44,000 B).
+
+**Human write confirmation shipped 2026-11-29 (queue Q18, 097cd4b; owner pick 2026-11-28):**
+`X_MCP_CONFIRM_WRITES` (write cells or `all`) makes the chosen write calls wait for the
+human's yes over MCP elicitation (form mode, spec 2025-11-25; fact-checked against SDK
+1.32 `elicitation/create`). `core/confirm` holds the parsing, the message (tool, cell, quoted
+cost, every argument; invisible code points escaped, capped) and the typed refusals; the
+registry asks in step 3c, after every local check including the write-rate guard and a hard
+budget quote, before the charge and the first request; `mcp/server` builds the per-call
+channel only for a client that declared form elicitation (5-minute timeout, tied to the
+call's cancellation). Decline / cancel / timeout / client error is a `policy` refusal
+(`data.confirmation`) with nothing sent or charged and the write-rate slot released.
+`X_MCP_CONFIRM_FALLBACK` covers clients that cannot ask: `refuse` (default) or `proceed`
+with one stderr warning. Dry runs never ask. Not verified in any real client yet (H3 adds
+the optional step in docs/13 §7.2); a Claude Code `Elicitation` hook can auto-accept, and
+headless `claude -p` answers cancel. docs/07 CONFIRM-1..9. `tools/list` +0 B
+(**77,015 B**); model-visible +0 B (**40,105 B** of 44,000 B).
 
 ---
 
