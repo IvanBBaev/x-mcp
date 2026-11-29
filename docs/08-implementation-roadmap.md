@@ -188,6 +188,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > Write audit log (2026-11-28, Q16, 6628435): no tool, parameter or schema change, +0 B
 > (**77,015 B**).
+>
+> Write-rate guard (2026-11-29, Q19, a3f6e6b): no tool, parameter or schema change, +0 B
+> (**77,015 B**).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -283,6 +286,22 @@ Refusals and dry runs are recorded at $0, a failure after a send keeps its charg
 audit write never fails the call; it warns once on stderr by error code. Reads are not
 audited. No tool or parameter was added. docs/07 AUDIT-1..7. `tools/list` +0 B
 (**77,015 B**); model-visible +0 B (**40,105 B** of 44,000 B).
+
+**Write-rate guard shipped 2026-11-29 (queue Q19, a3f6e6b; owner pick 2026-11-28):**
+`X_MCP_WRITE_LIMITS` sets optional caps on write calls (every cell that is not `read:*`) per
+fixed UTC hour and UTC day, in total or per policy cell (`total=20/h,write:dm=5/d`), and
+`X_MCP_WRITE_COUNTER_FILE` where they are counted (default `write-counter.jsonl` next to the
+spend ledger; the file alone counts without a cap). `core/writerate` holds the logic (no
+I/O), `api/writecounter` the file, which shares the append-and-fold mechanics with the
+ledger through the new `api/jsonltail` (`0600`, `O_APPEND`, `O_NOFOLLOW`, folded per
+process, so counts survive restarts and are shared across processes). The registry checks
+and counts in step 3b, before cost resolution and the budget: a reached cap is a typed
+`rate-limit` refusal (operator fix, `reset_at`, `retry_after_seconds`) with nothing sent or
+charged, and a later local refusal releases the slot. With caps set an I/O failure fails
+closed. Dry runs report `write_limits` without counting; `x_usage_get` shows the counters.
+Documented limits: up to 2× an hourly cap across the top of an hour, an overshoot of at most
+one call per other process. No tool or parameter was added. docs/07 WRATE-1..9. `tools/list`
++0 B (**77,015 B**); model-visible +0 B (**40,105 B** of 44,000 B).
 
 ---
 
