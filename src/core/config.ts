@@ -34,6 +34,8 @@ import { z } from 'zod';
 
 import { CREDENTIAL_DOMAIN, isCredentialEgressHost } from './egress.js';
 import { validationError } from './errors.js';
+import { parseWriteLimits, writeLimitWarnings } from './writerate.js';
+import type { WriteLimit } from './writerate.js';
 import {
   AVAILABILITY_CLASSES,
   POLICY_CELLS,
@@ -79,6 +81,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const CONFIG_DIR = 'x-mcp';
 const TOKEN_FILE_NAME = 'tokens.json';
 const LEDGER_FILE_NAME = 'spend-ledger.jsonl';
+const WRITE_COUNTER_FILE_NAME = 'write-counter.jsonl';
 
 /** Every `X_MCP_*` variable the server recognizes; anything else warns (CFG-8). */
 const KNOWN_VARS: ReadonlySet<string> = new Set([
@@ -98,6 +101,8 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_MONTHLY_BUDGET',
   'X_MCP_SPEND_LEDGER_FILE',
   'X_MCP_AUDIT_FILE',
+  'X_MCP_WRITE_LIMITS',
+  'X_MCP_WRITE_COUNTER_FILE',
   'X_MCP_AVAILABILITY',
   'X_MCP_MEDIA_DIR',
   'X_MCP_PROFILES_FILE',
@@ -140,6 +145,12 @@ export interface BudgetConfig {
   readonly ledgerFile?: string;
 }
 
+/** The write-rate guard's config (Q19): the counter file and the operator's caps. */
+export interface WriteLimitsConfig {
+  readonly file: string;
+  readonly limits: readonly WriteLimit[];
+}
+
 /**
  * Coordinates of the active profile (CFG-3). The profile's own credentials, token file and
  * policy are resolved *into* the corresponding `Config` fields (`authMode`, `oauth2`,
@@ -174,6 +185,11 @@ export interface Config {
    * absent → no audit is written.
    */
   readonly auditFile?: string;
+  /**
+   * The persisted write-rate guard (Q19, docs/07 §23): on exactly when `X_MCP_WRITE_LIMITS`
+   * or `X_MCP_WRITE_COUNTER_FILE` is set (WRATE-1). `limits` empty → count only, never refuse.
+   */
+  readonly writeLimits?: WriteLimitsConfig;
   readonly profile?: ProfileSelection;
   readonly baseUrl: string;
   readonly allowInsecureBaseUrl: boolean;
@@ -480,6 +496,14 @@ function usdAmountField(name: string) {
   );
 }
 
+/** `X_MCP_WRITE_LIMITS` — `<scope>=<n>/<h|d>` entries (Q19, WRATE-1); one legible reason. */
+function writeLimitsField() {
+  return z.string().superRefine((v, ctx) => {
+    const result = parseWriteLimits(v);
+    if ('error' in result) ctx.addIssue({ code: 'custom', message: result.error });
+  });
+}
+
 /** Positive integer milliseconds for `X_MCP_TIMEOUT_MS`. */
 function timeoutField() {
   return z.string().refine((v) => /^\d+$/.test(v) && Number(v) > 0, {
@@ -509,6 +533,8 @@ const EnvObject = z.object({
   X_MCP_MONTHLY_BUDGET: usdAmountField('X_MCP_MONTHLY_BUDGET').optional(),
   X_MCP_SPEND_LEDGER_FILE: z.string().optional(),
   X_MCP_AUDIT_FILE: z.string().optional(),
+  X_MCP_WRITE_LIMITS: writeLimitsField().optional(),
+  X_MCP_WRITE_COUNTER_FILE: z.string().optional(),
   X_MCP_AVAILABILITY: availabilityField().optional(),
   X_MCP_MEDIA_DIR: z.string().optional(),
   X_MCP_PROFILES_FILE: z.string().optional(),
@@ -810,6 +836,8 @@ export function parseConfig(
     X_MCP_MONTHLY_BUDGET: normTrim(env.X_MCP_MONTHLY_BUDGET),
     X_MCP_SPEND_LEDGER_FILE: norm(env.X_MCP_SPEND_LEDGER_FILE),
     X_MCP_AUDIT_FILE: norm(env.X_MCP_AUDIT_FILE),
+    X_MCP_WRITE_LIMITS: normTrim(env.X_MCP_WRITE_LIMITS),
+    X_MCP_WRITE_COUNTER_FILE: norm(env.X_MCP_WRITE_COUNTER_FILE),
     X_MCP_AVAILABILITY: normTrim(env.X_MCP_AVAILABILITY),
     X_MCP_MEDIA_DIR: norm(env.X_MCP_MEDIA_DIR),
     X_MCP_PROFILES_FILE: norm(env.X_MCP_PROFILES_FILE),
@@ -914,6 +942,21 @@ export function parseConfig(
   const mediaDir = d.X_MCP_MEDIA_DIR !== undefined ? expandTilde(d.X_MCP_MEDIA_DIR) : undefined;
   // Q16 — the write audit is opt-in and has no default path (AUDIT-1).
   const auditFile = d.X_MCP_AUDIT_FILE !== undefined ? expandTilde(d.X_MCP_AUDIT_FILE) : undefined;
+  // Q19 — the write-rate guard is opt-in: either of its two variables turns it on (WRATE-1).
+  const parsedLimits =
+    d.X_MCP_WRITE_LIMITS !== undefined ? parseWriteLimits(d.X_MCP_WRITE_LIMITS) : undefined;
+  const limitList =
+    parsedLimits !== undefined && 'limits' in parsedLimits ? parsedLimits.limits : [];
+  const writeLimits: WriteLimitsConfig | undefined =
+    d.X_MCP_WRITE_LIMITS !== undefined || d.X_MCP_WRITE_COUNTER_FILE !== undefined
+      ? {
+          file:
+            d.X_MCP_WRITE_COUNTER_FILE !== undefined
+              ? expandTilde(d.X_MCP_WRITE_COUNTER_FILE)
+              : path.join(configDir(env), WRITE_COUNTER_FILE_NAME),
+          limits: limitList,
+        }
+      : undefined;
   const profile: ProfileSelection | undefined =
     d.X_MCP_PROFILES_FILE !== undefined && profileName !== undefined
       ? { file: expandTilde(d.X_MCP_PROFILES_FILE), name: profileName }
@@ -942,6 +985,8 @@ export function parseConfig(
       'X_MCP_DAILY_BUDGET is larger than X_MCP_MONTHLY_BUDGET — the daily cap can never be reached first',
     );
   }
+  // WRATE-8 — a write cap that can never bind before another one.
+  warnings.push(...writeLimitWarnings(limitList));
   // CFG-6 — unknown profile keys and env-over-profile overrides (never a secret value).
   warnings.push(...(resolved?.warnings ?? []));
   // CFG-7 — a non-default base URL is loud (banner + auth_status upstream).
@@ -977,6 +1022,7 @@ export function parseConfig(
     availability: toAvailability(d.X_MCP_AVAILABILITY),
     ...(mediaDir !== undefined ? { mediaDir } : {}),
     ...(auditFile !== undefined ? { auditFile } : {}),
+    ...(writeLimits !== undefined ? { writeLimits } : {}),
     ...(profile !== undefined ? { profile } : {}),
     baseUrl,
     allowInsecureBaseUrl,

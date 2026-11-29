@@ -30,6 +30,7 @@ import { defineTool } from '../core/tooldef.js';
 import type { AnyToolDef, ToolOutput } from '../core/tooldef.js';
 import type { BudgetMode, SessionBudget, SpendByTool } from '../core/budget.js';
 import type { LedgerSnapshot, SpendLedger } from '../core/ledger.js';
+import type { WriteRateGuard, WriteRateSnapshot } from '../core/writerate.js';
 import { validationError } from '../core/errors.js';
 import { toIso } from '../core/render.js';
 import { sanitizePlatformText } from '../core/sanitize.js';
@@ -49,6 +50,8 @@ export interface UsageToolDeps {
   readonly spend?: Pick<SpendByTool, 'snapshot'>;
   /** Read side of the persisted Q15 ledger; absent (ledger off) → `spend_ledger` is omitted. */
   readonly ledger?: Pick<SpendLedger, 'snapshot'>;
+  /** Read side of the Q19 write-rate guard; absent (guard off) → `write_limits` is omitted. */
+  readonly writeRate?: Pick<WriteRateGuard, 'snapshot'>;
 }
 
 // --- Rendered report shape ------------------------------------------------------------
@@ -95,6 +98,8 @@ export interface UsageReport {
   readonly session_budget: SessionBudgetReport;
   /** Q15 — the persisted UTC day/month totals; present only when the operator enabled them. */
   readonly spend_ledger?: LedgerSnapshot;
+  /** Q19 — write calls this UTC hour/day and the operator's caps; present only when enabled. */
+  readonly write_limits?: WriteRateSnapshot;
   readonly note: string;
 }
 
@@ -118,6 +123,13 @@ const LEDGER_NOTE =
   'spend_ledger is the same local estimate persisted across restarts, per UTC day and UTC ' +
   'month, and shared by every process that uses the same ledger file; its daily and monthly ' +
   'limits are operator-set too.';
+
+/** Added when the write-rate guard (Q19) is on. */
+const WRITE_LIMITS_NOTE =
+  'write_limits counts write calls (posts, replies, DMs, deletes, list and bookmark changes — ' +
+  'a thread is one call) per UTC hour and UTC day, persisted across restarts and shared by ' +
+  'every process that uses the same counter file; its limits are operator-set too, and a call ' +
+  'over one is refused before anything is sent or charged.';
 
 /** DRIFT-1: a missing `data` block must not read as "nothing was consumed". */
 const DEGRADED_NOTE =
@@ -300,12 +312,15 @@ export function createUsageTools(deps: UsageToolDeps): AnyToolDef[] {
         ...(clamp?.note !== undefined ? [clamp.note] : []),
         USAGE_NOTE,
         ...(deps.ledger !== undefined ? [LEDGER_NOTE] : []),
+        ...(deps.writeRate !== undefined ? [WRITE_LIMITS_NOTE] : []),
       ];
       const ledger = deps.ledger?.snapshot();
+      const writeLimits = deps.writeRate?.snapshot();
       const report: UsageReport = {
         platform,
         session_budget: renderBudget(deps),
         ...(ledger !== undefined ? { spend_ledger: ledger } : {}),
+        ...(writeLimits !== undefined ? { write_limits: writeLimits } : {}),
         note: notes.join(' '),
       };
 
@@ -320,7 +335,10 @@ export function createUsageTools(deps: UsageToolDeps): AnyToolDef[] {
         data: report,
         summary:
           `${capPart}; local session estimate $${report.session_budget.spent_usd}` +
-          (ledger !== undefined ? `; persisted today $${ledger.day.spent_usd}.` : '.'),
+          (ledger !== undefined ? `; persisted today $${ledger.day.spent_usd}` : '') +
+          (writeLimits !== undefined
+            ? `; write calls this hour ${writeLimits.hour.total}, today ${writeLimits.day.total}.`
+            : '.'),
       };
     },
   });

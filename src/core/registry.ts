@@ -11,7 +11,8 @@
 //
 //   2. The pipeline wrapper. Every `tools/call` runs the exact ordered gauntlet
 //      (docs/02 §6): zod-validate input -> policy check -> credential-mode check (AUTH-17)
-//      -> rate-limit preflight -> budget check -> invoke handler -> reserve credit ->
+//      -> rate-limit preflight -> write-rate guard (Q19) -> budget check -> invoke handler ->
+//      reserve credit ->
 //      attach ResultMeta. Nothing reaches a handler except through this function.
 //
 // CANCELLATION (MCP-7, T-311): because the pipeline is the only path to a handler, it is also
@@ -30,6 +31,7 @@
 import type { AuditEvent, AuditOutcome, AuditSink } from './audit.js';
 import { auditAction, auditErrorClass, isAuditedCell, resultIds, targetIds } from './audit.js';
 import type { Ports } from './ports.js';
+import type { WriteLimitReport, WriteRateGuard } from './writerate.js';
 import { POLICY_CELLS } from './tooldef.js';
 import type { ResolveCache } from './resolve.js';
 import type {
@@ -159,6 +161,13 @@ export interface RegistryDeps {
    * change a call (AUDIT-6).
    */
   readonly audit?: AuditSink;
+  /**
+   * The persisted write-rate guard (Q19, docs/07 §23). When it is set, every call of a write
+   * tool (any cell that is not `read:*`) is checked against the operator's per-hour/per-day
+   * caps and counted at step 3b, after the rate-limit preflight and BEFORE the budget charge,
+   * so a capped call is never charged. A dry run is checked but not counted (WRATE-6).
+   */
+  readonly writeRate?: Pick<WriteRateGuard, 'reserve' | 'quote' | 'release'>;
 }
 
 // --- Per-call and projection shapes --------------------------------------------------
@@ -365,6 +374,19 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     //     not be charged; the shipped budget gate charges at `check` (INT-2).
     deps.rateLimit.preflight(tool);
 
+    // (3b) write-rate guard (Q19, WRATE-3) — an operator cap reached -> typed `rate-limit`
+    //      error, nothing counted, nothing charged. A real call takes its slot here (check +
+    //      count in one synchronous step, CONC-2); the slot is handed back below on every
+    //      path that ends before a request was sent. A dry run only quotes (WRATE-6).
+    const writeRate =
+      deps.writeRate !== undefined && isAuditedCell(tool.policy) ? deps.writeRate : undefined;
+    const dryRun = tool.preview !== undefined && isDryRun(input);
+    const writeLimits = dryRun ? writeRate?.quote(tool.policy) : undefined;
+    const slot = dryRun ? undefined : writeRate?.reserve(tool.policy);
+    const releaseSlot = (): void => {
+      if (slot !== undefined) writeRate?.release(slot);
+    };
+
     // (4) budget pre-flight — `hard` mode over cap -> typed `budget` error, nothing reserved.
     //     Synchronous with step 3, so no await separates the two (CONC-2 still holds).
     const estimate = resolveCost(tool, input);
@@ -375,16 +397,22 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     // the invoker are never reached, so no request is sent and no token is loaded or
     // refreshed. A gate that cannot quote refuses the dry run rather than fall through to a
     // charge.
-    if (tool.preview !== undefined && isDryRun(input)) {
+    if (dryRun) {
       if (deps.budget.quote === undefined) {
         throw apiError(`Dry run for "${tool.name}" is unavailable: the budget gate cannot quote.`);
       }
       const quote = deps.budget.quote(estimate);
       trace.dryRun = true;
-      return previewResult(runPreviewer(tool, input, ctx), estimate, quote);
+      return previewResult(runPreviewer(tool, input, ctx), estimate, quote, writeLimits);
     }
 
-    const charged = deps.budget.check(estimate, tool.name);
+    let charged: ReturnType<BudgetGate['check']>;
+    try {
+      charged = deps.budget.check(estimate, tool.name);
+    } catch (err) {
+      releaseSlot(); // WRATE-4 — a budget refusal sent nothing, so it does not count either
+      throw err;
+    }
     if (charged !== undefined) trace.charged = charged;
 
     // (5) invoke the handler through its ToolContext (the only place a handler ever runs).
@@ -405,7 +433,10 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       output = await invokeHandler(tool, input, buildToolContext(ctx, invoker.http), ctx.signal);
     } catch (err) {
       if (invoker.sent()) trace.sent = true;
-      else deps.budget.release?.(estimate);
+      else {
+        deps.budget.release?.(estimate);
+        releaseSlot();
+      }
       throw err;
     }
 
@@ -654,6 +685,7 @@ function previewResult(
   preview: ToolPreview,
   estimate: CostEstimate,
   quote: BudgetQuote,
+  writeLimits?: readonly WriteLimitReport[],
 ): ToolResult {
   const requests = preview.requests.map((req) => ({
     method: req.method,
@@ -669,6 +701,8 @@ function previewResult(
     cost_usd: projected.cost_usd,
     session_total_usd: projected.session_total_usd,
     ...(projected.budget_warning !== undefined ? { budget_warning: projected.budget_warning } : {}),
+    // Q19 — the caps this call is under, as a real call would find them (undeclared, 0 B).
+    ...(writeLimits !== undefined && writeLimits.length > 0 ? { write_limits: writeLimits } : {}),
     ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
   };
   const count = requests.length === 1 ? '1 request' : `${requests.length} requests`;

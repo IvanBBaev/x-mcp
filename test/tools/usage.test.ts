@@ -19,6 +19,7 @@ import type { SessionBudget } from '../../src/core/budget.js';
 import { USAGE_FIELDS } from '../../src/api/endpoints/usage.js';
 import type { RawUsageResponse } from '../../src/api/endpoints/usage.js';
 import type { LedgerSnapshot } from '../../src/core/ledger.js';
+import type { WriteRateSnapshot } from '../../src/core/writerate.js';
 import { createUsageTools } from '../../src/tools/usage.js';
 import type { UsageReport, UsageToolDeps } from '../../src/tools/usage.js';
 import {
@@ -585,4 +586,81 @@ test('LEDGER-2: with the ledger on, the report carries its snapshot and the summ
   );
   http.assertDone();
   await http.close();
+});
+
+// --- Q19: the write-rate block (docs/07 §23 WRATE-9) ------------------------------------
+
+const WRITE_SNAPSHOT: WriteRateSnapshot = {
+  hour: {
+    period: '2026-11-29T12',
+    total: 3,
+    by_cell: { 'write:content': 2, 'write:dm': 1 },
+    resets_at: '2026-11-29T13:00:00.000Z',
+  },
+  day: {
+    period: '2026-11-29',
+    total: 7,
+    by_cell: { 'write:content': 6, 'write:dm': 1 },
+    resets_at: '2026-11-30T00:00:00.000Z',
+  },
+  limits: [
+    {
+      scope: 'total',
+      window: 'hour',
+      period: '2026-11-29T12',
+      limit: 20,
+      used: 3,
+      remaining: 17,
+      resets_at: '2026-11-29T13:00:00.000Z',
+    },
+  ],
+};
+
+test('WRATE-9: no write guard → no write_limits block and the summary is unchanged', async () => {
+  const http = mockHttp();
+  http.pool
+    .intercept({ path: '/2/usage/tweets', method: 'GET', query: { ...FIELD_PARAMS } })
+    .reply(200, loadFixture<RawUsageResponse>(FIXTURE));
+  const out = await usageTool({ budget: fakeBudget(0.125, 5) }).handler({}, makeCtx(http));
+  const report = out.data as UsageReport;
+  assert.equal(Object.hasOwn(report, 'write_limits'), false);
+  assert.doesNotMatch(report.note, /write_limits/);
+  assert.doesNotMatch(out.summary ?? '', /write calls/);
+  http.assertDone();
+  await http.close();
+});
+
+test('WRATE-9: with the guard on, the report carries its counts and the summary this hour and day', async () => {
+  for (const ledger of [false, true]) {
+    const http = mockHttp();
+    http.pool
+      .intercept({ path: '/2/usage/tweets', method: 'GET', query: { ...FIELD_PARAMS } })
+      .reply(200, loadFixture<RawUsageResponse>(FIXTURE));
+    const out = await usageTool({
+      budget: fakeBudget(0.125, 5),
+      writeRate: { snapshot: () => WRITE_SNAPSHOT },
+      ...(ledger
+        ? {
+            ledger: {
+              snapshot: (): LedgerSnapshot => ({
+                mode: 'warn',
+                day: { period: '2026-11-29', spent_usd: 0.75 },
+                month: { period: '2026-11', spent_usd: 4.5 },
+              }),
+            },
+          }
+        : {}),
+    }).handler({}, makeCtx(http));
+    const report = out.data as UsageReport;
+    assert.deepEqual(report.write_limits, WRITE_SNAPSHOT);
+    assert.match(report.note, /write_limits counts write calls .* a thread is one call/);
+    assert.equal(
+      out.summary,
+      '125000 of 2000000 posts read (6.3%); local session estimate $0.125' +
+        (ledger ? '; persisted today $0.75' : '') +
+        '; write calls this hour 3, today 7.',
+    );
+    http.assertDone();
+    await http.close();
+  }
 });

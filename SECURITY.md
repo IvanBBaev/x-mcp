@@ -129,6 +129,12 @@ controls are:
   refused or failed — as one JSON line of ids, outcome and cost. It never contains post or
   DM text, handles, URLs, names or tokens, is created `0600`, is never opened through a
   symlink, and a failure to write it never blocks a call.
+- **Operator-set write-rate caps (opt-in).** `X_MCP_WRITE_LIMITS` bounds how many write calls
+  an agent can make per UTC hour and day, across restarts and processes; the model cannot
+  raise or disable the caps. With a cap set, a counter file that cannot be read or written
+  refuses writes rather than dropping the cap. The counter file (`X_MCP_WRITE_COUNTER_FILE`)
+  holds only timestamps and policy cells, is created `0600` and is never opened through a
+  symlink.
 
 ## Hardened defaults
 

@@ -46,6 +46,8 @@
         "X_MCP_MONTHLY_BUDGET": "${user_config.monthly_budget}",
         "X_MCP_SPEND_LEDGER_FILE": "${user_config.spend_ledger_file}",
         "X_MCP_AUDIT_FILE": "${user_config.audit_file}",
+        "X_MCP_WRITE_LIMITS": "${user_config.write_limits}",
+        "X_MCP_WRITE_COUNTER_FILE": "${user_config.write_counter_file}",
         "X_MCP_ALLOW_PROXY": "${user_config.allow_proxy}"
       }
     }
@@ -194,6 +196,18 @@
       "type": "string",
       "title": "Write audit file",
       "description": "Path of the write audit log: one JSON line per write-tool call (outcome, cost, ids; never text). Empty = off.",
+      "default": ""
+    },
+    "write_limits": {
+      "type": "string",
+      "title": "Write limits",
+      "description": "Caps on write calls per UTC hour (/h) or day (/d), in total or per policy cell, e.g. total=20/h,total=100/d,write:dm=5/h. Empty = off.",
+      "default": ""
+    },
+    "write_counter_file": {
+      "type": "string",
+      "title": "Write counter file",
+      "description": "Path of the persisted write counter. Empty = off unless write limits are set (then ~/.config/x-mcp/write-counter.jsonl).",
       "default": ""
     },
     "allow_proxy": {

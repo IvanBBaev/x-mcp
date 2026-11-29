@@ -1014,3 +1014,92 @@ no tool, no parameter and no output field (0 B `tools/list`).
 - **AUDIT-7 — Never through a symlink** `P3` `[Q16]`
   The file is opened with `O_NOFOLLOW` where the platform has it; a symlink at the path is
   an append failure (AUDIT-6), and the link's target is not written.
+
+## 23. WRATE — Persisted write-rate guard *(Q19, Phase 4)*
+
+`[Q19]` = the Q19 item (owner pick 2026-11-28, feature analysis 4 D2). Optional operator caps
+on how many write calls (every tool whose policy cell is not `read:*`, the Q16 audit set) may
+be made per UTC hour and per UTC day, in total or per policy cell, counted across restarts and
+across every process sharing the counter file. A safety rail against a runaway agent,
+independent of the dollar budget: a $0 write still counts. Two variables:
+`X_MCP_WRITE_LIMITS`, `X_MCP_WRITE_COUNTER_FILE`. Logic in `core/writerate` (no I/O), the
+check in `core/registry` (step 3b), persistence in `api/writecounter` (sharing the append and
+fold mechanics of `api/jsonltail` with the Q15 ledger), wiring in `mcp/compose`. It adds no
+tool and no parameter; `x_usage_get` and the dry-run preview gain an optional `write_limits`
+field (undeclared on an open root, 0 B `tools/list`).
+
+- **WRATE-1 — Off by default; one grammar, validated at startup** `P3` `[Q19]`
+  Without either variable (or with empty values, as an MCPB host passes for unset options) no
+  guard is built and no counter file is read or created. `X_MCP_WRITE_LIMITS` is a
+  comma-separated list of `<scope>=<n>/h` or `<scope>=<n>/d`, where scope is `total` or a
+  write cell (`write:content`, `write:dm`, `destructive:content`…) and `n` a positive whole
+  number, e.g. `total=20/h,total=100/d,write:dm=5/h`. A malformed entry, a `read:*` or
+  unknown cell, `0`, or the same scope twice per window is a fatal configuration error naming
+  the variable and the entry. Limits alone use the default file `write-counter.jsonl` in the
+  x-mcp config directory (next to the Q15 ledger); `X_MCP_WRITE_COUNTER_FILE` alone runs a
+  count-only guard (counts, never refuses); `~` in the path is expanded.
+
+- **WRATE-2 — Fixed UTC windows; the boundary burst is documented** `P3` `[Q19]`
+  The hour is the UTC calendar hour (`YYYY-MM-DDTHH`) and the day the UTC calendar day
+  (`YYYY-MM-DD`), like the ledger's UTC day, so every refusal can name an exact reset
+  instant: the hourly count resets at the top of the hour, the daily one at 00:00 UTC. The
+  price of fixed windows is the boundary burst: up to twice an hourly cap can land in the
+  few minutes that straddle the top of an hour. An operator who needs a tighter bound also
+  sets a daily cap.
+
+- **WRATE-3 — A reached cap refuses before the charge, typed and operator-owned** `P2` `[Q19]`
+  The check runs after the policy, credential and rate-limit preflight steps and BEFORE cost
+  resolution and the budget (charge before refuse is a bug). A call that would exceed any cap
+  covering its cell throws the typed `rate-limit` error (`retryable: false`, fix: operator):
+  *"Write limit reached: the operator allows 5 write:dm write calls per UTC hour, and 5 have
+  been made this hour (2026-11-29T12). It resets at 2026-11-29T13:00:00.000Z (in ~30 min).
+  Nothing was sent or charged. This is an operator-set limit; cannot be changed from within
+  this session."* Its data carries `reset_at`, `retry_after_seconds` and, for a per-cell cap,
+  `cell`. When several caps are reached, the one that resets last is reported (waiting for an
+  earlier reset would not help). A cap on one cell never limits another cell. Nothing is
+  appended, and the budget and the session total are unchanged.
+
+- **WRATE-4 — A call that never reached X is un-counted; a sent one stays counted** `P3` `[Q19]`
+  The slot is counted when the check passes. If a later local step refuses the call before
+  any request left the process (a hard budget or ledger cap, a handler's own local refusal),
+  the slot is released with a `-1` entry dated to the reservation, so it lands in the window
+  it was taken even when the hour has ended since. A call that sent a request stays counted,
+  whatever X answered. A thread is one call.
+
+- **WRATE-5 — Shared file, restarts, bounded overshoot, rotation** `P3` `[Q19]`
+  Each counted call appends `{"t":<epoch ms>,"c":"<cell>","n":1}` (a release `n: -1`) to a
+  file created `0600` in a `0700` directory, with `O_APPEND` and never through a symlink, the
+  same rules as the ledger (LEDGER-5/6). Every process folds what anyone appended since its
+  last read, so a restart or a second server process sees the counts already made. The check
+  and the append are one synchronous step with no lock file: two processes that check in the
+  same instant can both pass, so a cap may be overshot by at most one call per other process.
+  Malformed or foreign lines are skipped; a file that shrank, was replaced or removed resets
+  the fold, which is how an operator starts over.
+
+- **WRATE-6 — A dry run reports the caps and counts nothing** `P3` `[Q19]`
+  A Q14 dry run of a write tool applies the same check without counting: its preview carries
+  `write_limits`, one `{ scope, window, period, limit, used, remaining, resets_at }` per cap
+  covering the tool's cell, and a dry run that the real call could not pass is refused with
+  the same error. Without a covering cap the preview has no `write_limits` field.
+
+- **WRATE-7 — With caps the guard fails closed; count-only never refuses** `P2` `[Q19]`
+  If the counter cannot be read or appended (`EACCES`, `EROFS`, `ENOSPC`, `ELOOP`…) and at
+  least one cap is configured, the call is refused with a non-retryable `rate-limit` error
+  naming the error code, never the path (*"The write-rate counter is unavailable (CODE), so
+  the operator-set write limits cannot be checked…"*): a cap that cannot be enforced is not
+  silently dropped. A count-only guard lets the call through uncounted. Release and snapshot
+  never throw; a snapshot after a failed read reports the last counts seen plus a `note`.
+
+- **WRATE-8 — Caps that can never bind are accepted with a warning** `P3` `[Q19]`
+  A per-cell cap at or above the total cap of the same window, and an hourly cap at or above
+  the same scope's daily cap, cannot behave as written. They are accepted with a startup
+  warning naming both caps.
+
+- **WRATE-9 — `x_usage_get` shows the counters** `P3` `[Q19]`
+  With the guard on, the usage report carries `write_limits { hour, day, limits, note? }`:
+  each window `{ period, total, by_cell, resets_at }` (cells with no call omitted, counts
+  never negative) and every configured cap in the WRATE-6 shape. The summary gains
+  `; write calls this hour H, today D.`. With the guard off the report and summary are
+  unchanged. `x_usage_get` runs app-only, so under an OAuth 2.0 user-context credential the
+  counters are visible through the dry-run preview or an app-only process (the same gap as
+  the Q15 `spend_ledger` block).

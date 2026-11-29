@@ -586,6 +586,32 @@ test('REND-11/Q09: the remaining reads and writes conform with meta attached', (
     },
     'usage report with spend_ledger',
   );
+  // Q19: the write-rate block (undeclared field of an open root, like spend_ledger).
+  const limit = {
+    scope: 'write:dm',
+    window: 'day',
+    period: '2026-11-29',
+    limit: 5,
+    used: 1,
+    remaining: 4,
+    resets_at: '2026-11-30T00:00:00.000Z',
+  };
+  assertConforms(
+    'x_usage_get',
+    {
+      ...usage,
+      write_limits: {
+        hour: { period: '2026-11-29T12', total: 1, by_cell: { 'write:dm': 1 }, resets_at: 'x' },
+        day: { period: '2026-11-29', total: 1, by_cell: {}, resets_at: 'y' },
+        limits: [limit],
+        note: 'The write-rate counter is unavailable (EIO).',
+      },
+    },
+    'usage report with write_limits',
+  );
+  for (const name of ['x_post_create', 'x_thread_create', 'x_dm_send']) {
+    assertConforms(name, { ...preview, write_limits: [limit] }, 'Dry run with write_limits.');
+  }
   assertConforms('x_usage_get', loadFixture<object>('usage/usage-tweets.json')); // raw
 });
 

@@ -843,3 +843,63 @@ test('AUDIT-1: X_MCP_AUDIT_FILE turns the audit on with ~ expanded and is a know
   assert.equal(cfg.auditFile, path.join(os.homedir(), 'x/audit.jsonl'));
   assert.ok(!cfg.warnings.some((w) => /unknown/i.test(w)));
 });
+
+// --- Q19: persisted write-rate guard (docs/07 §23 WRATE-1/8) ---------------------------
+
+test('WRATE-1: the write-rate guard is off unless one of its two variables is set', () => {
+  assert.equal(Object.hasOwn(parseConfig({}), 'writeLimits'), false);
+  // MCPB hosts pass every unset option as "" — that must not turn the guard on.
+  const blank = parseConfig({ X_MCP_WRITE_LIMITS: ' ', X_MCP_WRITE_COUNTER_FILE: '' });
+  assert.equal(Object.hasOwn(blank, 'writeLimits'), false);
+});
+
+test('WRATE-1: limits alone turn the guard on at the default path in the x-mcp config dir', () => {
+  const env =
+    process.platform === 'win32'
+      ? { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' }
+      : { XDG_CONFIG_HOME: '/xdg/config' };
+  const base = process.platform === 'win32' ? 'C:\\Users\\me\\AppData\\Roaming' : '/xdg/config';
+  const cfg = parseConfig({ ...env, X_MCP_WRITE_LIMITS: ' total=20/h, write:dm=5/d ' });
+  assert.deepEqual(cfg.writeLimits, {
+    file: path.join(base, 'x-mcp', 'write-counter.jsonl'),
+    limits: [
+      { scope: 'total', window: 'hour', max: 20 },
+      { scope: 'write:dm', window: 'day', max: 5 },
+    ],
+  });
+  assert.ok(!cfg.warnings.some((w) => /unknown/i.test(w)));
+});
+
+test('WRATE-1: X_MCP_WRITE_COUNTER_FILE alone turns on a count-only guard, ~ expanded', () => {
+  const cfg = parseConfig({ X_MCP_WRITE_COUNTER_FILE: '~/x/writes.jsonl' });
+  assert.deepEqual(cfg.writeLimits, {
+    file: path.join(os.homedir(), 'x/writes.jsonl'),
+    limits: [],
+  });
+});
+
+test('WRATE-1: a malformed X_MCP_WRITE_LIMITS is fatal and names the variable and entry', () => {
+  assertFatal(
+    () => parseConfig({ X_MCP_WRITE_LIMITS: 'total=20' }),
+    /X_MCP_WRITE_LIMITS entry "total=20" is not <scope>=<n>\/h/,
+  );
+  assertFatal(
+    () => parseConfig({ X_MCP_WRITE_LIMITS: 'read:dm=5/h' }),
+    /X_MCP_WRITE_LIMITS scope "read:dm" is not "total" or a write cell/,
+  );
+  assertFatal(
+    () => parseConfig({ X_MCP_WRITE_LIMITS: 'total=0/d' }),
+    /X_MCP_WRITE_LIMITS entry "total=0\/d" must allow a positive whole number/,
+  );
+});
+
+test('WRATE-8: a cap that can never bind is accepted with a warning', () => {
+  const cfg = parseConfig({ X_MCP_WRITE_LIMITS: 'total=5/h,write:dm=9/h' });
+  assert.ok(
+    cfg.warnings.some((w) =>
+      /X_MCP_WRITE_LIMITS: write:dm=9 per hour can never bind before total=5 per hour/.test(w),
+    ),
+  );
+  const fine = parseConfig({ X_MCP_WRITE_LIMITS: 'total=5/h,total=40/d,write:dm=2/h' });
+  assert.ok(!fine.warnings.some((w) => /X_MCP_WRITE_LIMITS/.test(w)));
+});

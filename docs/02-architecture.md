@@ -131,6 +131,8 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_MONTHLY_BUDGET` | — (no cap) | Persisted spend cap per **UTC month**, USD; turns the spend ledger on. A daily cap above it is accepted with a warning (LEDGER-10) |
 | `X_MCP_SPEND_LEDGER_FILE` | resolved (`<config dir>/x-mcp/spend-ledger.jsonl`) | Path of the append-only spend ledger; setting it alone turns the ledger on, uncapped. Give each profile/account its own file to keep their totals apart |
 | `X_MCP_AUDIT_FILE` | — (off) | Opt-in append-only JSONL write audit: one line per write-tool call (`ok`/`refused`/`failed`/`dry_run`, cost, ids only — never text). No default path ([07 §22](07-corner-cases.md) AUDIT-*) |
+| `X_MCP_WRITE_LIMITS` | — (off) | Caps on write calls per UTC hour (`/h`) and UTC day (`/d`), `total` or per write cell, e.g. `total=20/h,write:dm=5/d`; a malformed value is fatal ([07 §23](07-corner-cases.md) WRATE-*) |
+| `X_MCP_WRITE_COUNTER_FILE` | resolved (`<config dir>/x-mcp/write-counter.jsonl`) | Path of the append-only write counter; setting it alone counts write calls without a cap |
 | `X_MCP_AVAILABILITY` | conservative (none) | Which account-gated surface is reachable; gates only `pilot`/`premium-user`/`enterprise` tool registration (archive & `user_search` are `app+user`, budget-guarded), surfaced in `auth_status`. Value vocabulary is defined by [01](01-api-landscape.md) (WP-0.10) |
 | `X_MCP_MEDIA_DIR` | — (default-deny) | **Required** for `media_upload`; every upload must `realpath` inside it (SEC-T9/MEDIA-5) |
 | `X_MCP_PROFILES_FILE` | — | JSON file defining multiple named accounts (work/personal/bot) |
@@ -448,6 +450,16 @@ X-F4; cases COST-1…7):
   line; `api/auditlog` appends it with one `O_APPEND` write (0600, never through a symlink).
   A failing write never fails the call: one stderr warning, by error code
   ([07 §22](07-corner-cases.md)).
+- **Write-rate guard (Q19, opt-in).** `X_MCP_WRITE_LIMITS` / `X_MCP_WRITE_COUNTER_FILE` turn
+  on `core/writerate`: caps on write calls (every non-`read:*` cell) per fixed UTC hour and
+  UTC day, `total` or per cell, counted in an append-only JSONL file (`api/writecounter`,
+  sharing `api/jsonltail` with the ledger: 0600, `O_APPEND`, never through a symlink, a fold
+  per process). The registry checks and counts in step 3b — after the rate-limit preflight,
+  before cost resolution and the budget — so a reached cap is a typed `rate-limit` refusal
+  (`reset_at`, `retry_after_seconds`) with nothing charged; a later local refusal releases
+  the slot with a `-1` entry dated to the reservation. With a cap configured an I/O failure
+  fails closed; a dry run quotes without counting. Same cross-process bound as the ledger
+  ([07 §23](07-corner-cases.md)).
 - **Reads are priced per resource returned, writes per request** ([01 §3.1](01-api-landscape.md)).
   A handler reports how many billable resources its response carried (`ToolOutput.units`);
   the registry hands that count to the budget's settle step, and the price is

@@ -439,6 +439,11 @@ path is treated as adversarial. Controls, in order:
   (T11).
 - DM content and other fetched text leave your machine for the model provider (§1) — treat
   DM reads as a privacy decision.
+- On a write-enabled profile, set `X_MCP_WRITE_LIMITS` (e.g. `total=20/h,write:dm=5/h`): an
+  injected or looping agent then hits an operator-set cap on write calls per UTC hour/day,
+  persisted across restarts and processes, whatever the calls cost. It fails closed if the
+  counter file cannot be used, and the model cannot change it ([07 §23](07-corner-cases.md)
+  WRATE-*).
 - Rotate (revoke + re-authorize) tokens after any suspected leak. `x-mcp-ai doctor` shows the
   resolved token file location and its permissions; `x_auth_status` shows the credential
   backend and the enforced policy matrix (T1 — the split is deliberate, not an oversight).

@@ -40,6 +40,8 @@ import type {
   XApiRequest,
 } from '../../src/core/tooldef.js';
 import type { AuditEvent } from '../../src/core/audit.js';
+import { createWriteRateGuard, parseWriteLimits } from '../../src/core/writerate.js';
+import type { WriteCountEntry, WriteRateGuard } from '../../src/core/writerate.js';
 import { makePorts } from '../helpers/index.js';
 
 // --- Fixtures & fakes ----------------------------------------------------------------
@@ -1339,4 +1341,158 @@ test('AUDIT-6: a throwing sink changes neither a successful call nor a refusal',
   assert.deepEqual(out.data, { ok: true });
   const err = await rejected(reg.call('x_post_create', 'not an object', callCtx()));
   assert.equal(err.kind, 'validation');
+});
+
+// --- Q19: write-rate guard (docs/07 §23 WRATE-*) -------------------------------------
+
+/** A real guard over an in-memory counter "file", with a fixed clock. */
+function writeGuard(spec: string, lines: WriteCountEntry[] = []): WriteRateGuard {
+  let offset = 0;
+  const parsed = parseWriteLimits(spec);
+  assert.ok('limits' in parsed);
+  return createWriteRateGuard({
+    store: {
+      readNew: () => {
+        const entries = lines.slice(offset);
+        offset = lines.length;
+        return { reset: false, entries };
+      },
+      append: (entry) => {
+        lines.push(entry);
+      },
+    },
+    clock: { now: () => Date.UTC(2026, 10, 29, 12, 30) },
+    limits: parsed.limits,
+  });
+}
+
+const net = (lines: readonly WriteCountEntry[]): number => lines.reduce((a, l) => a + l.n, 0);
+
+test('WRATE-3: a reached cap refuses before the budget and the handler — nothing charged', async () => {
+  const lines: WriteCountEntry[] = [];
+  const events: AuditEvent[] = [];
+  const seen: string[] = [];
+  const tool = makeTool({
+    name: 'x_post_create',
+    policy: 'write:content',
+    handler: () => {
+      seen.push('handler');
+      return Promise.resolve({ data: { id: '1' } });
+    },
+  });
+  const budget: BudgetGate = {
+    check: () => {
+      seen.push('check');
+    },
+    reserve: () => ({ cost_usd: 0.015, session_total_usd: 0.015 }),
+  };
+  const reg = createRegistry([tool], {
+    ...auditDeps(events, { budget }),
+    writeRate: writeGuard('total=1/h', lines),
+  });
+  await reg.call('x_post_create', {}, callCtx());
+  assert.deepEqual(seen, ['check', 'handler']);
+  const err = await rejected(reg.call('x_post_create', {}, callCtx()));
+  assert.equal(err.kind, 'rate-limit');
+  assert.equal(err.fix, 'operator');
+  assert.equal((err.data as { reset_at: string }).reset_at, '2026-11-29T13:00:00.000Z');
+  assert.deepEqual(seen, ['check', 'handler'], 'no budget check and no handler on refusal');
+  assert.equal(net(lines), 1);
+  assert.deepEqual(
+    events.map((e) => [e.outcome, e.error]),
+    [
+      ['ok', undefined],
+      ['refused', 'rate-limit'],
+    ],
+  );
+});
+
+test('WRATE-3: read tools are never counted or refused by the write guard', async () => {
+  const lines: WriteCountEntry[] = [];
+  const reg = createRegistry([makeTool({ name: 'x_post_get', policy: 'read:content' })], {
+    ...deps(),
+    writeRate: writeGuard('total=1/h', lines),
+  });
+  for (let i = 0; i < 3; i += 1) await reg.call('x_post_get', {}, callCtx());
+  assert.equal(lines.length, 0);
+});
+
+test('WRATE-4: a budget refusal after the slot was taken hands the slot back', async () => {
+  const lines: WriteCountEntry[] = [];
+  const reg = createRegistry([makeTool({ name: 'x_post_create', policy: 'write:content' })], {
+    ...deps({ budget: fakeBudget({ checkError: budgetError('Over the session cap.') }) }),
+    writeRate: writeGuard('total=1/h', lines),
+  });
+  for (let i = 0; i < 2; i += 1) {
+    const err = await rejected(reg.call('x_post_create', {}, callCtx()));
+    assert.equal(err.kind, 'budget', 'the second call is not refused by the write cap');
+  }
+  assert.equal(net(lines), 0);
+  assert.deepEqual(
+    lines.map((l) => l.n),
+    [1, -1, 1, -1],
+  );
+});
+
+test('WRATE-4: a handler refusal before any send hands the slot back; after a send it stays', async () => {
+  const lines: WriteCountEntry[] = [];
+  const local = makeTool({
+    name: 'x_media_upload',
+    policy: 'write:content',
+    handler: () => Promise.reject(validationError('Path outside the media directory.')),
+  });
+  const sent = makeTool({
+    name: 'x_post_create',
+    policy: 'write:content',
+    handler: async (_input, ctx) => {
+      await ctx.http.send({ method: 'POST', path: '/2/tweets' });
+      return { data: {} };
+    },
+  });
+  const reg = createRegistry([local, sent], {
+    ...deps(),
+    writeRate: writeGuard('total=5/h', lines),
+  });
+  await rejected(reg.call('x_media_upload', {}, callCtx()));
+  assert.equal(net(lines), 0);
+  await rejected(reg.call('x_post_create', {}, callCtx())); // fakeHttp rejects the send
+  assert.equal(net(lines), 1, 'a call that may have reached X stays counted');
+});
+
+test('WRATE-6: a dry run reports the covering caps without counting; a reached cap refuses it', async () => {
+  const lines: WriteCountEntry[] = [];
+  const runs = { handler: 0, preview: 0 };
+  const counts = { checks: 0, quotes: 0 };
+  const reg = createRegistry([previewableTool(runs)], {
+    ...deps({ budget: quotingBudget(counts) }),
+    writeRate: writeGuard('total=1/h,write:dm=3/d', lines),
+  });
+  const out = await reg.call('x_preview_me', { text: 'hi', dry_run: true }, callCtx());
+  assert.deepEqual((out.data as { write_limits: unknown }).write_limits, [
+    {
+      scope: 'total',
+      window: 'hour',
+      period: '2026-11-29T12',
+      limit: 1,
+      used: 0,
+      remaining: 1,
+      resets_at: '2026-11-29T13:00:00.000Z',
+    },
+  ]);
+  assert.equal(lines.length, 0);
+  await reg.call('x_preview_me', { text: 'hi' }, callCtx());
+  assert.equal(net(lines), 1);
+  const err = await rejected(reg.call('x_preview_me', { text: 'hi', dry_run: true }, callCtx()));
+  assert.equal(err.kind, 'rate-limit');
+  assert.deepEqual(runs, { handler: 1, preview: 1 });
+});
+
+test('WRATE-6: without a covering cap the dry-run preview carries no write_limits field', async () => {
+  const runs = { handler: 0, preview: 0 };
+  const reg = createRegistry([previewableTool(runs)], {
+    ...deps({ budget: quotingBudget({ checks: 0, quotes: 0 }) }),
+    writeRate: writeGuard('write:dm=3/d'),
+  });
+  const out = await reg.call('x_preview_me', { text: 'hi', dry_run: true }, callCtx());
+  assert.equal(Object.hasOwn(out.data as object, 'write_limits'), false);
 });

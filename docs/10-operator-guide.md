@@ -377,6 +377,38 @@ one JSON line per call of a write tool, whatever happened to it:
 - **Reading it.** `jq -c 'select(.outcome != "ok")' audit.jsonl` lists refusals and
   failures; rotate it by moving the file away (the next event creates a new one).
 
+**Write-rate guard** (opt-in). Caps on how many write calls (every tool that is not a read)
+the agent may make per **UTC hour** and per **UTC day**, independent of the dollar budget — a
+$0 write still counts. A safety rail against a runaway loop:
+
+| Variable | Effect |
+|---|---|
+| `X_MCP_WRITE_LIMITS` | Comma-separated `<scope>=<n>/h` or `<scope>=<n>/d`. Scope is `total` or a write cell (`write:content`, `write:dm`, `write:engagement`, `destructive:content`…). Example: `total=20/h,total=100/d,write:dm=5/h`. |
+| `X_MCP_WRITE_COUNTER_FILE` | Counter path (`~` expanded). Default: `write-counter.jsonl` next to the spend ledger. |
+
+- **Off unless one is set.** Setting only the file counts write calls with no cap (visible in
+  `x_usage_get`). A malformed `X_MCP_WRITE_LIMITS` stops the server at startup with a message
+  naming the bad entry; a cap that can never bind (a per-cell cap at or above `total`, an
+  hourly cap at or above the daily one) is accepted with a startup warning.
+- **Refused before anything is charged.** A call that would pass a cap fails with a
+  `rate-limit` error naming the cap, how many calls were made and when it resets (`reset_at`,
+  `retry_after_seconds`); nothing is sent and the budget is untouched. A call refused locally
+  later (a hard budget cap, an invalid media id) is un-counted; a call that reached X stays
+  counted. A thread is one call.
+- **Fixed UTC windows.** The hourly count resets at the top of each UTC hour, the daily one
+  at 00:00 UTC. Up to twice an hourly cap can therefore land in the minutes around the top of
+  an hour; set a daily cap as well if that matters.
+- **Fails closed.** With a cap set, a counter that cannot be read or written refuses writes
+  until it is fixed (the error names the code, e.g. `EACCES`). Count-only mode carries on.
+- **Multi-process.** Several clients may share one counter, like the spend ledger. The check
+  is not a lock: a cap can be overshot by at most one call per other running process.
+- **Seeing it.** `x_usage_get` reports `write_limits` (this hour's and today's counts per
+  cell, each cap with `used`/`remaining`/`resets_at`), and a `dry_run: true` write shows the
+  caps that apply to it without counting. `x_usage_get` needs the app-only credential; under
+  OAuth 2.0 user context use a dry run to see the caps.
+- **Resetting.** Delete or truncate the file; every process starts again from the new
+  contents.
+
 ## 6. Env recipes
 
 The full variable table is in the [README](../README.md#environment-variables); docs/02 §4

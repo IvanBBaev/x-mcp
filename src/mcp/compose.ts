@@ -20,6 +20,7 @@ import { createRateLimitTracker, rateLimitKey } from '../api/ratelimit.js';
 import type { RateLimitTracker } from '../api/ratelimit.js';
 import { createHandleLookup } from '../api/endpoints/users.js';
 import { createFileLedgerStore } from '../api/spendledger.js';
+import { createFileWriteCountStore } from '../api/writecounter.js';
 import type { AuditSink } from '../core/audit.js';
 import { createSessionBudget, createSpendByTool } from '../core/budget.js';
 import type { SessionBudget } from '../core/budget.js';
@@ -30,6 +31,8 @@ import type { LedgerStore, SpendLedger } from '../core/ledger.js';
 import { resolvePolicy } from '../core/policy.js';
 import type { Clock, Dispatcher, Ports, Random, Sleep, TokenStore } from '../core/ports.js';
 import { createRegistry } from '../core/registry.js';
+import { createWriteRateGuard } from '../core/writerate.js';
+import type { WriteCountStore, WriteRateGuard } from '../core/writerate.js';
 import type { Registry } from '../core/registry.js';
 import { createResolveCache } from '../core/resolve.js';
 import type { HandleLookup, ResolveCache } from '../core/resolve.js';
@@ -157,6 +160,8 @@ export interface ComposeOverrides {
   readonly ledgerStore?: LedgerStore;
   /** Q16 — replaces the file-backed write-audit sink; used only when `auditFile` is set. */
   readonly auditSink?: AuditSink;
+  /** Q19 — replaces the file-backed write counter; used only when `writeLimits` is set. */
+  readonly writeCounterStore?: WriteCountStore;
   /** Runtime stderr notices (the audit's one failure warning); default: a CFG-5 JSON line. */
   readonly warn?: (message: string) => void;
 }
@@ -365,6 +370,17 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
           ...(config.profile !== undefined ? { profile: config.profile.name } : {}),
         }));
 
+  // Q19 — the persisted write-rate guard, only when the operator configured it (WRATE-1).
+  const writeLimits = config.writeLimits;
+  const writeRate: WriteRateGuard | undefined =
+    writeLimits === undefined
+      ? undefined
+      : createWriteRateGuard({
+          store: overrides.writeCounterStore ?? createFileWriteCountStore(writeLimits.file),
+          clock,
+          limits: writeLimits.limits,
+        });
+
   const session = createSessionProvider(config, policy);
   // WP-3.3 bridge: the media package's per-segment events reach the client as
   // notifications/progress, but only for a tools/call that sent a progressToken — the
@@ -393,7 +409,12 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     // INT-6, like createAuthTools: the report reads process state (the session credit
     // estimate) that the frozen ToolContext does not carry, so the budget is injected here.
     // Only the READ side of the budget is in the seam's type — the tool cannot charge.
-    ...createUsageTools({ budget, spend, ...(ledger !== undefined ? { ledger } : {}) }),
+    ...createUsageTools({
+      budget,
+      spend,
+      ...(ledger !== undefined ? { ledger } : {}),
+      ...(writeRate !== undefined ? { writeRate } : {}),
+    }),
   ];
   for (const tool of tools) {
     if (!(tool.name in TOOL_BUCKETS)) {
@@ -424,6 +445,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     // locally, before the budget charge. The tools stay registered (no surface change).
     credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
     ...(audit !== undefined ? { audit } : {}),
+    ...(writeRate !== undefined ? { writeRate } : {}),
   });
 
   const resolver = {

@@ -10,6 +10,21 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- Write-rate guard (opt-in): `X_MCP_WRITE_LIMITS` caps write calls (every non-read tool) per
+  UTC hour and UTC day, in total or per policy cell — e.g. `total=20/h,total=100/d,write:dm=5/h`
+  — and `X_MCP_WRITE_COUNTER_FILE` sets where they are counted (default
+  `write-counter.jsonl` in the x-mcp config directory; setting it alone counts without a
+  cap). The counter is an append-only JSONL file with the spend ledger's rules (`0600`,
+  never through a symlink, shared by every process on the file), so counts survive
+  restarts. A reached cap is refused before anything is sent or charged with a typed
+  `rate-limit` error naming the limit and its reset time (`reset_at`,
+  `retry_after_seconds`). A call refused locally after the check is un-counted; a thread
+  counts as one call. With a cap set, a counter that cannot be read or written fails
+  closed. Dry runs report `write_limits` without counting, and `x_usage_get` shows this
+  hour's and today's counts. Windows are fixed UTC hours and days, so up to twice an hourly
+  cap can land around the top of an hour; across processes a cap can be overshot by at most
+  one call per other process. A malformed value is a fatal configuration error.
+  `tools/list` +0 B. docs/07 WRATE-1..9.
 - Write audit log (opt-in): `X_MCP_AUDIT_FILE` appends one JSON line per call of a write
   tool — `ok` (settled cost and the ids it created), `refused` (stopped locally before
   anything was sent; cost 0), `failed` (failed after sending; the charged cost) or `dry_run`

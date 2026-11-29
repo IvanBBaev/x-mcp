@@ -152,6 +152,18 @@
           "format": "string"
         },
         {
+          "name": "X_MCP_WRITE_LIMITS",
+          "description": "Caps on write calls per UTC hour or day, in total or per policy cell (e.g. total=20/h,write:dm=5/d).",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "X_MCP_WRITE_COUNTER_FILE",
+          "description": "Path of the persisted write counter (default: write-counter.jsonl in the x-mcp config directory).",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "X_MCP_ALLOW_PROXY",
           "description": "Set to 1 to mark a Node env-proxying HTTP(S) proxy as trusted and silence the startup warning.",
           "isRequired": false,
