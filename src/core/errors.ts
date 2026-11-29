@@ -68,6 +68,12 @@ export interface XErrorData {
    * enough to branch on; absent for an unexplained (`about:blank`) refusal.
    */
   readonly refusal?: string;
+  /**
+   * How an operator-required human confirmation ended without a yes (Q18, docs/07 §24):
+   * `declined`, `cancelled`, `timeout`, `unavailable` (the client cannot elicit) or
+   * `failed`. (kind `policy`; `cancelled` also on the `network` abort while waiting)
+   */
+  readonly confirmation?: string;
 }
 
 /** Per-class defaults for `retryable`/`fix`. A factory may override either. */

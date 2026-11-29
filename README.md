@@ -204,6 +204,8 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_AUDIT_FILE` | | | Write audit log (`~` expanded): one JSON line per write-tool call — outcome, cost and ids only, never text. Unset = off. |
 | `X_MCP_WRITE_LIMITS` | | | Write-call caps per UTC hour/day, total or per cell (e.g. `total=20/h,write:dm=5/d`). Refused before any charge. |
 | `X_MCP_WRITE_COUNTER_FILE` | OS-resolved | | Path of the write counter (`~` expanded). Setting it alone counts write calls, uncapped. |
+| `X_MCP_CONFIRM_WRITES` | | | Write cells (or `all`) the client must confirm with the human over elicitation before anything is sent or charged. Unset = off. |
+| `X_MCP_CONFIRM_FALLBACK` | `refuse` | | Client without form elicitation: `refuse` (fail closed) \| `proceed` (unconfirmed, one stderr warning). |
 | `X_MCP_AVAILABILITY` | | | Comma-separated availability classes to enable (`pilot`, `premium-user`, `enterprise`). |
 | `X_MCP_MEDIA_DIR` | | | Directory uploads must `realpath` inside (media default-deny). |
 | `X_MCP_PROFILES_FILE` | | | Multi-account profiles file. |

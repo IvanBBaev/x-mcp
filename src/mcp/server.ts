@@ -9,17 +9,24 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
+  ElicitResultSchema,
+  ErrorCode,
   GetPromptRequestSchema,
   ListPromptsRequestSchema,
   ListToolsRequestSchema,
+  McpError,
 } from '@modelcontextprotocol/sdk/types.js';
 import type {
   CallToolResult,
+  ClientCapabilities,
+  ElicitRequest,
   GetPromptResult,
   ListPromptsResult,
   ListToolsResult,
 } from '@modelcontextprotocol/sdk/types.js';
 
+import { CONFIRM_TIMEOUT_MS } from '../core/confirm.js';
+import type { ConfirmChannel } from '../core/confirm.js';
 import { XError } from '../core/errors.js';
 import type { Ports } from '../core/ports.js';
 import type { Registry } from '../core/registry.js';
@@ -65,6 +72,51 @@ export interface McpServerDeps {
    * ever emits progress.
    */
   readonly progress?: ProgressBridge;
+}
+
+/**
+ * Did the client declare form-mode elicitation (spec 2025-11-25)? `elicitation: {}` predates
+ * the modes and means form only; `{ url: {} }` alone means URL only, which cannot confirm.
+ */
+export function supportsFormElicitation(capabilities: ClientCapabilities | undefined): boolean {
+  const elicitation = capabilities?.elicitation;
+  if (elicitation === undefined) return false;
+  return elicitation.form !== undefined || elicitation.url === undefined;
+}
+
+/**
+ * Q18: the per-call confirmation channel over `elicitation/create` (form mode). The form has
+ * no fields — the client's own accept / decline / cancel controls are the answer — and the
+ * request is tied to the `tools/call` it belongs to (`relatedRequestId`), carries the call's
+ * cancellation signal and gives up after {@link CONFIRM_TIMEOUT_MS}.
+ */
+function confirmChannel(
+  send: (request: ElicitRequest, signal: AbortSignal | undefined) => Promise<{ action: string }>,
+): ConfirmChannel {
+  return {
+    async ask(message, signal) {
+      try {
+        const result = await send(
+          {
+            method: 'elicitation/create',
+            params: {
+              mode: 'form',
+              message,
+              requestedSchema: { type: 'object', properties: {} },
+            },
+          },
+          signal,
+        );
+        if (result.action === 'accept' || result.action === 'decline') return result.action;
+        return 'cancel';
+      } catch (err) {
+        if (err instanceof McpError && err.code === Number(ErrorCode.RequestTimeout)) {
+          if (signal?.aborted !== true) return 'timeout';
+        }
+        throw err;
+      }
+    },
+  };
 }
 
 /** Render a typed XError as a structured tool error result (docs/02 §5 — never a crash). */
@@ -117,6 +169,9 @@ export function buildMcpServer(deps: McpServerDeps): Server {
   // the registry binds it to the invoker, so it reaches every in-flight HTTP request the
   // call makes, on every tool.
   //
+  // Q18: a covered write is confirmed over elicitation, so the channel is built per call and
+  // only for a client that declared form mode; the registry decides whether to use it.
+  //
   // WP-3.3: the same per-request signal is the progress correlation key. Only a request
   // that carries `_meta.progressToken` is bound, and the binding is dropped in `finally`
   // before the result goes back — no notification can follow the response. A failed send
@@ -138,12 +193,21 @@ export function buildMcpServer(deps: McpServerDeps): Server {
                 })
                 .catch(() => undefined);
             });
+      const confirm = supportsFormElicitation(server.getClientCapabilities())
+        ? confirmChannel((elicit, signal) =>
+            extra.sendRequest(elicit, ElicitResultSchema, {
+              timeout: CONFIRM_TIMEOUT_MS,
+              ...(signal === undefined ? {} : { signal }),
+            }),
+          )
+        : undefined;
       try {
         const result = await deps.registry.call(name, args, {
           ports: deps.ports,
           http: deps.invokerFor(name),
           signal: extra.signal,
           ...(deps.resolveCache === undefined ? {} : { resolveCache: deps.resolveCache }),
+          ...(confirm === undefined ? {} : { confirm }),
         });
         // Text block and structuredContent are built from the SAME render object
         // (REND-11 by construction); typed errors stay text-only (schemas cover success).

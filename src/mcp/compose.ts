@@ -23,6 +23,7 @@ import { createFileLedgerStore } from '../api/spendledger.js';
 import { createFileWriteCountStore } from '../api/writecounter.js';
 import type { AuditSink } from '../core/audit.js';
 import { createSessionBudget, createSpendByTool } from '../core/budget.js';
+import { createConfirmGate } from '../core/confirm.js';
 import type { SessionBudget } from '../core/budget.js';
 import type { Config } from '../core/config.js';
 import { createSpendLedger } from '../core/ledger.js';
@@ -162,7 +163,10 @@ export interface ComposeOverrides {
   readonly auditSink?: AuditSink;
   /** Q19 — replaces the file-backed write counter; used only when `writeLimits` is set. */
   readonly writeCounterStore?: WriteCountStore;
-  /** Runtime stderr notices (the audit's one failure warning); default: a CFG-5 JSON line. */
+  /**
+   * Runtime stderr notices (the audit's one failure warning, the Q18 `proceed` fallback's one
+   * unconfirmed-writes notice); default: a CFG-5 JSON line.
+   */
   readonly warn?: (message: string) => void;
 }
 
@@ -446,6 +450,11 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
     ...(audit !== undefined ? { audit } : {}),
     ...(writeRate !== undefined ? { writeRate } : {}),
+    // Q18 — human confirmation of writes, only when the operator configured it (CONFIRM-1).
+    // The `proceed` fallback's one notice goes to stderr like the audit's.
+    ...(config.confirmWrites !== undefined
+      ? { confirm: createConfirmGate(config.confirmWrites, warn) }
+      : {}),
   });
 
   const resolver = {

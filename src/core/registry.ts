@@ -11,8 +11,8 @@
 //
 //   2. The pipeline wrapper. Every `tools/call` runs the exact ordered gauntlet
 //      (docs/02 §6): zod-validate input -> policy check -> credential-mode check (AUTH-17)
-//      -> rate-limit preflight -> write-rate guard (Q19) -> budget check -> invoke handler ->
-//      reserve credit ->
+//      -> rate-limit preflight -> write-rate guard (Q19) -> human confirmation (Q18) ->
+//      budget check -> invoke handler -> reserve credit ->
 //      attach ResultMeta. Nothing reaches a handler except through this function.
 //
 // CANCELLATION (MCP-7, T-311): because the pipeline is the only path to a handler, it is also
@@ -30,6 +30,8 @@
 
 import type { AuditEvent, AuditOutcome, AuditSink } from './audit.js';
 import { auditAction, auditErrorClass, isAuditedCell, resultIds, targetIds } from './audit.js';
+import type { ConfirmChannel, ConfirmGate } from './confirm.js';
+import { confirmAbortedError, confirmMessage, confirmRefusalError } from './confirm.js';
 import type { Ports } from './ports.js';
 import type { WriteLimitReport, WriteRateGuard } from './writerate.js';
 import { POLICY_CELLS } from './tooldef.js';
@@ -168,6 +170,14 @@ export interface RegistryDeps {
    * so a capped call is never charged. A dry run is checked but not counted (WRATE-6).
    */
   readonly writeRate?: Pick<WriteRateGuard, 'reserve' | 'quote' | 'release'>;
+  /**
+   * Human confirmation of writes (Q18, docs/07 §24). When it is set, a real call of a covered
+   * write cell asks the human through `CallContext.confirm` at step 3c — after every local
+   * check, including the hard budget cap, and BEFORE the charge and the first request. Only
+   * an `accept` lets the call go on; anything else is a typed refusal with nothing charged.
+   * A dry run never asks (CONFIRM-6).
+   */
+  readonly confirm?: ConfirmGate;
 }
 
 // --- Per-call and projection shapes --------------------------------------------------
@@ -189,6 +199,12 @@ export interface CallContext {
   readonly signal?: AbortSignal;
   /** The process-scoped handle → id memo, handed through to the handler untouched. */
   readonly resolveCache?: ResolveCache;
+  /**
+   * The way to ask the human for a confirmation (Q18). The adapter supplies it only when the
+   * client declared form elicitation; absent, a covered write follows the operator's
+   * `X_MCP_CONFIRM_FALLBACK` (CONFIRM-4/5).
+   */
+  readonly confirm?: ConfirmChannel;
 }
 
 /** The pipeline output: the handler's compact payload plus the always-present cost meta. */
@@ -388,7 +404,8 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     };
 
     // (4) budget pre-flight — `hard` mode over cap -> typed `budget` error, nothing reserved.
-    //     Synchronous with step 3, so no await separates the two (CONC-2 still holds).
+    //     The check itself is one synchronous step (CONC-2). Only the human confirmation
+    //     (step 3c) may await before it; the write-rate slot stays held across that await.
     const estimate = resolveCost(tool, input);
 
     // Q14 — the dry-run short-circuit. Every local refusal above (schema, policy, credential
@@ -404,6 +421,18 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       const quote = deps.budget.quote(estimate);
       trace.dryRun = true;
       return previewResult(runPreviewer(tool, input, ctx), estimate, quote, writeLimits);
+    }
+
+    // (3c) human confirmation (Q18, CONFIRM-2) — a covered write asks the human after every
+    //      local check and before the charge. A refusal of any kind sends and charges
+    //      nothing, and hands the write-rate slot back (CONFIRM-3).
+    if (deps.confirm?.covers(tool.policy) === true) {
+      try {
+        await confirmWrite(deps.confirm, tool, input, estimate, ctx, deps.budget);
+      } catch (err) {
+        releaseSlot();
+        throw err;
+      }
     }
 
     let charged: ReturnType<BudgetGate['check']>;
@@ -607,6 +636,43 @@ function buildToolContext(ctx: CallContext, http: EndpointInvoker): ToolContext 
  * the platform may have applied it anyway (POST-4); a cancelled read keeps the `network`
  * default and is safely re-issuable.
  */
+/**
+ * Q18 step 3c. Without a channel the client cannot be asked: the operator's fallback refuses
+ * (the default) or lets the call go on after one stderr notice. With one, the price is quoted
+ * first, so a call over a hard budget cap is refused before the human is bothered; then the
+ * question goes out, and only `accept` returns. The budget is charged later, by the caller,
+ * so a concurrent call that spent the budget while the human read is still refused there.
+ */
+async function confirmWrite(
+  gate: ConfirmGate,
+  tool: AnyToolDef,
+  input: unknown,
+  estimate: CostEstimate,
+  ctx: CallContext,
+  budget: BudgetGate,
+): Promise<void> {
+  const channel = ctx.confirm;
+  if (channel === undefined) {
+    if (gate.fallback === 'refuse') throw confirmRefusalError(tool, 'unavailable');
+    gate.warnUnconfirmed(tool);
+    return;
+  }
+  const price = budget.quote?.(estimate).projected;
+  let answer: Awaited<ReturnType<ConfirmChannel['ask']>>;
+  try {
+    answer = await channel.ask(confirmMessage(tool, input, price), ctx.signal);
+  } catch {
+    if (ctx.signal?.aborted === true) throw confirmAbortedError(tool);
+    throw confirmRefusalError(tool, 'failed');
+  }
+  if (ctx.signal?.aborted === true) throw confirmAbortedError(tool);
+  if (answer === 'accept') return;
+  throw confirmRefusalError(
+    tool,
+    answer === 'decline' ? 'declined' : answer === 'cancel' ? 'cancelled' : 'timeout',
+  );
+}
+
 function cancelledError(tool: AnyToolDef): XError {
   const isWrite = !tool.policy.startsWith('read:');
   const message = `The "${tool.name}" call was cancelled by the MCP host.`;

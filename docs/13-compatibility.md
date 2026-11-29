@@ -46,7 +46,7 @@ independently of any client.
 |---|---|---|
 | Transport | stdio only. One JSON-RPC frame per line on stdout; nothing else ever reaches stdout. | `protocol-verified` — [`test/mcp/spawn.test.ts:111`](../test/mcp/spawn.test.ts) |
 | Protocol version | Echoes the client's request when it is one of `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, `2024-10-07`. An unrecognised version falls back to `2025-11-25`. | `probe-verified` (§7.1 reproduces it) |
-| Capabilities | Exactly `{"tools":{},"prompts":{}}`. No `listChanged`, no resources, logging, completions, sampling, elicitation or roots. | `protocol-verified` — [`src/mcp/server.ts`](../src/mcp/server.ts), [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
+| Capabilities | Exactly `{"tools":{},"prompts":{}}`. No `listChanged`, no resources, logging, completions, sampling, elicitation or roots. With `X_MCP_CONFIRM_WRITES` set the server *sends* `elicitation/create` (form mode) to a client that declared the `elicitation` capability — a request, not a server capability (Q18, §6). | `protocol-verified` — [`src/mcp/server.ts`](../src/mcp/server.ts), [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
 | Prompts | `prompts/list` returns up to 4 workflow templates over the existing tools (`x_mentions_triage`, `x_thread_draft`, `x_topic_digest`, `x_account_overview`); a prompt whose required tools are denied by the policy is not listed. `prompts/get` returns one `user` message; an unknown or hidden prompt, a missing required argument, an unknown argument or an over-long value is `-32602 Invalid params`. Not part of `tools/list` — no context-budget bytes. | `protocol-verified` — [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
 | `instructions` | 944 characters returned on `initialize`. | `protocol-verified` — [`test/mcp/server.test.ts:179`](../test/mcp/server.test.ts) |
 | `tools/list` | 49 tools, delivered in one response (~75 KB), `nextCursor` absent. Every tool carries `inputSchema`, `outputSchema` and `annotations`. | `protocol-verified` — [`test/mcp/spawn.test.ts:129`](../test/mcp/spawn.test.ts) (count), [`test/mcp/server.test.ts:134`](../test/mcp/server.test.ts) (schemas), [`test/mcp/structured.test.ts:174`](../test/mcp/structured.test.ts) (output-schema coverage) |
@@ -286,7 +286,7 @@ client's current documentation and treat §7 as the acceptance test.
 | Transport | stdio only. No HTTP, no SSE, no WebSocket. A client that can only speak a remote transport cannot use this server. | `protocol-verified` — [`src/index.ts`](../src/index.ts) uses `StdioServerTransport` exclusively |
 | MCP SDK | `^1.23.0` declared (raised from `^1.12.0` by the zod 4 migration, 2026-08-29), 1.30.0 installed and tested against. Bumped from 1.29.0 on 2026-08-07 by a lockfile-only `npm audit fix` closing two **high** advisories in the SDK's own transitive tree (`fast-uri` host confusion, `ip-address` SSRF/trust-boundary) plus `js-yaml`, `hono` and `undici`. Neither high advisory is reachable from this server — both sit under the SDK's HTTP/SSE transport and JSON-Schema validator, and this server is stdio-only with hand-rolled Zod validation — but `npm run check` gates on `npm audit --omit=dev --audit-level=high` and does not grade reachability, deliberately: a "not reachable today" exception is a claim that has to be re-proved on every dependency change, and nobody re-proves it. | `package.json` |
 | Platforms | CI runs the full gate — including the spawned-stdio tests — on ubuntu (Node 22 and 24), macOS (Node 22) and Windows (Node 22). A packed-tarball smoke job checks that the shipped `files` set actually boots. | `protocol-verified` — [`.github/workflows/ci.yml:23`](../.github/workflows/ci.yml), [`:118`](../.github/workflows/ci.yml) |
-| Client features required | Spawn a subprocess, pass `env`, `initialize`, `tools/list`, `tools/call`. Nothing else. | §2 |
+| Client features required | Spawn a subprocess, pass `env`, `initialize`, `tools/list`, `tools/call`. Nothing else — except that `X_MCP_CONFIRM_WRITES` needs form elicitation (§6). | §2 |
 
 ## 6. Client limitations worth knowing — all `spec-derived`
 
@@ -314,6 +314,14 @@ likely to be mistaken for a server bug.
 - **A large `tools/list` costs context.** 49 tools with descriptions is ~75 KB of JSON.
   Clients that inject the whole tool list into the prompt will feel it. Use
   `X_MCP_HIDE_DENIED=1` with a narrow preset to shrink the list to the callable set.
+- **Write confirmation needs form elicitation** (`X_MCP_CONFIRM_WRITES`, Q18). The server
+  asks only a client whose `initialize` declared `elicitation` with form mode (`{}` or
+  `{"form":{}}`; URL mode alone cannot confirm). No client in §3 has been seen showing the
+  dialog — the elicitation column is `unverified` for every row, including Claude Code.
+  Claude Code's documentation says the interactive client supports elicitation, its
+  headless modes (`claude -p`, the Agent SDK) answer cancel, and an `Elicitation` hook can
+  answer automatically. A client that declares the capability but never shows the question
+  times the call out after 5 minutes with nothing charged. Check with §7.2's optional step.
 
 ## 7. Needs a human to verify
 
@@ -401,6 +409,13 @@ auth error much later.
    in-repo probe, versus a 60 s upstream delay) and **the session remains usable** — the
    next `tools/list` still returns 41. A client that has no stop control is **exp**, not
    **no**.
+   **Optional — confirm a write (Q18).** Restart with `X_MCP_POLICY=publish`,
+   `X_MCP_POLICY_ALLOW=write:dm`, `X_MCP_CONFIRM_WRITES=write:dm` under OAuth 2.0 user
+   context and ask for `x_dm_send` to your own account with `dry_run: true` first (expected:
+   a preview, no dialog), then without it. Expected: a dialog naming `x_dm_send`, the cost
+   and the text; **decline** gives an error result with `"confirmation":"declined"` and no
+   DM is sent. A client that refuses with `"confirmation":"unavailable"` does not support
+   form elicitation — record that in Notes.
 9. **Record the result** by editing the matrix row: change `unverified` to
    `protocol-verified` only if you add a test, otherwise `probe-verified`, and put the
    client version and OS in Notes. A row that says `probe-verified` without a version is

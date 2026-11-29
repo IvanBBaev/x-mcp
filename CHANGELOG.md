@@ -10,6 +10,18 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- Human confirmation of writes (opt-in): `X_MCP_CONFIRM_WRITES` names the write cells — or
+  `all` — whose calls the MCP client must confirm with the human before anything is sent or
+  charged, e.g. `write:dm,destructive:content`. The server asks over MCP elicitation (form
+  mode, spec 2025-11-25) after every local check: the question names the tool, its policy
+  cell, the quoted cost and every argument (control and invisible characters written out
+  as `\u{…}`). Decline, cancel, no answer within 5 minutes or a client error ends the call
+  with a typed `policy` refusal (`confirmation`: `declined` / `cancelled` / `timeout` /
+  `failed`) and nothing charged. For a client that does not support elicitation,
+  `X_MCP_CONFIRM_FALLBACK` decides: `refuse` (default — the `unavailable` refusal) or
+  `proceed` (unconfirmed, one stderr warning per process). A dry run never asks. Client
+  support is not yet verified per client; a client hook that auto-answers elicitation
+  answers on the human's behalf. No tool or schema change (0 B `tools/list`).
 - Write-rate guard (opt-in): `X_MCP_WRITE_LIMITS` caps write calls (every non-read tool) per
   UTC hour and UTC day, in total or per policy cell — e.g. `total=20/h,total=100/d,write:dm=5/h`
   — and `X_MCP_WRITE_COUNTER_FILE` sets where they are counted (default

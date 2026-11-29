@@ -903,3 +903,54 @@ test('WRATE-8: a cap that can never bind is accepted with a warning', () => {
   const fine = parseConfig({ X_MCP_WRITE_LIMITS: 'total=5/h,total=40/d,write:dm=2/h' });
   assert.ok(!fine.warnings.some((w) => /X_MCP_WRITE_LIMITS/.test(w)));
 });
+
+// --- Q18: human confirmation of writes (docs/07 §24 CONFIRM-1) --------------------------
+
+test('CONFIRM-1: confirmation is off by default and for an empty value (MCPB passes "")', () => {
+  assert.equal(Object.hasOwn(parseConfig({}), 'confirmWrites'), false);
+  const blank = parseConfig({ X_MCP_CONFIRM_WRITES: ' ', X_MCP_CONFIRM_FALLBACK: '' });
+  assert.equal(Object.hasOwn(blank, 'confirmWrites'), false);
+  assert.ok(!blank.warnings.some((w) => /CONFIRM/.test(w)));
+});
+
+test('CONFIRM-1: cells or "all" turn it on; the fallback defaults to refuse; both are known', () => {
+  const cells = parseConfig({ X_MCP_CONFIRM_WRITES: ' write:dm, destructive:content,write:dm ' });
+  assert.deepEqual(cells.confirmWrites, {
+    cells: ['write:dm', 'destructive:content'],
+    fallback: 'refuse',
+  });
+  assert.ok(!cells.warnings.some((w) => /unknown/i.test(w)));
+  const all = parseConfig({ X_MCP_CONFIRM_WRITES: 'all', X_MCP_CONFIRM_FALLBACK: ' proceed ' });
+  assert.equal(all.confirmWrites?.fallback, 'proceed');
+  assert.ok((all.confirmWrites?.cells.length ?? 0) > 2);
+  assert.ok(all.confirmWrites?.cells.every((c) => !c.startsWith('read:')));
+});
+
+test('CONFIRM-1: a malformed value is fatal and names the variable', () => {
+  assertFatal(
+    () => parseConfig({ X_MCP_CONFIRM_WRITES: 'read:dm' }),
+    /X_MCP_CONFIRM_WRITES entry "read:dm" is not "all" or a write cell/,
+  );
+  assertFatal(
+    () => parseConfig({ X_MCP_CONFIRM_WRITES: 'all,write:dm' }),
+    /X_MCP_CONFIRM_WRITES is "all" or a list of write cells, not both/,
+  );
+  assertFatal(
+    () => parseConfig({ X_MCP_CONFIRM_WRITES: ',' }),
+    /X_MCP_CONFIRM_WRITES has no entries/,
+  );
+  assertFatal(
+    () => parseConfig({ X_MCP_CONFIRM_WRITES: 'all', X_MCP_CONFIRM_FALLBACK: 'ask' }),
+    /X_MCP_CONFIRM_FALLBACK/,
+  );
+});
+
+test('CONFIRM-1: a fallback without X_MCP_CONFIRM_WRITES is ignored with a warning', () => {
+  const cfg = parseConfig({ X_MCP_CONFIRM_FALLBACK: 'proceed' });
+  assert.equal(Object.hasOwn(cfg, 'confirmWrites'), false);
+  assert.ok(
+    cfg.warnings.some((w) =>
+      /X_MCP_CONFIRM_FALLBACK is set but X_MCP_CONFIRM_WRITES is not/.test(w),
+    ),
+  );
+});

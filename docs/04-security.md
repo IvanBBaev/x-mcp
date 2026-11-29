@@ -444,6 +444,13 @@ path is treated as adversarial. Controls, in order:
   persisted across restarts and processes, whatever the calls cost. It fails closed if the
   counter file cannot be used, and the model cannot change it ([07 §23](07-corner-cases.md)
   WRATE-*).
+- For writes that must not happen without you — DMs, deletes — set `X_MCP_CONFIRM_WRITES`
+  (e.g. `write:dm,destructive:content`): each such call waits for your yes in the client's
+  elicitation dialog, which shows the tool, the cost and every argument, before anything is
+  sent or charged; a client that cannot ask refuses by default ([07 §24](07-corner-cases.md)
+  CONFIRM-*). It is a guard against an injected or confused agent, not a boundary against a
+  compromised client: a client hook that auto-accepts elicitation (Claude Code's
+  `Elicitation` hook, for one) answers on your behalf.
 - Rotate (revoke + re-authorize) tokens after any suspected leak. `x-mcp-ai doctor` shows the
   resolved token file location and its permissions; `x_auth_status` shows the credential
   backend and the enforced policy matrix (T1 — the split is deliberate, not an oversight).

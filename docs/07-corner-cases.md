@@ -1103,3 +1103,74 @@ field (undeclared on an open root, 0 B `tools/list`).
   unchanged. `x_usage_get` runs app-only, so under an OAuth 2.0 user-context credential the
   counters are visible through the dry-run preview or an app-only process (the same gap as
   the Q15 `spend_ledger` block).
+
+## 24. CONFIRM — Human confirmation of writes *(Q18, Phase 4)*
+
+`[Q18]` = the Q18 item (owner pick 2026-11-28, feature analysis 4 C1). An optional operator
+rule that the human confirms chosen write calls in the MCP client before anything is sent
+or charged. The question travels over MCP elicitation in form mode (spec 2025-11-25,
+`elicitation/create`): the client shows the message with its own accept / decline / cancel
+controls. Two variables: `X_MCP_CONFIRM_WRITES`, `X_MCP_CONFIRM_FALLBACK`. Logic in
+`core/confirm` (no I/O), the step in `core/registry` (3c), the channel in `mcp/server`,
+wiring in `mcp/compose`. The server's own capabilities stay `{tools, prompts}`; no tool, no
+parameter, no result field changes (0 B `tools/list`). Threat model: an injected or confused
+agent — not a compromised client, and not a client hook that answers on the human's behalf.
+
+- **CONFIRM-1 — Off by default; validated at startup** `P3` `[Q18]`
+  Without `X_MCP_CONFIRM_WRITES` (or with an empty value, as an MCPB host passes for unset
+  options) no gate is built and no call ever elicits. The value is `all` (every write cell)
+  or a comma-separated list of write cells; a read cell, an unknown cell, `all` mixed with
+  cells or an empty list is a fatal configuration error naming the entry.
+  `X_MCP_CONFIRM_FALLBACK` is `refuse` (default) or `proceed`; any other value is fatal, and
+  setting it without `X_MCP_CONFIRM_WRITES` is accepted with a startup warning that it is
+  ignored.
+
+- **CONFIRM-2 — Accept continues the call** `P3` `[Q18]`
+  A real call of a covered cell sends one `elicitation/create` with `mode: "form"`, the
+  message and a field-less `requestedSchema` (`{type: "object", properties: {}}`), related
+  to the `tools/call`. On `accept` the call proceeds exactly as unconfirmed: charged, sent,
+  counted, audited `ok`.
+
+- **CONFIRM-3 — Decline, cancel, timeout and client errors refuse with zero charge** `P3` `[Q18]`
+  `decline`, `cancel`, no answer within 5 minutes (`timeout`) or a JSON-RPC error / malformed
+  result (`failed`) end the call with a typed `policy` error carrying `cell` and
+  `confirmation`. Every message says that nothing was sent or charged; `declined`,
+  `cancelled` and `timeout` are `fix: agent` and tell the agent not to retry without the
+  user, `failed` is `fix: operator`. The budget total is unchanged, no request is made, the
+  write-rate slot is released and the audit records `refused` / `policy` / cost 0.
+
+- **CONFIRM-4 — A cancelled call while waiting** `P3` `[Q18]`
+  When the host cancels the `tools/call` while the question is open (the request's signal
+  aborts), the call ends with a non-retryable `network` error (`confirmation: "cancelled"`),
+  nothing sent or charged — whether the pending request rejects or a late `accept` arrives.
+
+- **CONFIRM-5 — A client that cannot elicit** `P3` `[Q18]`
+  Without form elicitation the fallback decides: `refuse` → the `policy` refusal with
+  `confirmation: "unavailable"` (`fix: operator`), nothing charged; `proceed` → the call runs
+  unconfirmed and one stderr warning is printed per process, not per call.
+
+- **CONFIRM-6 — Never asked: dry runs, uncovered cells, reads** `P3` `[Q18]`
+  A `dry_run: true` call returns its preview without eliciting (it sends nothing). A write of
+  a cell not in the list and every read run exactly as without the variable.
+
+- **CONFIRM-7 — Asked only after every local refusal** `P3` `[Q18]`
+  Schema validation, the policy check, the credential mode, a known-exhausted rate-limit
+  window, a reached write-rate cap and a hard budget cap (checked against a quote of the
+  estimate) all refuse before the question, so the human is never asked about a call that
+  would fail locally. The budget charge happens after the answer; a concurrent spend that
+  exhausts a hard cap while the dialog is open still refuses after an accept, uncharged. A
+  media handler's path checks run inside the handler, after the confirmation.
+
+- **CONFIRM-8 — The message shows the call, safely** `P3` `[Q18]`
+  The message names the tool, its policy cell, the quoted cost and session total (and a
+  budget warning when one applies), then one line per argument (`dry_run` and undefined
+  values skipped; array items one per line, at most 25, then a count). Control, format
+  (bidi, zero-width, BOM) and line/paragraph-separator code points are written as `\u{HEX}`
+  escapes; a value is capped at 600 code points and the message at 6000. No token or secret
+  is ever part of a tool's input, so none can reach the message (the spec forbids asking
+  for sensitive data in form mode).
+
+- **CONFIRM-9 — Capability detection** `P3` `[Q18]`
+  The server elicits only when the client's `initialize` declared `elicitation` with form
+  mode: `{}` (pre-mode form) or `{form: {}}` (with or without `url`). No `elicitation`, or
+  `{url: {}}` alone, counts as unable to ask (CONFIRM-5).

@@ -48,6 +48,8 @@
         "X_MCP_AUDIT_FILE": "${user_config.audit_file}",
         "X_MCP_WRITE_LIMITS": "${user_config.write_limits}",
         "X_MCP_WRITE_COUNTER_FILE": "${user_config.write_counter_file}",
+        "X_MCP_CONFIRM_WRITES": "${user_config.confirm_writes}",
+        "X_MCP_CONFIRM_FALLBACK": "${user_config.confirm_fallback}",
         "X_MCP_ALLOW_PROXY": "${user_config.allow_proxy}"
       }
     }
@@ -208,6 +210,18 @@
       "type": "string",
       "title": "Write counter file",
       "description": "Path of the persisted write counter. Empty = off unless write limits are set (then ~/.config/x-mcp/write-counter.jsonl).",
+      "default": ""
+    },
+    "confirm_writes": {
+      "type": "string",
+      "title": "Confirm writes",
+      "description": "Write cells (or all) whose calls Claude must confirm with you before anything is sent or charged, e.g. write:dm,destructive:content. Empty = off.",
+      "default": ""
+    },
+    "confirm_fallback": {
+      "type": "string",
+      "title": "Confirmation fallback",
+      "description": "When the client cannot ask: refuse (fail closed) or proceed (unconfirmed, with a warning). Empty = refuse.",
       "default": ""
     },
     "allow_proxy": {

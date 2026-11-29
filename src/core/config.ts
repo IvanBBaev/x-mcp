@@ -32,6 +32,8 @@ import path from 'node:path';
 
 import { z } from 'zod';
 
+import { CONFIRM_FALLBACKS, parseConfirmWrites } from './confirm.js';
+import type { ConfirmWritesConfig } from './confirm.js';
 import { CREDENTIAL_DOMAIN, isCredentialEgressHost } from './egress.js';
 import { validationError } from './errors.js';
 import { parseWriteLimits, writeLimitWarnings } from './writerate.js';
@@ -103,6 +105,8 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_AUDIT_FILE',
   'X_MCP_WRITE_LIMITS',
   'X_MCP_WRITE_COUNTER_FILE',
+  'X_MCP_CONFIRM_WRITES',
+  'X_MCP_CONFIRM_FALLBACK',
   'X_MCP_AVAILABILITY',
   'X_MCP_MEDIA_DIR',
   'X_MCP_PROFILES_FILE',
@@ -190,6 +194,11 @@ export interface Config {
    * or `X_MCP_WRITE_COUNTER_FILE` is set (WRATE-1). `limits` empty → count only, never refuse.
    */
   readonly writeLimits?: WriteLimitsConfig;
+  /**
+   * Human confirmation of writes (Q18, docs/07 §24): on exactly when `X_MCP_CONFIRM_WRITES` is
+   * set (CONFIRM-1). `fallback` is `X_MCP_CONFIRM_FALLBACK`, default `refuse`.
+   */
+  readonly confirmWrites?: ConfirmWritesConfig;
   readonly profile?: ProfileSelection;
   readonly baseUrl: string;
   readonly allowInsecureBaseUrl: boolean;
@@ -504,6 +513,14 @@ function writeLimitsField() {
   });
 }
 
+/** `X_MCP_CONFIRM_WRITES` — `all` or write cells (Q18, CONFIRM-1); one legible reason. */
+function confirmWritesField() {
+  return z.string().superRefine((v, ctx) => {
+    const result = parseConfirmWrites(v);
+    if ('error' in result) ctx.addIssue({ code: 'custom', message: result.error });
+  });
+}
+
 /** Positive integer milliseconds for `X_MCP_TIMEOUT_MS`. */
 function timeoutField() {
   return z.string().refine((v) => /^\d+$/.test(v) && Number(v) > 0, {
@@ -535,6 +552,8 @@ const EnvObject = z.object({
   X_MCP_AUDIT_FILE: z.string().optional(),
   X_MCP_WRITE_LIMITS: writeLimitsField().optional(),
   X_MCP_WRITE_COUNTER_FILE: z.string().optional(),
+  X_MCP_CONFIRM_WRITES: confirmWritesField().optional(),
+  X_MCP_CONFIRM_FALLBACK: enumField(CONFIRM_FALLBACKS).optional(),
   X_MCP_AVAILABILITY: availabilityField().optional(),
   X_MCP_MEDIA_DIR: z.string().optional(),
   X_MCP_PROFILES_FILE: z.string().optional(),
@@ -838,6 +857,8 @@ export function parseConfig(
     X_MCP_AUDIT_FILE: norm(env.X_MCP_AUDIT_FILE),
     X_MCP_WRITE_LIMITS: normTrim(env.X_MCP_WRITE_LIMITS),
     X_MCP_WRITE_COUNTER_FILE: norm(env.X_MCP_WRITE_COUNTER_FILE),
+    X_MCP_CONFIRM_WRITES: normTrim(env.X_MCP_CONFIRM_WRITES),
+    X_MCP_CONFIRM_FALLBACK: normTrim(env.X_MCP_CONFIRM_FALLBACK),
     X_MCP_AVAILABILITY: normTrim(env.X_MCP_AVAILABILITY),
     X_MCP_MEDIA_DIR: norm(env.X_MCP_MEDIA_DIR),
     X_MCP_PROFILES_FILE: norm(env.X_MCP_PROFILES_FILE),
@@ -957,6 +978,13 @@ export function parseConfig(
           limits: limitList,
         }
       : undefined;
+  // Q18 — human confirmation is opt-in: `X_MCP_CONFIRM_WRITES` turns it on (CONFIRM-1).
+  const parsedConfirm =
+    d.X_MCP_CONFIRM_WRITES !== undefined ? parseConfirmWrites(d.X_MCP_CONFIRM_WRITES) : undefined;
+  const confirmWrites: ConfirmWritesConfig | undefined =
+    parsedConfirm !== undefined && 'cells' in parsedConfirm
+      ? { cells: parsedConfirm.cells, fallback: d.X_MCP_CONFIRM_FALLBACK ?? 'refuse' }
+      : undefined;
   const profile: ProfileSelection | undefined =
     d.X_MCP_PROFILES_FILE !== undefined && profileName !== undefined
       ? { file: expandTilde(d.X_MCP_PROFILES_FILE), name: profileName }
@@ -987,6 +1015,12 @@ export function parseConfig(
   }
   // WRATE-8 — a write cap that can never bind before another one.
   warnings.push(...writeLimitWarnings(limitList));
+  // CONFIRM-1 — a fallback with nothing to fall back from is a leftover or a typo.
+  if (d.X_MCP_CONFIRM_FALLBACK !== undefined && confirmWrites === undefined) {
+    warnings.push(
+      'X_MCP_CONFIRM_FALLBACK is set but X_MCP_CONFIRM_WRITES is not — the fallback is ignored',
+    );
+  }
   // CFG-6 — unknown profile keys and env-over-profile overrides (never a secret value).
   warnings.push(...(resolved?.warnings ?? []));
   // CFG-7 — a non-default base URL is loud (banner + auth_status upstream).
@@ -1023,6 +1057,7 @@ export function parseConfig(
     ...(mediaDir !== undefined ? { mediaDir } : {}),
     ...(auditFile !== undefined ? { auditFile } : {}),
     ...(writeLimits !== undefined ? { writeLimits } : {}),
+    ...(confirmWrites !== undefined ? { confirmWrites } : {}),
     ...(profile !== undefined ? { profile } : {}),
     baseUrl,
     allowInsecureBaseUrl,

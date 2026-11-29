@@ -409,6 +409,40 @@ $0 write still counts. A safety rail against a runaway loop:
 - **Resetting.** Delete or truncate the file; every process starts again from the new
   contents.
 
+**Human confirmation of writes** (opt-in). The chosen write calls wait for a yes from the
+human in the MCP client before anything is sent or charged. The client shows a dialog (MCP
+elicitation, form mode) naming the tool, its policy cell, the quoted cost and every argument
+the model passed — the post text, the DM, the ids:
+
+| Variable | Effect |
+|---|---|
+| `X_MCP_CONFIRM_WRITES` | `all`, or comma-separated write cells: `write:content`, `write:engagement`, `write:moderation`, `write:social-graph`, `write:dm`, `destructive:content`, `destructive:social-graph`. Example: `write:dm,destructive:content`. |
+| `X_MCP_CONFIRM_FALLBACK` | What a covered call does in a client that cannot ask: `refuse` (default) or `proceed`. |
+
+- **Off unless set.** A read cell, an unknown cell or `all` mixed with cells stops the server
+  at startup with a message naming the entry. The fallback alone is ignored with a startup
+  warning.
+- **Asked last.** Schema, policy, the rate-limit window, the write-rate cap and a hard
+  budget cap are checked first, so the human is never asked about a call that would be
+  refused anyway. A dry run never asks.
+- **Only accept sends.** Decline, cancel (closing the dialog), no answer within **5
+  minutes** or a client error refuses the call with a typed `policy` error whose
+  `confirmation` field says which (`declined`, `cancelled`, `timeout`, `failed`); nothing
+  is sent or charged and the write-rate slot is released. The agent is told not to retry
+  without asking you. Cancelling the call itself while the dialog is open ends it the same
+  way.
+- **Clients that cannot ask.** The server confirms only with a client that declared form
+  elicitation. Otherwise `refuse` fails every covered call with `confirmation:
+  "unavailable"`; `proceed` runs them unconfirmed and prints one stderr warning per process.
+- **Claude Code.** The interactive client declares elicitation. Headless runs (`claude -p`,
+  the Agent SDK) answer every question with cancel, so covered writes are refused there.
+  An `Elicitation` / `ElicitationResult` hook in Claude Code's settings can answer the
+  dialog automatically — and then answers for you; do not configure one for this server if
+  you rely on the confirmation.
+- **Verify your client.** Per-client support is not yet verified
+  ([13 §7.2](13-compatibility.md)). Before relying on it, make one covered call (a DM to
+  yourself, say) and check the dialog appears and that declining refuses the call.
+
 ## 6. Env recipes
 
 The full variable table is in the [README](../README.md#environment-variables); docs/02 §4

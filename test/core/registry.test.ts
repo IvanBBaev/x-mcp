@@ -42,6 +42,8 @@ import type {
 import type { AuditEvent } from '../../src/core/audit.js';
 import { createWriteRateGuard, parseWriteLimits } from '../../src/core/writerate.js';
 import type { WriteCountEntry, WriteRateGuard } from '../../src/core/writerate.js';
+import { createConfirmGate } from '../../src/core/confirm.js';
+import type { ConfirmAnswer, ConfirmChannel, ConfirmFallback } from '../../src/core/confirm.js';
 import { makePorts } from '../helpers/index.js';
 
 // --- Fixtures & fakes ----------------------------------------------------------------
@@ -1495,4 +1497,247 @@ test('WRATE-6: without a covering cap the dry-run preview carries no write_limit
   });
   const out = await reg.call('x_preview_me', { text: 'hi', dry_run: true }, callCtx());
   assert.equal(Object.hasOwn(out.data as object, 'write_limits'), false);
+});
+
+// --- Q18: human confirmation of writes (docs/07 §24 CONFIRM-*) --------------------------
+
+/** A channel that answers with a fixed outcome (or throws) and records every question. */
+function askingChannel(
+  asked: string[],
+  answer: ConfirmAnswer | Error | (() => Promise<ConfirmAnswer>),
+): ConfirmChannel {
+  return {
+    ask: (message) => {
+      asked.push(message);
+      if (answer instanceof Error) return Promise.reject(answer);
+      if (typeof answer === 'function') return answer();
+      return Promise.resolve(answer);
+    },
+  };
+}
+
+function confirmDeps(
+  seen: string[],
+  over: { cells?: PolicyClass[]; fallback?: ConfirmFallback; warnings?: string[] } = {},
+): RegistryDeps {
+  const budget: BudgetGate = {
+    check: () => {
+      seen.push('check');
+    },
+    reserve: () => ({ cost_usd: 0.015, session_total_usd: 0.015 }),
+    quote: () => ({ projected: { cost_usd: 0.015, session_total_usd: 0.515 }, total: 0.5 }),
+  };
+  return {
+    ...deps({ budget }),
+    confirm: createConfirmGate(
+      { cells: over.cells ?? ['write:content', 'write:dm'], fallback: over.fallback ?? 'refuse' },
+      (message) => over.warnings?.push(message),
+    ),
+  };
+}
+
+function confirmTool(seen: string[], policy: PolicyClass = 'write:content'): AnyToolDef {
+  return makeTool({
+    name: 'x_post_create',
+    policy,
+    cost: 'w:post',
+    input: z.object({ text: z.string(), dry_run: z.boolean().optional() }).strict(),
+    handler: () => {
+      seen.push('handler');
+      return Promise.resolve({ data: { id: '1' } });
+    },
+  });
+}
+
+test('CONFIRM-2: an accepted question lets the call charge and run; the question names tool, cell and cost', async () => {
+  const seen: string[] = [];
+  const asked: string[] = [];
+  const reg = createRegistry([confirmTool(seen)], confirmDeps(seen));
+  const out = await reg.call(
+    'x_post_create',
+    { text: 'hello' },
+    callCtx({ confirm: askingChannel(asked, 'accept') }),
+  );
+  assert.deepEqual(out.data, { id: '1' });
+  assert.deepEqual(seen, ['check', 'handler']);
+  assert.equal(asked.length, 1);
+  assert.match(
+    asked[0] ?? '',
+    /^Confirm a write to X \(Twitter\): x_post_create \(write:content\)\./,
+  );
+  assert.match(asked[0] ?? '', /Cost: \$0\.015; session total after it: \$0\.515\./);
+  assert.match(asked[0] ?? '', /^text: "hello"$/m);
+});
+
+for (const [answer, refusal] of [
+  ['decline', 'declined'],
+  ['cancel', 'cancelled'],
+  ['timeout', 'timeout'],
+] as const) {
+  test(`CONFIRM-3: a "${answer}" answer refuses with confirmation "${refusal}" — nothing charged or sent`, async () => {
+    const seen: string[] = [];
+    const lines: WriteCountEntry[] = [];
+    const events: AuditEvent[] = [];
+    const reg = createRegistry([confirmTool(seen)], {
+      ...confirmDeps(seen),
+      writeRate: writeGuard('total=5/h', lines),
+      audit: { record: (event) => events.push(event) },
+    });
+    const err = await rejected(
+      reg.call('x_post_create', { text: 'x' }, callCtx({ confirm: askingChannel([], answer) })),
+    );
+    assert.equal(err.kind, 'policy');
+    assert.equal(err.fix, 'agent');
+    assert.deepEqual(err.data, { cell: 'write:content', confirmation: refusal });
+    assert.match(err.message, /Nothing was sent or charged/);
+    assert.deepEqual(seen, [], 'no budget check, no handler');
+    assert.equal(net(lines), 0, 'the write-rate slot is handed back');
+    assert.deepEqual(
+      events.map((e) => [e.outcome, e.error, e.cost_usd]),
+      [['refused', 'policy', 0]],
+    );
+  });
+}
+
+test('CONFIRM-3: a failing elicitation request refuses as "failed", operator-fixed, uncharged', async () => {
+  const seen: string[] = [];
+  const reg = createRegistry([confirmTool(seen)], confirmDeps(seen));
+  const err = await rejected(
+    reg.call(
+      'x_post_create',
+      { text: 'x' },
+      callCtx({ confirm: askingChannel([], new Error('client exploded')) }),
+    ),
+  );
+  assert.equal(err.kind, 'policy');
+  assert.equal(err.fix, 'operator');
+  assert.equal((err.data as { confirmation: string }).confirmation, 'failed');
+  assert.doesNotMatch(err.message, /exploded/, 'client error text is not echoed');
+  assert.deepEqual(seen, []);
+});
+
+test('CONFIRM-4: a call cancelled while the question is open ends as a network abort, uncharged', async () => {
+  const seen: string[] = [];
+  const controller = new AbortController();
+  const reg = createRegistry([confirmTool(seen)], confirmDeps(seen));
+  // An accept that arrives after the cancel does not resurrect the call.
+  const late = askingChannel([], () => {
+    controller.abort();
+    return Promise.resolve('accept');
+  });
+  const err = await rejected(
+    reg.call('x_post_create', { text: 'x' }, callCtx({ confirm: late, signal: controller.signal })),
+  );
+  assert.equal(err.kind, 'network');
+  assert.equal(err.retryable, false);
+  assert.equal((err.data as { confirmation: string }).confirmation, 'cancelled');
+  assert.match(err.message, /Nothing was sent or charged/);
+  assert.deepEqual(seen, []);
+
+  const controller2 = new AbortController();
+  const rejecting = askingChannel([], () => {
+    controller2.abort();
+    return Promise.reject(new Error('aborted'));
+  });
+  const err2 = await rejected(
+    reg.call(
+      'x_post_create',
+      { text: 'x' },
+      callCtx({ confirm: rejecting, signal: controller2.signal }),
+    ),
+  );
+  assert.equal(err2.kind, 'network');
+  assert.deepEqual(seen, []);
+});
+
+test('CONFIRM-5: without a channel the default fallback refuses as "unavailable", uncharged', async () => {
+  const seen: string[] = [];
+  const reg = createRegistry([confirmTool(seen)], confirmDeps(seen));
+  const err = await rejected(reg.call('x_post_create', { text: 'x' }, callCtx()));
+  assert.equal(err.kind, 'policy');
+  assert.equal(err.fix, 'operator');
+  assert.equal((err.data as { confirmation: string }).confirmation, 'unavailable');
+  assert.match(err.message, /X_MCP_CONFIRM_FALLBACK=proceed/);
+  assert.deepEqual(seen, []);
+});
+
+test('CONFIRM-5: the "proceed" fallback runs unconfirmed and warns once per process', async () => {
+  const seen: string[] = [];
+  const warnings: string[] = [];
+  const reg = createRegistry(
+    [confirmTool(seen)],
+    confirmDeps(seen, { fallback: 'proceed', warnings }),
+  );
+  await reg.call('x_post_create', { text: 'a' }, callCtx());
+  await reg.call('x_post_create', { text: 'b' }, callCtx());
+  assert.deepEqual(seen, ['check', 'handler', 'check', 'handler']);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0] ?? '', /WITHOUT confirmation/);
+});
+
+test('CONFIRM-6: a dry run never asks; an uncovered cell and a read never ask', async () => {
+  const seen: string[] = [];
+  const asked: string[] = [];
+  const runs = { handler: 0, preview: 0 };
+  const read = makeTool({ name: 'x_post_get', policy: 'read:content' });
+  const engage = makeTool({ name: 'x_like_set', policy: 'write:engagement' });
+  const reg = createRegistry([previewableTool(runs), read, engage], {
+    ...confirmDeps(seen),
+    budget: quotingBudget({ checks: 0, quotes: 0 }),
+  });
+  const ctx = callCtx({ confirm: askingChannel(asked, 'decline') });
+  const out = await reg.call('x_preview_me', { text: 'hi', dry_run: true }, ctx);
+  assert.equal((out.data as { dry_run: boolean }).dry_run, true);
+  await reg.call('x_post_get', {}, ctx);
+  await reg.call('x_like_set', {}, ctx);
+  assert.deepEqual(asked, []);
+  // The same covered tool without dry_run is asked (and declined).
+  const err = await rejected(reg.call('x_preview_me', { text: 'hi' }, ctx));
+  assert.equal((err.data as { confirmation: string }).confirmation, 'declined');
+  assert.equal(asked.length, 1);
+  assert.equal(runs.handler, 0);
+});
+
+test('CONFIRM-7: every earlier local refusal comes first — nobody is asked for a call that would be refused', async () => {
+  const asked: string[] = [];
+  const ctx = callCtx({ confirm: askingChannel(asked, 'accept') });
+  const seen: string[] = [];
+  // Schema.
+  const reg = createRegistry([confirmTool(seen)], confirmDeps(seen));
+  assert.equal((await rejected(reg.call('x_post_create', { text: 1 }, ctx))).kind, 'validation');
+  // Policy.
+  const denied = createRegistry([confirmTool(seen)], {
+    ...confirmDeps(seen),
+    policy: fakePolicy({ isAllowed: () => false }),
+  });
+  assert.equal((await rejected(denied.call('x_post_create', { text: 'x' }, ctx))).kind, 'policy');
+  // Rate-limit window.
+  const limited = createRegistry([confirmTool(seen)], {
+    ...confirmDeps(seen),
+    rateLimit: fakeRateLimit(rateLimitError('Window exhausted.')),
+  });
+  assert.equal(
+    (await rejected(limited.call('x_post_create', { text: 'x' }, ctx))).kind,
+    'rate-limit',
+  );
+  // Write-rate cap.
+  const capped = createRegistry([confirmTool(seen)], {
+    ...confirmDeps(seen),
+    writeRate: writeGuard('total=1/h', [
+      { at: Date.UTC(2026, 10, 29, 12, 10), cell: 'write:content', n: 1 },
+    ]),
+  });
+  assert.equal(
+    (await rejected(capped.call('x_post_create', { text: 'x' }, ctx))).kind,
+    'rate-limit',
+  );
+  // Hard budget cap: the quote refuses before the question.
+  const counts = { checks: 0, quotes: 0 };
+  const broke = createRegistry([confirmTool(seen)], {
+    ...confirmDeps(seen),
+    budget: quotingBudget(counts, budgetError('Over the session cap.')),
+  });
+  assert.equal((await rejected(broke.call('x_post_create', { text: 'x' }, ctx))).kind, 'budget');
+  assert.deepEqual(asked, [], 'no refused call ever reached the question');
+  assert.equal(counts.checks, 0);
 });

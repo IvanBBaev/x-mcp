@@ -133,6 +133,8 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_AUDIT_FILE` | — (off) | Opt-in append-only JSONL write audit: one line per write-tool call (`ok`/`refused`/`failed`/`dry_run`, cost, ids only — never text). No default path ([07 §22](07-corner-cases.md) AUDIT-*) |
 | `X_MCP_WRITE_LIMITS` | — (off) | Caps on write calls per UTC hour (`/h`) and UTC day (`/d`), `total` or per write cell, e.g. `total=20/h,write:dm=5/d`; a malformed value is fatal ([07 §23](07-corner-cases.md) WRATE-*) |
 | `X_MCP_WRITE_COUNTER_FILE` | resolved (`<config dir>/x-mcp/write-counter.jsonl`) | Path of the append-only write counter; setting it alone counts write calls without a cap |
+| `X_MCP_CONFIRM_WRITES` | — (off) | `all` or comma-separated write cells whose real calls the human confirms over MCP elicitation (form mode) before the charge and the first request; a read or unknown cell is fatal ([07 §24](07-corner-cases.md) CONFIRM-*) |
+| `X_MCP_CONFIRM_FALLBACK` | `refuse` | What a covered call does when the client did not declare form elicitation: `refuse` (typed `policy` refusal, fail closed) \| `proceed` (unconfirmed, one stderr warning per process); ignored with a warning when `X_MCP_CONFIRM_WRITES` is unset |
 | `X_MCP_AVAILABILITY` | conservative (none) | Which account-gated surface is reachable; gates only `pilot`/`premium-user`/`enterprise` tool registration (archive & `user_search` are `app+user`, budget-guarded), surfaced in `auth_status`. Value vocabulary is defined by [01](01-api-landscape.md) (WP-0.10) |
 | `X_MCP_MEDIA_DIR` | — (default-deny) | **Required** for `media_upload`; every upload must `realpath` inside it (SEC-T9/MEDIA-5) |
 | `X_MCP_PROFILES_FILE` | — | JSON file defining multiple named accounts (work/personal/bot) |
@@ -460,6 +462,18 @@ X-F4; cases COST-1…7):
   the slot with a `-1` entry dated to the reservation. With a cap configured an I/O failure
   fails closed; a dry run quotes without counting. Same cross-process bound as the ledger
   ([07 §23](07-corner-cases.md)).
+- **Human confirmation (Q18, opt-in).** `X_MCP_CONFIRM_WRITES` names the write cells (or
+  `all`) whose real calls need a human yes. `core/confirm` holds the parsing, the message and
+  the refusals (no I/O); the registry asks in step 3c — after schema, policy, credential
+  mode, the rate-limit preflight, the write-rate guard, the dry-run return and a budget quote
+  (a hard-cap refusal never asks), before the budget charge and the first request. The
+  protocol adapter builds a per-call `ConfirmChannel` only for a client that declared form
+  elicitation and sends one field-less `elicitation/create` (form mode, spec 2025-11-25)
+  tied to the `tools/call`, with its cancellation signal and a 5-minute timeout. Only
+  `accept` continues; decline, cancel, timeout or a client error is a typed `policy` refusal
+  (`data.confirmation`) with nothing sent or charged, a cancelled call a non-retryable
+  `network` error. A client without form elicitation gets `X_MCP_CONFIRM_FALLBACK`. The
+  server's own capabilities are unchanged ([07 §24](07-corner-cases.md)).
 - **Reads are priced per resource returned, writes per request** ([01 §3.1](01-api-landscape.md)).
   A handler reports how many billable resources its response carried (`ToolOutput.units`);
   the registry hands that count to the budget's settle step, and the price is

@@ -164,6 +164,18 @@
           "format": "string"
         },
         {
+          "name": "X_MCP_CONFIRM_WRITES",
+          "description": "Write cells (or all) whose calls the client must confirm with the human via elicitation, e.g. write:dm,destructive:content.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "X_MCP_CONFIRM_FALLBACK",
+          "description": "When the client cannot elicit: refuse (default, fail closed) or proceed (unconfirmed, with one warning).",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "X_MCP_ALLOW_PROXY",
           "description": "Set to 1 to mark a Node env-proxying HTTP(S) proxy as trusted and silence the startup warning.",
           "isRequired": false,

@@ -135,6 +135,12 @@ controls are:
   refuses writes rather than dropping the cap. The counter file (`X_MCP_WRITE_COUNTER_FILE`)
   holds only timestamps and policy cells, is created `0600` and is never opened through a
   symlink.
+- **Human confirmation of writes (opt-in).** `X_MCP_CONFIRM_WRITES` makes the chosen write
+  calls wait for the human's yes in the MCP client (elicitation) before anything is sent or
+  charged; the model cannot answer, change or disable it. A client that cannot ask refuses
+  those calls unless the operator sets `X_MCP_CONFIRM_FALLBACK=proceed`. It guards against
+  an injected or confused agent, not a compromised client: a client hook that auto-accepts
+  elicitation answers for the human.
 
 ## Hardened defaults
 
