@@ -194,6 +194,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > Human write confirmation (2026-11-29, Q18, 097cd4b): no tool, parameter or schema change,
 > +0 B (**77,015 B**).
+>
+> CLI `revoke` and `spend` (2026-12-19, Q17, b0e59cf): CLI only, no tool, parameter or schema
+> change, +0 B (**77,015 B**).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -321,6 +324,19 @@ with one stderr warning. Dry runs never ask. Not verified in any real client yet
 the optional step in docs/13 §7.2); a Claude Code `Elicitation` hook can auto-accept, and
 headless `claude -p` answers cancel. docs/07 CONFIRM-1..9. `tools/list` +0 B
 (**77,015 B**); model-visible +0 B (**40,105 B** of 44,000 B).
+
+**CLI `revoke` and `spend` shipped 2026-12-19 (queue Q17, b0e59cf; owner pick 2026-11-28):**
+`x-mcp-ai revoke` revokes the stored refresh token and then the access token at
+`POST /2/oauth2/revoke` (fact-checked against docs.x.com: form-encoded `token` + `client_id`,
+HTTP Basic for a confidential client; no documented response body) and deletes the pair from
+the token file or keychain entry the server reads. The local delete also runs when X cannot be
+reached or refuses; any failed step exits 1, and no token is printed. The token stores gained
+`clear()` behind a `ClearableTokenStore` port (file store: unlink under the refresh lock).
+`x-mcp-ai spend [--json]` prints the Q15 ledger's day and month totals and, with
+`X_MCP_AUDIT_FILE`, the Q16 audit summary, read-only and with no X call. Not live-probed: the
+revoke response shape and whether one revoke also kills the other token are undocumented (H2
+can capture them). docs/07 REVOKE-1..7, SPEND-1..3. `tools/list` +0 B (**77,015 B**);
+model-visible +0 B (**40,105 B** of 44,000 B).
 
 ---
 
