@@ -1174,3 +1174,74 @@ agent — not a compromised client, and not a client hook that answers on the hu
   The server elicits only when the client's `initialize` declared `elicitation` with form
   mode: `{}` (pre-mode form) or `{form: {}}` (with or without `url`). No `elicitation`, or
   `{url: {}}` alone, counts as unable to ask (CONFIRM-5).
+
+## 25. REVOKE / SPEND — CLI `revoke` and `spend` *(Q17, Phase 4)*
+
+`[Q17]` = the Q17 item (owner pick 2026-11-28, feature analysis 4 D3). Two operator
+subcommands next to `authorize` and `doctor`; neither changes the MCP surface (0 B
+`tools/list`). `revoke` (cli/revoke) is the counterpart of `authorize`: it revokes the stored
+OAuth 2.0 tokens at X and removes them from the token store. The endpoint was fact-checked on
+2026-12-19 against docs.x.com (OAuth 2.0 user access token, step 6): `POST /2/oauth2/revoke`,
+form-encoded `token` + `client_id` for a public client, HTTP Basic for a confidential one; the
+docs show no response body and no `token_type_hint`, and say a revoke "invalidates an access
+token or refresh token" without saying whether one revokes the other. `spend` (cli/spend) is a
+read-only report over the Q15 ledger and the Q16 audit file; it never calls X.
+
+- **REVOKE-1 — Both tokens are revoked, refresh token first** `P3` `[Q17]`
+  With a stored pair, `revoke` POSTs the refresh token (when there is one) and then the access
+  token to `<X_MCP_BASE_URL>/2/oauth2/revoke` as `token=…&client_id=…`; with
+  `X_MCP_CLIENT_SECRET` set each request also carries `Authorization: Basic`. A 2xx answer
+  counts as revoked unless its body says `"revoked": false`. The store is then cleared and the
+  exit code is 0. No token value reaches stdout or stderr.
+
+- **REVOKE-2 — Nothing stored** `P3` `[Q17]`
+  An empty store (no token file / no keychain entry) sends no request, prints
+  `No stored token: nothing to revoke.` and exits 0.
+
+- **REVOKE-3 — An X failure still deletes locally** `P3` `[Q17]`
+  A transport failure, a non-2xx answer or `"revoked": false` is reported per token on stderr
+  (HTTP status plus a sanitized OAuth error code; the body is never echoed), the other token is
+  still attempted, the local store is still cleared, a closing line points to X's
+  Connected apps page, and the exit code is 1.
+
+- **REVOKE-4 — An unreadable store is still removed** `P3` `[Q17]`
+  When the store cannot be read (corrupt file, newer schema, unreadable keychain payload) no
+  request is sent, the failure is reported, the store is cleared anyway and the exit code is 1.
+
+- **REVOKE-5 — No client id** `P3` `[Q17]`
+  Without `X_MCP_CLIENT_ID` the tokens cannot be revoked at X: nothing is sent, the store is
+  cleared, the manual path is printed and the exit code is 1.
+
+- **REVOKE-6 — The store backends' delete** `P3` `[Q17]`
+  The file store deletes the token file under the cross-process refresh lock (a concurrent
+  refresh cannot re-persist between the read and the delete), resolves `false` when there was
+  no file, removes a symlink planted at the token path without touching its target, and turns
+  any other unlink failure into a typed `auth` error naming the path (the lock is released). The
+  keychain store runs `security delete-generic-password` on macOS (exit 44 = no entry) and, on
+  Linux, a `secret-tool lookup` followed by `secret-tool clear` (a payload that no longer
+  decodes is removed too; a locked keychain is a typed `auth` error). A failing delete makes
+  `revoke` exit 1.
+
+- **REVOKE-7 — Arguments and modes** `P3` `[Q17]`
+  `revoke` takes no arguments; any argument prints the usage line and exits 1 without touching
+  the store or the network. Under app-only there is no token store: the single
+  `x-mcp-ai: fatal: revoke needs an OAuth2 token store …` line, exit 1.
+
+- **SPEND-1 — Ledger totals, read-only** `P3` `[Q17]`
+  With the Q15 ledger on, `spend` prints today's and this month's totals (UTC) with each cap,
+  the percentage used and what is left — the snapshot `x_usage_get` reports. It never appends
+  to the ledger and does not create a missing ledger file or its directory. With the ledger off
+  it prints which variables turn it on. An unreadable ledger prints the snapshot's note on
+  stderr and exits 1.
+
+- **SPEND-2 — Audit summary** `P3` `[Q17]`
+  With `X_MCP_AUDIT_FILE` set, `spend` counts today's and this month's audited write calls by
+  outcome (`ok`, `refused`, `failed`, `dry_run`), sums their `cost_usd`, and lists this month's
+  calls per tool, most first. A line that is not a JSON object with an ISO `ts`, an `x_…` tool
+  name, a known outcome and a finite cost is skipped and counted. A missing audit file reads as
+  zero calls; with the audit off it prints which variable turns it on.
+
+- **SPEND-3 — Failures, `--json`, arguments** `P3` `[Q17]`
+  An unreadable audit file is reported by error code only (never the path) and exits 1.
+  `--json` prints one object `{ledger, audit}` (`null` for a part that is off; `{note}` for an
+  unreadable audit). Any other argument prints the usage line and exits 1.

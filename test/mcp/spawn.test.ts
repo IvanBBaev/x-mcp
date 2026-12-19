@@ -337,3 +337,79 @@ test('INT-7: doctor runs the real diagnostics CLI and exits 0 on a healthy env',
   assert.match(stdout(), /environment configuration is valid/);
   assert.match(stdout(), /doctor: healthy/);
 });
+
+test('Q17 SPEND-1: spend reads the real ledger and audit files, prints totals, writes nothing', async (t) => {
+  const dir = await fsp.mkdtemp(join(tmpdir(), 'x-mcp-spend-'));
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+  const ledgerFile = join(dir, 'ledger.jsonl');
+  const auditFile = join(dir, 'audit.jsonl');
+  const now = Date.now();
+  await fsp.writeFile(ledgerFile, `${JSON.stringify({ t: now, u: 0.03 })}\n`, { mode: 0o600 });
+  const event = {
+    ts: new Date(now).toISOString(),
+    tool: 'x_post_create',
+    cell: 'write:content',
+    outcome: 'ok',
+    cost_usd: 0.03,
+    pid: 1,
+  };
+  await fsp.writeFile(auditFile, `${JSON.stringify(event)}\n`, { mode: 0o600 });
+  const before = await fsp.readFile(ledgerFile, 'utf8');
+
+  const child = spawnServer(['spend'], {
+    ...VALID_ENV,
+    X_MCP_SPEND_LEDGER_FILE: ledgerFile,
+    X_MCP_DAILY_BUDGET: '1',
+    X_MCP_AUDIT_FILE: auditFile,
+  });
+  const stdout = collect(child.stdout);
+  const stderr = collect(child.stderr);
+  const [code] = (await once(child, 'exit')) as [number | null];
+  assert.equal(code, 0, `stderr: ${stderr()}`);
+  assert.match(stdout(), /Spend ledger \(local estimate, warn mode, UTC\):/);
+  assert.match(stdout(), /today \d{4}-\d{2}-\d{2}: \$0\.03 of \$1 \(3%\), \$0\.97 left/);
+  assert.match(stdout(), /1 write call \(ok 1, refused 0, failed 0, dry_run 0\), \$0\.03 charged/);
+  assert.equal(await fsp.readFile(ledgerFile, 'utf8'), before, 'the ledger is not written');
+});
+
+test('Q17 SPEND-1: spend with a configured but absent ledger file does not create it', async (t) => {
+  const dir = await fsp.mkdtemp(join(tmpdir(), 'x-mcp-spend-'));
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+  const ledgerFile = join(dir, 'nested', 'ledger.jsonl');
+  const child = spawnServer(['spend', '--json'], {
+    ...VALID_ENV,
+    X_MCP_SPEND_LEDGER_FILE: ledgerFile,
+  });
+  const stdout = collect(child.stdout);
+  const [code] = (await once(child, 'exit')) as [number | null];
+  assert.equal(code, 0);
+  const parsed = JSON.parse(stdout()) as { ledger: { day: { spent_usd: number } }; audit: null };
+  assert.equal(parsed.ledger.day.spent_usd, 0);
+  assert.equal(parsed.audit, null);
+  await assert.rejects(fsp.stat(join(dir, 'nested')), { code: 'ENOENT' });
+});
+
+test('Q17 REVOKE-7: revoke under app-only refuses with the single fatal line', async () => {
+  const child = spawnServer(['revoke'], VALID_ENV);
+  const stdout = collect(child.stdout);
+  const stderr = collect(child.stderr);
+  const [code] = (await once(child, 'exit')) as [number | null];
+  assert.equal(code, 1);
+  assert.equal(stdout(), '');
+  assert.match(stderr(), /^x-mcp-ai: fatal: revoke needs an OAuth2 token store/);
+});
+
+test('Q17 REVOKE-2: revoke with no stored token sends nothing and exits 0', async (t) => {
+  const dir = await fsp.mkdtemp(join(tmpdir(), 'x-mcp-revoke-'));
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+  const child = spawnServer(['revoke'], {
+    X_MCP_AUTH_MODE: 'oauth2',
+    X_MCP_CLIENT_ID: 'client-123',
+    X_MCP_TOKEN_FILE: join(dir, 'tokens.json'),
+  });
+  const stdout = collect(child.stdout);
+  const stderr = collect(child.stderr);
+  const [code] = (await once(child, 'exit')) as [number | null];
+  assert.equal(code, 0, `stderr: ${stderr()}`);
+  assert.equal(stdout(), 'No stored token: nothing to revoke.\n');
+});

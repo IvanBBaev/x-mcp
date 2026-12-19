@@ -51,7 +51,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
 import { authError } from '../../core/errors.js';
 import { formatLogLine } from '../../core/log.js';
-import type { TokenPair, TokenStore } from '../../core/ports.js';
+import type { ClearableTokenStore, TokenPair } from '../../core/ports.js';
 import { TOKEN_FILE_SCHEMA_VERSION, persistedLifetime } from './filestore.js';
 
 /** Keychain "service" attribute the token entry is filed under. */
@@ -453,7 +453,9 @@ function assertSafeIdentifier(kind: string, value: string): string {
  * CONSTRUCTION on an unsupported platform or an unusable identifier, so the operator sees
  * the misconfiguration at startup rather than at the first refresh.
  */
-export function createKeychainTokenStore(options: KeychainTokenStoreOptions = {}): TokenStore {
+export function createKeychainTokenStore(
+  options: KeychainTokenStoreOptions = {},
+): ClearableTokenStore {
   const platform = assertSupportedPlatform(options.platform ?? process.platform);
   const service = assertSafeIdentifier('service', options.service ?? KEYCHAIN_SERVICE);
   const account = assertSafeIdentifier('account', options.account ?? KEYCHAIN_ACCOUNT);
@@ -614,5 +616,44 @@ export function createKeychainTokenStore(options: KeychainTokenStoreOptions = {}
     }
   }
 
-  return { load, persist, withLock };
+  /**
+   * Q17 `revoke` — remove the entry. macOS `security delete-generic-password` reports a
+   * missing item as exit 44; `secret-tool clear` succeeds whether or not anything matched, so
+   * on Linux the entry is looked up first to tell "removed" from "there was none". A payload
+   * that no longer decodes is removed all the same — that is one reason to revoke.
+   */
+  async function clear(): Promise<boolean> {
+    if (platform === 'darwin') {
+      const result = await run(
+        { command: tool, args: ['delete-generic-password', '-s', service, '-a', account] },
+        [],
+      );
+      if (result.code === 0) return true;
+      if (result.code === MACOS_ITEM_NOT_FOUND_EXIT || /could not be found/i.test(result.stderr)) {
+        return false;
+      }
+      toolError('Deleting the stored OAuth2 token', result, [], 'Remove the entry manually.');
+    }
+    // A raw lookup, not `load()`: a corrupt payload must still be removable.
+    const lookup = await run(
+      { command: tool, args: ['lookup', 'service', service, 'account', account] },
+      [],
+    );
+    if (lookup.code === 0 ? lookup.stdout.trim() === '' : lookup.stderr.trim() === '') {
+      return false;
+    }
+    if (lookup.code !== 0) {
+      toolError('Reading the stored OAuth2 token', lookup, [], 'Remove the entry manually.');
+    }
+    const result = await run(
+      { command: tool, args: ['clear', 'service', service, 'account', account] },
+      [],
+    );
+    if (result.code !== 0) {
+      toolError('Deleting the stored OAuth2 token', result, [], 'Remove the entry manually.');
+    }
+    return true;
+  }
+
+  return { load, persist, withLock, clear };
 }

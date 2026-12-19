@@ -8,13 +8,16 @@ import assert from 'node:assert/strict';
 
 import { parseSubcommand } from '../../src/cli/dispatch.js';
 
-test('the three known subcommands route by their first token, shifting it off rest', () => {
+test('the known subcommands route by their first token, shifting it off rest', () => {
   assert.deepEqual(parseSubcommand(['authorize', '--manual']), {
     command: 'authorize',
     rest: ['--manual'],
   });
   assert.deepEqual(parseSubcommand(['doctor']), { command: 'doctor', rest: [] });
   assert.deepEqual(parseSubcommand(['serve']), { command: 'serve', rest: [] });
+  // Q17
+  assert.deepEqual(parseSubcommand(['revoke']), { command: 'revoke', rest: [] });
+  assert.deepEqual(parseSubcommand(['spend', '--json']), { command: 'spend', rest: ['--json'] });
 });
 
 test('no subcommand and an unknown token both fall through to serve with argv intact', () => {

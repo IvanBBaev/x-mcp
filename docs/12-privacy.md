@@ -112,10 +112,11 @@ the machine to a clean state.
 
 ## 6. Deleting your data
 
-1. **Unlink the account:** delete the token file (`doctor` prints its resolved path) and,
-   if one is present, the `.lock` beside it.
-2. **Revoke server-side:** remove the app's authorization from your X account settings, and
-   rotate the client secret / bearer token in the X developer portal if they were ever
+1. **Unlink the account:** `x-mcp-ai revoke` revokes the stored tokens at X and deletes the
+   token file or keychain entry. To do it by hand, delete the token file (`doctor` prints its
+   resolved path) and, if one is present, the `.lock` beside it.
+2. **Revoke server-side:** `revoke` already asked X to revoke the tokens; to be sure, also
+   remove the app's authorization from your X account settings, and rotate the client secret / bearer token in the X developer portal if they were ever
    exposed.
 3. **Clear the client:** remove the `env` block from the MCP client config; secrets you put
    there live in that file.

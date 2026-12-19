@@ -44,7 +44,7 @@
 import { constants as FSC, lstatSync, promises as fsp } from 'node:fs';
 import { dirname } from 'node:path';
 
-import type { Clock, Sleep, TokenPair, TokenStore } from '../../core/ports.js';
+import type { ClearableTokenStore, Clock, Sleep, TokenPair } from '../../core/ports.js';
 import { authError } from '../../core/errors.js';
 import { formatLogLine } from '../../core/log.js';
 
@@ -244,7 +244,7 @@ function defaultIsPidAlive(pid: number): boolean {
  * the composition root (T-203/T-130) constructs it from the resolved config and the
  * real ports.
  */
-export function createFileTokenStore(options: FileTokenStoreOptions): TokenStore {
+export function createFileTokenStore(options: FileTokenStoreOptions): ClearableTokenStore {
   const { path, clock, sleep } = options;
   const fs = options.fs ?? nodeTokenFs;
   const platform = options.platform ?? process.platform;
@@ -686,5 +686,27 @@ export function createFileTokenStore(options: FileTokenStoreOptions): TokenStore
     }
   }
 
-  return { load, persist, withLock };
+  /**
+   * Q17 `revoke` — delete the token file, under the refresh lock so a concurrent refresh in
+   * a running server cannot re-persist a pair between its read and this delete. The file is
+   * never followed through a symlink: `unlink` removes the link itself, not its target.
+   */
+  async function clear(): Promise<boolean> {
+    await ensureDir();
+    return withLock(async () => {
+      try {
+        await fs.unlink(path);
+        return true;
+      } catch (err) {
+        if (errCode(err) === 'ENOENT') return false;
+        throw authError(
+          `Cannot delete the token file ${path} (${errCode(err) ?? 'unknown error'}); ` +
+            'remove it manually.',
+          { cause: err },
+        );
+      }
+    });
+  }
+
+  return { load, persist, withLock, clear };
 }

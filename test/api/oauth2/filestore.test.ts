@@ -1379,3 +1379,73 @@ test('AUTH-5: release warns with "unknown error" when unlink fails without an er
   assert.ok(unlinkWarnings[0]?.includes('remove it manually'));
   await fsp.access(h.lockPath); // it really was left behind for the operator
 });
+
+// --- Q17 `revoke`: clear() (docs/07 §25 REVOKE-6) ----------------------------------------
+
+test('REVOKE-6: clear() deletes the token file under the refresh lock and reports it', async (t) => {
+  const h = await makeHarness(t);
+  const store = h.store();
+  await store.persist(PAIR);
+  const unlinked: string[] = [];
+  const watched = h.store({
+    fs: {
+      ...h.fs,
+      unlink: async (p) => {
+        unlinked.push(p);
+        if (p === h.path) {
+          // The lock is held while the token file goes away.
+          await fsp.stat(h.lockPath);
+        }
+        await h.fs.unlink(p);
+      },
+    },
+  });
+  assert.equal(await watched.clear(), true);
+  assert.equal(await watched.load(), null);
+  assert.deepEqual(unlinked, [h.path, h.lockPath]);
+  await assert.rejects(fsp.stat(h.lockPath), { code: 'ENOENT' });
+});
+
+test('REVOKE-6: clear() on a missing token file resolves false', async (t) => {
+  const h = await makeHarness(t);
+  assert.equal(await h.store().clear(), false);
+});
+
+test('REVOKE-6: clear() removes a corrupt token file too', async (t) => {
+  const h = await makeHarness(t);
+  writeFileSync(h.path, '{not json', { mode: 0o600 });
+  const store = h.store();
+  await assertAuthError(store.load());
+  assert.equal(await store.clear(), true);
+  assert.equal(await store.load(), null);
+});
+
+test('REVOKE-6: a failing unlink is a typed auth error naming the path', async (t) => {
+  const h = await makeHarness(t);
+  await h.store().persist(PAIR);
+  const store = h.store({
+    fs: {
+      ...h.fs,
+      unlink: (p) =>
+        p === h.path
+          ? Promise.reject(Object.assign(new Error('nope'), { code: 'EPERM' }))
+          : h.fs.unlink(p),
+    },
+  });
+  await assertAuthError(store.clear(), 'Cannot delete the token file', h.path, 'EPERM');
+  await assert.rejects(fsp.stat(h.lockPath), { code: 'ENOENT' }, 'the lock is still released');
+});
+
+test(
+  'REVOKE-6: clear() removes a symlink planted at the token path, never its target',
+  { skip: symlinkSkip },
+  async (t) => {
+    const h = await makeHarness(t);
+    const target = join(h.dir, 'elsewhere.json');
+    writeFileSync(target, 'keep me', { mode: 0o600 });
+    symlinkSync(target, h.path);
+    assert.equal(await h.store().clear(), true);
+    assert.equal(await fsp.readFile(target, 'utf8'), 'keep me');
+    await assert.rejects(fsp.lstat(h.path), { code: 'ENOENT' });
+  },
+);

@@ -10,6 +10,13 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- CLI `revoke` and `spend`. `x-mcp-ai revoke` revokes the stored OAuth 2.0 refresh and access
+  tokens at X (`POST /2/oauth2/revoke`, fact-checked against docs.x.com) and deletes them from
+  the token file or OS keychain entry the server reads; the local delete also runs when X
+  cannot be reached or refuses, and the exit code is 1 when any step failed. No token is ever
+  printed. `x-mcp-ai spend [--json]` prints today's and this month's totals (UTC) from the
+  persisted spend ledger and, when `X_MCP_AUDIT_FILE` is set, the audited write calls by
+  outcome, cost and tool — read-only, no X call. No tool or schema change (0 B `tools/list`).
 - Human confirmation of writes (opt-in): `X_MCP_CONFIRM_WRITES` names the write cells — or
   `all` — whose calls the MCP client must confirm with the human before anything is sent or
   charged, e.g. `write:dm,destructive:content`. The server asks over MCP elicitation (form

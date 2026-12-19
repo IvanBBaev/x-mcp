@@ -451,7 +451,8 @@ path is treated as adversarial. Controls, in order:
   CONFIRM-*). It is a guard against an injected or confused agent, not a boundary against a
   compromised client: a client hook that auto-accepts elicitation (Claude Code's
   `Elicitation` hook, for one) answers on your behalf.
-- Rotate (revoke + re-authorize) tokens after any suspected leak. `x-mcp-ai doctor` shows the
+- Rotate (revoke + re-authorize) tokens after any suspected leak: `x-mcp-ai revoke` revokes
+  the stored pair at X and deletes it locally (Q17), then `x-mcp-ai authorize` mints a new one. `x-mcp-ai doctor` shows the
   resolved token file location and its permissions; `x_auth_status` shows the credential
   backend and the enforced policy matrix (T1 — the split is deliberate, not an oversight).
 

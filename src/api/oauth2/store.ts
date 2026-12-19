@@ -8,7 +8,7 @@
 // `X_MCP_TOKEN_KEYCHAIN=1` together with an explicit `X_MCP_TOKEN_FILE`, and resolves no
 // default token file at all in keychain mode.
 
-import type { Clock, Sleep, TokenStore } from '../../core/ports.js';
+import type { ClearableTokenStore, Clock, Sleep } from '../../core/ports.js';
 import type { Config } from '../../core/config.js';
 import { createFileTokenStore } from './filestore.js';
 import { createKeychainTokenStore } from './keychain.js';
@@ -37,7 +37,7 @@ export function createConfiguredTokenStore(
   clock: Clock,
   sleep: Sleep,
   options: ConfiguredTokenStoreOptions = {},
-): TokenStore | undefined {
+): ClearableTokenStore | undefined {
   if (config.authMode !== 'oauth2') return undefined;
   if (config.tokenKeychain) {
     return createKeychainTokenStore(

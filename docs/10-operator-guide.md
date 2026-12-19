@@ -566,6 +566,32 @@ context, at the cost of the self-documenting "(disabled by policy …)" annotati
 | `serve` *(default)* | Start the MCP server over stdio. No subcommand also serves. |
 | `authorize [--manual] [--port <port>]` | One-time OAuth 2.0 PKCE flow; writes the token file. |
 | `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix. `--connect` adds one unauthenticated `GET /2/openapi.json`. Exit 1 on any failing check. |
+| `revoke` | Revoke the stored refresh and access tokens at X (`POST /2/oauth2/revoke`), then delete them from the token file or keychain entry the server reads. Exit 1 if any step failed. |
+| `spend [--json]` | Print the persisted spend ledger's day and month totals and, when `X_MCP_AUDIT_FILE` is set, the audited write calls. No X call, no write. Exit 1 if a file could not be read. |
+
+**`revoke`** uses the same configuration as the server (`X_MCP_AUTH_MODE=oauth2`, the
+client id/secret and the token file or keychain), so it removes exactly the pair the server
+would use. It revokes the refresh token first, then the access token. When X cannot be
+reached or refuses, the local copy is deleted anyway and the command exits 1: to be sure the
+app has no access left, remove it under X Settings and privacy → Security and account access →
+Apps and sessions → Connected apps. Run `authorize` again to use the server afterwards.
+
+**`spend`** reads the files the server writes and never changes them:
+
+```text
+$ X_MCP_DAILY_BUDGET=1 X_MCP_AUDIT_FILE=~/.config/x-mcp/audit.jsonl npx x-mcp-ai spend
+Spend ledger (local estimate, warn mode, UTC):
+  today 2026-12-19: $0.045 of $1 (4.5%), $0.955 left
+  month 2026-12: $0.6 (no cap)
+Write audit (UTC):
+  today 2026-12-19: 3 write calls (ok 2, refused 1, failed 0, dry_run 0), $0.03 charged
+  month 2026-12: 41 write calls (ok 37, refused 3, failed 1, dry_run 0), $0.555 charged
+  by tool this month: x_post_create 30, x_dm_send 11
+```
+
+Run it with the same environment as the server (the MCP client config's `env` block), or it
+looks at a different ledger or none. The figures are the server's local estimates, not X's
+billing; `--json` prints the same data as one JSON object.
 
 There is no `--help` or `--version` flag. Unknown leading tokens fall through to `serve`
 and are rejected by the config contract.

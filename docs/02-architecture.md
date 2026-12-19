@@ -78,6 +78,8 @@ src/
   cli/                # bin subcommands, compiled into build/ so they ship
     authorize.ts      #   PKCE authorize: CSRF state, one-shot 127.0.0.1 listener, --manual
     doctor.ts         #   env/paths/perms validation, resolved auth+policy print, exit 0/1
+    revoke.ts         #   revoke the stored tokens at X (POST /2/oauth2/revoke), delete locally (Q17)
+    spend.ts          #   read-only ledger + audit totals, no X call, --json (Q17)
   mcp/                # MCP adapter
     server.ts         #   McpServer wiring, capability negotiation, tool registration
     schema.ts         #   zod → JSON-schema input definitions shared by tools

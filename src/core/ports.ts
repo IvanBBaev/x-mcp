@@ -76,6 +76,16 @@ export interface TokenStore {
 }
 
 /**
+ * A {@link TokenStore} that can also forget its pair — what the `revoke` subcommand needs
+ * (Q17, docs/07 §25 REVOKE-*). Kept off the frozen port so the server path and its test
+ * fakes never gain a delete they do not use.
+ */
+export interface ClearableTokenStore extends TokenStore {
+  /** Delete the persisted pair. Resolves `true` when one was removed, `false` when none existed. */
+  clear(): Promise<boolean>;
+}
+
+/**
  * The full set of ambient capabilities threaded through the request pipeline. The
  * composition root (T-130) builds this once from real adapters; tests build it from
  * fakes. Bundling them keeps handler signatures stable as new seams are added.

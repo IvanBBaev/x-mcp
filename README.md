@@ -282,6 +282,8 @@ X_MCP_POLICY=read-only node build/src/index.js serve
 | `serve` *(default)* | Start the MCP server over stdio. Running with no subcommand also serves. |
 | `authorize [--manual] [--port <port>]` | Run the one-time OAuth 2.0 PKCE authorization flow and persist the token file. |
 | `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix; no billable calls. `--connect` adds one unauthenticated reachability GET. |
+| `revoke` | Revoke the stored OAuth 2.0 tokens at X (`POST /2/oauth2/revoke`) and delete them from the token file / keychain. The local delete also runs when X cannot be reached; exit 1 if any step failed. |
+| `spend [--json]` | Print today's and this month's spend from the persisted ledger and, with `X_MCP_AUDIT_FILE`, the audited write calls by outcome and tool. Read-only; no X call. |
 
 stdout carries JSON-RPC only; diagnostics, warnings and the single
 `x-mcp-ai: fatal: <reason>` startup line go to stderr. Symptom-driven fixes are in
@@ -437,7 +439,7 @@ src/
 ├── api/                # http, ratelimit, errors, oauth2/, endpoints/
 ├── tools/              # one module per package (posts, search, graph, …)
 ├── mcp/                # compose, server, schema, structured, gates, session, prompts, progress
-└── cli/                # dispatch, authorize, doctor
+└── cli/                # dispatch, authorize, doctor, revoke, spend
 ```
 
 `manifest.json` at the root is the Claude Desktop bundle manifest (MCPB 0.3);

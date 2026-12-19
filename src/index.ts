@@ -25,9 +25,14 @@ import {
 import { createDoctorCli } from './cli/doctor.js';
 import type { DoctorStat } from './cli/doctor.js';
 import { parseSubcommand } from './cli/dispatch.js';
+import type { Subcommand } from './cli/dispatch.js';
+import { REVOKE_ENDPOINT_PATH, createRevokeCli } from './cli/revoke.js';
+import { createSpendCli } from './cli/spend.js';
+import { createFileLedgerStore } from './api/spendledger.js';
 import { parseConfig } from './core/config.js';
 import type { Config } from './core/config.js';
 import { XError } from './core/errors.js';
+import { createSpendLedger } from './core/ledger.js';
 import { formatLogLine } from './core/log.js';
 import type { Clock, Random, Sleep } from './core/ports.js';
 import { composeServer } from './mcp/compose.js';
@@ -302,9 +307,78 @@ async function runDoctor(rest: readonly string[]): Promise<number> {
   return run(rest);
 }
 
+/**
+ * Q17 — `revoke`: the same store selector `authorize` and the server use, so the pair that is
+ * revoked and deleted is the one the server would have read.
+ */
+async function runRevoke(rest: readonly string[]): Promise<number> {
+  const { config, warnings } = loadConfig();
+  for (const warning of warnings) warn(warning);
+  const tokenStore = createConfiguredTokenStore(config, cliClock, cliSleep);
+  if (tokenStore === undefined) {
+    fatal('revoke needs an OAuth2 token store (X_MCP_AUTH_MODE=oauth2)');
+  }
+  const run = createRevokeCli({
+    oauth: {
+      clientId: config.oauth2.clientId ?? '',
+      ...(config.oauth2.clientSecret !== undefined
+        ? { clientSecret: config.oauth2.clientSecret }
+        : {}),
+      revokeUrl: new URL(REVOKE_ENDPOINT_PATH, config.baseUrl).toString(),
+    },
+    tokenStore,
+    http: createFetchTokenExchangeHttp(),
+    stdout: writeLine(process.stdout),
+    stderr: writeLine(process.stderr),
+  });
+  return run(rest);
+}
+
+/** Q17 — `spend`: read-only over the Q15 ledger and the Q16 audit file; no X call. */
+async function runSpend(rest: readonly string[]): Promise<number> {
+  const { config, warnings } = loadConfig();
+  for (const warning of warnings) warn(warning);
+  const { ledgerFile, mode, dailyUsd, monthlyUsd } = config.budget;
+  const auditFile = config.auditFile;
+  const run = createSpendCli({
+    ...(ledgerFile !== undefined
+      ? {
+          ledger: () =>
+            createSpendLedger({
+              store: createFileLedgerStore(ledgerFile),
+              clock: cliClock,
+              mode,
+              ...(dailyUsd !== undefined ? { dailyUsd } : {}),
+              ...(monthlyUsd !== undefined ? { monthlyUsd } : {}),
+            }).snapshot(),
+        }
+      : {}),
+    ...(auditFile !== undefined
+      ? {
+          readAudit: () =>
+            fsp.readFile(auditFile, 'utf8').catch((error: unknown) => {
+              if ((error as { code?: unknown }).code === 'ENOENT') return null;
+              throw error;
+            }),
+        }
+      : {}),
+    clock: cliClock,
+    stdout: writeLine(process.stdout),
+    stderr: writeLine(process.stderr),
+  });
+  return run(rest);
+}
+
+const CLI_COMMANDS: Partial<Record<Subcommand, (rest: readonly string[]) => Promise<number>>> = {
+  authorize: runAuthorize,
+  doctor: runDoctor,
+  revoke: runRevoke,
+  spend: runSpend,
+};
+
 const { command, rest } = parseSubcommand(process.argv.slice(2));
-if (command === 'authorize' || command === 'doctor') {
-  const run = command === 'authorize' ? runAuthorize : runDoctor;
+const run = CLI_COMMANDS[command];
+if (run !== undefined) {
   run(rest)
     .then((code) => {
       process.exitCode = code;
