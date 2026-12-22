@@ -827,7 +827,7 @@ H2 live capture.
 - **ART-6 — Drafts cannot be edited, read, listed or deleted** `P3` `[Q12]`
   X documents only `POST /2/articles/draft` and `POST /2/articles/{id}/publish`; the
   draft-update page returns 404 (2026-11-20). The surface is create + publish, and the
-  draft result and descriptions say so. Inline styles, links and media blocks are not
+  `x_article_draft_create` description and result note say so. Inline styles, links and media blocks are not
   exposed (plain text blocks only, `entities: []`).
 
 ## 20. DRY — Dry run for the send tools *(Q14, Phase 4)*
@@ -871,8 +871,9 @@ of scope (their drafts are already a staging step).
 
 - **DRY-5 — A dry run never reaches X or the credential store** `P3` `[Q14]`
   No handler, invoker or HTTP request runs, so no OAuth token is loaded, refreshed or
-  persisted, and an unresolved `@handle` is not looked up. A previewer that throws becomes a
-  generic `api` error; it is never retried as a real call.
+  persisted, and an unresolved `@handle` is not looked up. A previewer that throws a
+  typed error keeps that error's class; an untyped throw becomes a generic `api` error. It is
+  never retried as a real call.
 
 ## 21. LEDGER — Persisted spend ledger *(Q15, Phase 4)*
 

@@ -18,8 +18,8 @@
 > 2026-11-20) the second; the two Article writes (Q12, 2026-11-20) the third. The nine rows
 > that never became tools were cut, not deferred — see
 > [Deliberate omissions](#deliberate-omissions).
-> **Availability note:** full-archive search/counts and profile search are `app+user`
-> (pay-per-use reachable per the T-010 fact-check, docs/01 §3.2), so they are **not**
+> **Availability note:** full-archive search/counts are `app+user` and profile search is
+> `user-only` (pay-per-use reachable per the T-010 fact-check, docs/01 §3.2), so they are **not**
 > availability-gated — they register by default and are guarded by the credit budget,
 > not hidden. docs/02 §5.1, docs/08 (WP-0.3), and docs/09 (T-012 row) carry the same
 > reconciled numbers.

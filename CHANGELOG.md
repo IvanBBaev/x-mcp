@@ -12,7 +12,8 @@ development chronology lives in `WORKLOG.md`.
 
 - CLI `revoke` and `spend`. `x-mcp-ai revoke` revokes the stored OAuth 2.0 refresh and access
   tokens at X (`POST /2/oauth2/revoke`, fact-checked against docs.x.com) and deletes them from
-  the token file or OS keychain entry the server reads; the local delete also runs when X
+  the token file or OS keychain entry the server reads, all under the token store's refresh
+  lock (nothing is touched if the lock cannot be taken); the local delete also runs when X
   cannot be reached or refuses, and the exit code is 1 when any step failed. No token is ever
   printed. `x-mcp-ai spend [--json]` prints today's and this month's totals (UTC) from the
   persisted spend ledger and, when `X_MCP_AUDIT_FILE` is set, the audited write calls by
@@ -37,7 +38,7 @@ development chronology lives in `WORKLOG.md`.
   never through a symlink, shared by every process on the file), so counts survive
   restarts. A reached cap is refused before anything is sent or charged with a typed
   `rate-limit` error naming the limit and its reset time (`reset_at`,
-  `retry_after_seconds`). A call refused locally after the check is un-counted; a thread
+  `retry_after_seconds`) and `retryable: false`. A call refused locally after the check is un-counted; a thread
   counts as one call. With a cap set, a counter that cannot be read or written fails
   closed. Dry runs report `write_limits` without counting, and `x_usage_get` shows this
   hour's and today's counts. Windows are fixed UTC hours and days, so up to twice an hourly
@@ -154,6 +155,16 @@ development chronology lives in `WORKLOG.md`.
 
 ### Changed
 
+- Errors carry more of what X now sends in structured form (X API changelog 2026-12-01 and
+  2026-12-02), each field only when it is well-formed: `missing_scopes` on a scope error (all
+  of them are named in the message), `provided_auth_type` / `supported_auth_types` on an
+  unsupported-credential error, `billing_url` on a credit error (https on `x.com` or
+  `console.x.com` only), `used` / `cap` when the monthly usage cap is hit, and
+  `request_id` — X's `x-request-id`, the value X support asks for — on every error derived
+  from a response. `tools/list` +0 B.
+- `x_user_search` refuses a `query` longer than 50 characters in its input schema, before
+  anything is charged; X's OpenAPI 2.175 sets that limit. `tools/list` +15 B, to 77,030 of
+  80,000 B (model-visible +15 B, to 40,120 of 44,000 B).
 - **Declared output schema change, for programmatic consumers:** no tool's `outputSchema`
   declares `meta` any more, and the envelope's `required` is now `["data"]` instead of
   `["data", "meta"]` (review 13 c1). The data is unchanged: every successful result still
@@ -425,6 +436,11 @@ development chronology lives in `WORKLOG.md`.
   answered. `tools/list` +0 B.
 
 ### Platform changes absorbed
+
+- (2026-12-22) Platform fact-check against OpenAPI 2.175 and the X API changelog. Credit
+  exhaustion is now documented as `402` with problem type `credits-depleted`; scope,
+  credential-type and usage-cap problems carry structured fields; every v2 response has an
+  `x-request-id`; `GET /2/users/search` caps `query` at 50 characters (see Changed).
 
 - (2026-11-15) Platform fact-check pre-run
   ([docs/reviews/12](docs/reviews/12-platform-fact-check-2026-11-15.md)). X's typed DM
