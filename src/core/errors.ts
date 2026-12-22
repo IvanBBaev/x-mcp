@@ -50,6 +50,25 @@ export type ErrorFix = 'agent' | 'operator';
 export interface XErrorData {
   /** Missing OAuth scope, e.g. `tweet.write`. (kind `scope`) */
   readonly scope?: string;
+  /**
+   * Every missing OAuth scope X listed in its `missing_scopes` problem field (changelog
+   * 2026-12-02), validated to the scope-token charset and capped; `scope` is its first entry.
+   * (kind `scope`)
+   */
+  readonly missing_scopes?: readonly string[];
+  /** The credential type X says was sent, from `provided_auth_type`. (kind `auth`, AUTH-17) */
+  readonly provided_auth_type?: string;
+  /** The credential types the endpoint accepts, from `supported_auth_types`. (kind `auth`) */
+  readonly supported_auth_types?: readonly string[];
+  /**
+   * Where to top up credits — X's `billing_url`, kept only when https on exactly `x.com` or
+   * `console.x.com`. (kind `billing`)
+   */
+  readonly billing_url?: string;
+  /** Usage consumed in the cap period, from a usage-capped 429's `used`. (kind `billing`) */
+  readonly used?: number;
+  /** The usage cap that was hit, from a usage-capped 429's `cap`. (kind `billing`) */
+  readonly cap?: number;
   /** Rate-limit window reset, ISO-8601. (kind `rate-limit`) */
   readonly reset_at?: string;
   /** Seconds until a retry is sensible. (kind `rate-limit`) */
@@ -58,6 +77,12 @@ export interface XErrorData {
   readonly cell?: string;
   /** Upstream HTTP status, when the error was derived from a response. */
   readonly http_status?: number;
+  /**
+   * X's `x-request-id` correlation header (16 hex characters, changelog 2026-12-01) of the
+   * response the error was derived from — the value X support asks for. Only a well-formed
+   * id is kept. Never on a success result.
+   */
+  readonly request_id?: string;
   /** X API `title`, passed through verbatim. (kind `api` | `billing` | `forbidden`) */
   readonly platform_title?: string;
   /** X API `detail`, passed through verbatim. */

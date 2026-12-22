@@ -21,7 +21,8 @@ import {
   MUTE_DELETE_USD,
   USER_INTERACTION_CREATE_USD,
 } from '../../src/core/budget.js';
-import { XError } from '../../src/core/errors.js';
+import { XError, apiError } from '../../src/core/errors.js';
+import { createRegistry } from '../../src/core/registry.js';
 import { UNTRUSTED_CONTENT_NOTE } from '../../src/core/render.js';
 import type { RawListResponse, RawSingleResponse, RawUser } from '../../src/core/render.js';
 import type { ToolContext } from '../../src/core/tooldef.js';
@@ -688,6 +689,40 @@ test('PAGE-1/PAGE-3: x_user_search sends the cursor as next_token and clamps 500
   assert.match(page.note, /No results matched this query\./); // REND-1 after the clamp note
   mock.assertDone();
   await mock.close();
+});
+
+test('x_user_search: a query over 50 characters is refused by the schema, before the charge or any HTTP', async () => {
+  // OpenAPI 2.175 caps `GET /2/users/search` `query` at `maxLength: 50`. Schema validation
+  // is registry step 1 and the budget check is step 4, so a 51-character query must fail
+  // with zero budget checks and no request (charge before refuse is a bug).
+  let budgetChecks = 0;
+  const reg = createRegistry([xUserSearch], {
+    policy: {
+      preset: 'publish',
+      hideDenied: false,
+      isAllowed: () => true,
+      denyError: () => apiError('unused'),
+    },
+    budget: {
+      check: () => {
+        budgetChecks += 1;
+      },
+      reserve: () => ({ cost_usd: 0, session_total_usd: 0 }),
+    },
+    rateLimit: { preflight: () => {} },
+  });
+  await assert.rejects(
+    () => reg.call('x_user_search', { query: 'a'.repeat(51) }, noHttpCtx()),
+    (err: unknown) => {
+      assert.ok(XError.is(err));
+      assert.equal(err.kind, 'validation');
+      return true;
+    },
+  );
+  assert.equal(budgetChecks, 0);
+  // The boundary itself: 50 characters is accepted, 51 is not.
+  assert.equal(xUserSearch.input.safeParse({ query: 'a'.repeat(50) }).success, true);
+  assert.equal(xUserSearch.input.safeParse({ query: 'a'.repeat(51) }).success, false);
 });
 
 // --- Input schema boundary --------------------------------------------------------

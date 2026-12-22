@@ -19,6 +19,8 @@
 // rate-limit table, T-320 F6) without this layer knowing what a rate limit is. The
 // `rateLimitRetryDelay` query is its counterpart: after a 429 it asks that same table how
 // far away the reset is, so a GET can wait out a window about to renew (RATE-5).
+// Every error derived from a response carries X's `x-request-id` as `data.request_id`
+// (changelog 2026-12-01) when the header is a well-formed 16-hex-character id.
 
 import type { Dispatcher, Random, Sleep } from '../core/ports.js';
 import type { EndpointInvoker, XApiRequest } from '../core/tooldef.js';
@@ -273,11 +275,14 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
     const parsed = tryParseJson(bodyText);
     // Minimal fallback — the full status/headers/body → XError mapping is api/errors (T-116).
     // We surface ONLY the status, never third-party body text (NET-1 / no raw HTML in prose).
-    const mapped = config.mapError
-      ? config.mapError(response.status, response.headers, parsed)
-      : apiError(`X API request failed with HTTP ${response.status}.`, {
-          data: { http_status: response.status },
-        });
+    const mapped = withRequestId(
+      config.mapError
+        ? config.mapError(response.status, response.headers, parsed)
+        : apiError(`X API request failed with HTTP ${response.status}.`, {
+            data: { http_status: response.status },
+          }),
+      response.headers,
+    );
     return method !== 'GET' && response.status >= 500 ? toAmbiguousWrite(mapped) : mapped;
   }
 
@@ -372,9 +377,12 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
       // the raw 3xx; a spec-strict fetch yields an opaque redirect (status 0). Both are refused.
       if (isRedirect(response)) {
         await discardBody(response);
-        throw apiError(
-          'X API returned a redirect; redirects are not followed for authenticated requests.',
-          response.status >= 300 ? { data: { http_status: response.status } } : {},
+        throw withRequestId(
+          apiError(
+            'X API returned a redirect; redirects are not followed for authenticated requests.',
+            response.status >= 300 ? { data: { http_status: response.status } } : {},
+          ),
+          response.headers,
         );
       }
 
@@ -406,7 +414,8 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
       try {
         bodyText2 = await readBody(response);
       } catch (err) {
-        if (XError.is(err)) throw err; // terminal oversize `api` error — never retried
+        // The terminal oversize `api` error — never retried.
+        if (XError.is(err)) throw withRequestId(err, response.headers);
         if (isCancelled(signals)) {
           throw toCancelledError(req.method, 'response', err);
         }
@@ -421,7 +430,11 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
       if (response.status < 200 || response.status >= 300) {
         throw toError(req.method, response, bodyText2);
       }
-      return parseSuccess<T>(response.status, bodyText2);
+      try {
+        return parseSuccess<T>(response.status, bodyText2);
+      } catch (err) {
+        throw XError.is(err) ? withRequestId(err, response.headers) : err;
+      }
     }
   }
 
@@ -429,6 +442,26 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
 }
 
 // --- module-private helpers ------------------------------------------------------
+
+/** X's documented `x-request-id` shape: 16 hex characters (changelog 2026-12-01). */
+const REQUEST_ID = /^[0-9a-f]{16}$/i;
+
+/**
+ * `err` with the response's `x-request-id` added as `data.request_id`, or `err` itself when
+ * the header is absent or malformed — it is wire text, so only the documented 16-hex shape is
+ * kept, never anything longer or free-form. Kind, message, retryability, fix and cause are
+ * unchanged.
+ */
+function withRequestId(err: XError, headers: Headers): XError {
+  const id = headers.get('x-request-id')?.trim();
+  if (id === undefined || !REQUEST_ID.test(id)) return err;
+  return new XError(err.kind, err.message, {
+    retryable: err.retryable,
+    fix: err.fix,
+    data: { ...err.data, request_id: id },
+    cause: err.cause,
+  });
+}
 
 function isRedirect(response: Response): boolean {
   return response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400);

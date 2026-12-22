@@ -218,7 +218,7 @@ Every catalogued tool is registered.
 | Tool | Class | Availability | Cost | Phase | What it does |
 |---|---|---|---|---|---|
 | `x_user_get` | read:user | app+user | r:user | P1 | X (Twitter): batch user lookup — `users: string[]` (1–100), each an id, a handle, or a `@handle`; `"me"` resolves the authenticated user. Compact profile (handle, name, bio, metrics, created). Merged from `user_get`/`user_by_username`/`users_get` |
-| `x_user_search` | read:user | user-only | r:user | P3 | X (Twitter): keyword search over profiles. `max_results` 1–1000. User context only — `GET /2/users/search` takes no app bearer (fact-check 2026-11-15, [reviews/12](reviews/12-platform-fact-check-2026-11-15.md) F-1) |
+| `x_user_search` | read:user | user-only | r:user | P3 | X (Twitter): keyword search over profiles. `query` 1–50 characters (OpenAPI 2.175 `maxLength`; refused in the schema, before the charge — fact-check 2026-12-22). `max_results` 1–1000. User context only — `GET /2/users/search` takes no app bearer (fact-check 2026-11-15, [reviews/12](reviews/12-platform-fact-check-2026-11-15.md) F-1) |
 
 ## graph — follows, blocks, mutes
 

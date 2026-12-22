@@ -24,6 +24,10 @@
 //     other third-party string (core/sanitize), because it lands in the tool error the model
 //     reads. Only OUR remediation prose is exempt — this codebase authors it, so there is
 //     nothing to strip and clipping it would destroy the DX-F13 instructions.
+//   • Structured problem fields (X changelog 2026-12-02) — `missing_scopes`,
+//     `provided_auth_type`/`supported_auth_types`, `billing_url` and `used`/`cap` are read
+//     only when they are well-formed (a token charset, https on an exact x.com host, counts)
+//     and capped in count; anything else is dropped, never echoed.
 //   • REND-2 — a batch/single lookup that partially fails (HTTP 200 with an `errors[]` array)
 //     is NOT an error: `renderMissing` (core/render) turns it into the `missing[]` list so the
 //     tool can render found items + why the rest are absent.
@@ -189,14 +193,20 @@ const UNSUPPORTED_AUTH_MESSAGE =
 
 /**
  * A billing/entitlement rejection — out of prepaid credit, or the account lacks the required
- * product/access level (COST-6/7). The real credit-exhaustion body is not publicly documented
- * (COST-6 is a named Phase-1 live-capture task), so detection is a conservative keyword set;
- * it stays clear of the phrases genuine `forbidden` refusals use (suspended/protected/blocked/
- * duplicate).
+ * product/access level (COST-6/7). Credit exhaustion is documented as a `402` with problem
+ * type `.../credits-depleted` carrying a `billing_url` (docs.x.com response-codes-and-errors,
+ * changelog 2026-12-02); a 402 maps to billing on its status alone. On a 403 detection stays a
+ * conservative type + keyword set that keeps clear of the phrases genuine `forbidden`
+ * refusals use (suspended/protected/blocked/duplicate). No live body has been captured yet
+ * (H2).
  */
 function looksLikeBilling(problem: ParsedProblem): boolean {
   const type = problem.type ?? '';
-  if (/usage-capped|not-enrolled|payment-required|client-not-enrolled/.test(type)) return true;
+  if (
+    /usage-capped|not-enrolled|payment-required|client-not-enrolled|credits-depleted/.test(type)
+  ) {
+    return true;
+  }
   const hay = haystack(problem);
   return /\b(credit|credits|entitlement|entitled|not enrolled|enrollment|access level|payment required|out of credit|usage cap|usage limit|monthly (post )?cap|quota exceeded|billing)\b/.test(
     hay,
@@ -213,7 +223,119 @@ function looksLikeUsageCap(problem: ParsedProblem): boolean {
   return /\b(usagecapexceeded|usage cap|monthly (product |post )?cap)\b/.test(haystack(problem));
 }
 
-/** Best-effort scope name (e.g. `tweet.write`) from the detail; usually absent. */
+// --- Structured problem fields (X changelog 2026-12-02) --------------------------
+
+/** The OAuth scope-token charset (`tweet.write`, `offline.access`), anchored. */
+const SCOPE_TOKEN = /^[a-z]+(?:\.[a-z]+)+$/;
+/** At most this many `missing_scopes` entries are kept (X has ~20 scopes in all). */
+const MAX_MISSING_SCOPES = 16;
+/** At most this many `supported_auth_types` entries are kept. */
+const MAX_AUTH_TYPES = 8;
+/** At most this many array entries are inspected, however long the array X sent. */
+const MAX_INSPECTED = 64;
+/** A credential-type label (`OAuth2UserToken`, `OAuth 2.0 Application-Only`), anchored. */
+const AUTH_TYPE_TOKEN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$/;
+/** The longest `billing_url` that is kept. */
+const MAX_BILLING_URL = 200;
+/**
+ * The exact hosts a `billing_url` may name — X's apex and its Developer Console (documented
+ * value `https://console.x.com`). Exact matches only: no suffix rule, so neither
+ * `evil-x.com` nor an arbitrary `*.x.com` label passes.
+ */
+const BILLING_HOSTS: ReadonlySet<string> = new Set(['x.com', 'console.x.com']);
+
+/**
+ * The entries of `value` that match `token`, deduplicated, in order, at most `max` of them.
+ * Anything that is not an array, and every entry that is not a matching string, is dropped:
+ * these fields are wire text, so only a closed charset passes, never free-form prose.
+ */
+function tokenList(value: unknown, token: RegExp, max: number): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: string[] = [];
+  for (const entry of value.slice(0, MAX_INSPECTED)) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (!token.test(trimmed) || out.includes(trimmed)) continue;
+    out.push(trimmed);
+    if (out.length === max) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** The well-formed `missing_scopes` X listed on a missing-scopes problem, if any. */
+function missingScopesOf(body: unknown): readonly string[] | undefined {
+  return tokenList(asRecord(body)?.['missing_scopes'], SCOPE_TOKEN, MAX_MISSING_SCOPES);
+}
+
+/** `provided_auth_type` / `supported_auth_types` of an unsupported-authentication problem. */
+function authTypeData(body: unknown): Partial<XErrorData> {
+  const obj = asRecord(body);
+  const provided = asString(obj?.['provided_auth_type'])?.trim();
+  const supported = tokenList(obj?.['supported_auth_types'], AUTH_TYPE_TOKEN, MAX_AUTH_TYPES);
+  return {
+    ...(provided !== undefined && AUTH_TYPE_TOKEN.test(provided)
+      ? { provided_auth_type: provided }
+      : {}),
+    ...(supported !== undefined ? { supported_auth_types: supported } : {}),
+  };
+}
+
+/**
+ * X's `billing_url`, kept only when it parses (WHATWG `URL`) as https on one of the exact
+ * {@link BILLING_HOSTS}, with no credentials or port. Anything else — another scheme, another
+ * host, a lookalike such as `x.com.evil.example` or `evil-x.com`, a userinfo trick such as
+ * `https://console.x.com@evil.example`, control characters — is dropped, so the error can
+ * never point the operator at a foreign page.
+ */
+function billingUrlOf(body: unknown): string | undefined {
+  const raw = asString(asRecord(body)?.['billing_url']);
+  if (raw === undefined || raw.length > MAX_BILLING_URL || !/^[\x21-\x7e]+$/.test(raw)) {
+    return undefined;
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  if (
+    url.protocol !== 'https:' ||
+    !BILLING_HOSTS.has(url.hostname.toLowerCase()) ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.port !== ''
+  ) {
+    return undefined;
+  }
+  return url.href;
+}
+
+/** A non-negative safe-integer count (finite by construction), or `undefined`. */
+function countOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+/** `used` / `cap` of a usage-capped 429 (non-negative safe integers only). */
+function usageCapData(body: unknown): Partial<XErrorData> {
+  const obj = asRecord(body);
+  const used = countOf(obj?.['used']);
+  const cap = countOf(obj?.['cap']);
+  return {
+    ...(used !== undefined ? { used } : {}),
+    ...(cap !== undefined ? { cap } : {}),
+  };
+}
+
+/** The billing `data`: the base fields plus a well-formed `billing_url`. */
+function billingData(data: XErrorData, body: unknown): XErrorData {
+  const billingUrl = billingUrlOf(body);
+  return billingUrl !== undefined ? { ...data, billing_url: billingUrl } : data;
+}
+
+/**
+ * Best-effort scope name (e.g. `tweet.write`) from the detail — the fallback when X sent no
+ * well-formed `missing_scopes` array.
+ */
 function extractScope(problem: ParsedProblem): string | undefined {
   const match = /\b([a-z]+(?:\.[a-z]+)+)\b/.exec(problem.detail ?? '');
   return match?.[1];
@@ -285,17 +407,19 @@ export function mapHttpError(
   if (status === 429) {
     // COST-7: the monthly usage cap also answers 429, but no rate-limit window will lift it —
     // waiting for `x-rate-limit-reset` and retrying only burns calls against the same cap.
-    if (looksLikeUsageCap(problem)) return billingError(USAGE_CAP_MESSAGE, { data });
+    if (looksLikeUsageCap(problem)) {
+      return billingError(USAGE_CAP_MESSAGE, { data: { ...data, ...usageCapData(body) } });
+    }
     return mapRateLimit(status, headers, problem, nowMs);
   }
 
   if (status === 402) {
-    return billingError(BILLING_MESSAGE, { data });
+    return billingError(BILLING_MESSAGE, { data: billingData(data, body) });
   }
 
   if (status === 401) {
-    if (looksLikeUnsupportedAuth(problem)) return authError(UNSUPPORTED_AUTH_MESSAGE, { data });
-    if (looksLikeScope(problem)) return mapScope(problem, data);
+    if (looksLikeUnsupportedAuth(problem)) return mapUnsupportedAuth(data, body);
+    if (looksLikeScope(problem)) return mapScope(problem, data, body);
     return authError(
       'The X API rejected the request credentials as missing, invalid, or expired, and an ' +
         'automatic token refresh did not recover (AUTH-8). Re-authorize by running ' +
@@ -310,9 +434,11 @@ export function mapHttpError(
     // "access" must not turn a recipient-side refusal into `billing`).
     const dmRefusal = dmRefusalOf(problem);
     if (dmRefusal !== undefined) return mapDmRefusal(dmRefusal, data);
-    if (looksLikeUnsupportedAuth(problem)) return authError(UNSUPPORTED_AUTH_MESSAGE, { data });
-    if (looksLikeScope(problem)) return mapScope(problem, data);
-    if (looksLikeBilling(problem)) return billingError(BILLING_MESSAGE, { data });
+    if (looksLikeUnsupportedAuth(problem)) return mapUnsupportedAuth(data, body);
+    if (looksLikeScope(problem)) return mapScope(problem, data, body);
+    if (looksLikeBilling(problem)) {
+      return billingError(BILLING_MESSAGE, { data: billingData(data, body) });
+    }
     return forbiddenError(
       'X refused this specific action. Typical causes: the target is suspended, protected, ' +
         'or blocked, or a write duplicates existing content — the action will not succeed as ' +
@@ -452,15 +578,28 @@ function mapDmRefusal(refusal: string, base: XErrorData): XError {
   );
 }
 
-function mapScope(problem: ParsedProblem, data: XErrorData): XError {
-  const scope = extractScope(problem);
-  const scopedData: XErrorData = scope !== undefined ? { ...data, scope } : data;
+function mapScope(problem: ParsedProblem, data: XErrorData, body: unknown): XError {
+  // X's structured `missing_scopes` wins over the regex on the detail (changelog 2026-12-02).
+  const structured = missingScopesOf(body);
+  const fallback = structured === undefined ? extractScope(problem) : undefined;
+  const scopes = structured ?? (fallback !== undefined ? [fallback] : undefined);
+  const scopedData: XErrorData =
+    structured?.[0] !== undefined
+      ? { ...data, scope: structured[0], missing_scopes: structured }
+      : fallback !== undefined
+        ? { ...data, scope: fallback }
+        : data;
+  // Only validated scope tokens reach the message (SCOPE_TOKEN), never X's prose.
+  const named = scopes !== undefined ? ` (${scopes.map((s) => `\`${s}\``).join(', ')})` : '';
   return scopeError(
-    `The access token is missing an OAuth scope this endpoint requires${
-      scope !== undefined ? ` (\`${scope}\`)` : ''
-    }. Re-authorize with the needed scopes (run \`npx x-mcp-ai authorize\`) and retry.`,
+    `The access token is missing an OAuth scope this endpoint requires${named}. Re-authorize ` +
+      'with the needed scopes (run `npx x-mcp-ai authorize`) and retry.',
     { data: scopedData },
   );
+}
+
+function mapUnsupportedAuth(data: XErrorData, body: unknown): XError {
+  return authError(UNSUPPORTED_AUTH_MESSAGE, { data: { ...data, ...authTypeData(body) } });
 }
 
 function mapRateLimit(

@@ -492,7 +492,7 @@ Takes no input fields.
 
 | Field | Type | Required | Description |
 |---|---|:--:|---|
-| `query` | string (non-empty) | ✅ | Keyword search over profiles (name, handle, bio). |
+| `query` | string (1–50 chars) | ✅ | Keyword search over profiles (name, handle, bio). |
 | `max_results` | integer |  | Page size 1-1000 (clamped). |
 | `page_token` | string |  | next_token from a previous call. |
 | `raw` | boolean |  | Return raw API JSON (max 25 items), not the compact page. |
