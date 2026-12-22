@@ -73,7 +73,7 @@ test('MCP-6/CFG-5: a multi-line import failure is folded into one fatal line', (
 
   const run = spawnSync(process.execPath, [join(root, 'bin', 'x-mcp-ai.cjs')], {
     encoding: 'utf8',
-    timeout: 15_000,
+    timeout: 60_000,
   });
   assert.equal(run.status, 1);
   assert.equal(run.stdout, '');

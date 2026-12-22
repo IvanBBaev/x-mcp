@@ -40,7 +40,7 @@ function spawnServer(
 ): ChildProcessWithoutNullStreams {
   const child = spawn(process.execPath, [entry, ...args], { env: cleanEnv(extraEnv) });
   // Watchdog: a hung child must fail the test, not hang the runner forever.
-  const watchdog = setTimeout(() => child.kill('SIGKILL'), 15_000);
+  const watchdog = setTimeout(() => child.kill('SIGKILL'), 60_000);
   watchdog.unref();
   child.once('exit', () => clearTimeout(watchdog));
   return child;

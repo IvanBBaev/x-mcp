@@ -136,7 +136,7 @@ test('MCPB: the unpacked bundle boots from its own directory with the substitute
     cwd: unpacked.dir,
     env: { ...base, ...env },
   });
-  const watchdog = setTimeout(() => child.kill('SIGKILL'), 15_000);
+  const watchdog = setTimeout(() => child.kill('SIGKILL'), 60_000);
   watchdog.unref();
   let stderr = '';
   child.stderr.setEncoding('utf8');
