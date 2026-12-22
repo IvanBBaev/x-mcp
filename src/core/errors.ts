@@ -77,6 +77,12 @@ export interface XErrorData {
   readonly cell?: string;
   /** Upstream HTTP status, when the error was derived from a response. */
   readonly http_status?: number;
+  /**
+   * X's `x-request-id` correlation header (16 hex characters, changelog 2026-12-01) of the
+   * response the error was derived from — the value X support asks for. Only a well-formed
+   * id is kept. Never on a success result.
+   */
+  readonly request_id?: string;
   /** X API `title`, passed through verbatim. (kind `api` | `billing` | `forbidden`) */
   readonly platform_title?: string;
   /** X API `detail`, passed through verbatim. */
