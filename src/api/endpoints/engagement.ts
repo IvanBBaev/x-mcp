@@ -234,7 +234,10 @@ export async function listBookmarkFolderPosts(
 /**
  * `POST /2/users/:id/bookmarks/folders` — create a bookmark folder named `name` (1-25
  * characters). Present in the official OpenAPI spec (2.175, `createUsersBookmarkFolder`)
- * but not yet in the docs.x.com page index (fetched 2026-11-20) — H2 confirms it live.
+ * and on its own docs.x.com reference page
+ * (x-api/users/create-bookmark-folder: OAuth2UserToken `bookmark.write` + `users.read`,
+ * `name` 1-25 characters — fetched 2026-12-22), though still absent from x-api/llms.txt.
+ * H2 confirms it live.
  */
 export async function createBookmarkFolder(
   http: EndpointInvoker,
