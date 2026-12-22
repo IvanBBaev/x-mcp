@@ -664,3 +664,17 @@ test('WRATE-9: with the guard on, the report carries its counts and the summary 
     await http.close();
   }
 });
+
+// --- Coverage-audit gap (2026-12-22): LEDGER-1 summary --------------------------------
+
+test('LEDGER-1: with the ledger off the summary is exactly the pre-ledger one (no persisted part)', async () => {
+  const http = mockHttp();
+  http.pool
+    .intercept({ path: '/2/usage/tweets', method: 'GET', query: { ...FIELD_PARAMS } })
+    .reply(200, loadFixture<RawUsageResponse>(FIXTURE));
+  const out = await usageTool({ budget: fakeBudget(0.125, 5) }).handler({}, makeCtx(http));
+  assert.equal(out.summary, '125000 of 2000000 posts read (6.3%); local session estimate $0.125.');
+  assert.doesNotMatch(out.summary ?? '', /persisted/);
+  http.assertDone();
+  await http.close();
+});

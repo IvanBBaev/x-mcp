@@ -21,6 +21,7 @@ import { XError, apiError } from '../../src/core/errors.js';
 import { createRegistry } from '../../src/core/registry.js';
 import type { Registry } from '../../src/core/registry.js';
 import { UNTRUSTED_CONTENT_NOTE } from '../../src/core/render.js';
+import { FIELD_CAPS, TRUNCATION_MARKER } from '../../src/core/sanitize.js';
 import type { RawListResponse, RawTweet } from '../../src/core/render.js';
 import type { AnyToolDef, ToolContext } from '../../src/core/tooldef.js';
 import {
@@ -1048,4 +1049,50 @@ test('bookmark folder tools: a me-response without an id addresses no folder end
     mock.assertDone();
     await mock.close();
   }
+});
+
+// --- Coverage-audit gaps (2026-12-22): BKF-1, BKF-4 ----------------------------------
+
+test('BKF-1: x_bookmarks_list takes no folder_id — the key is refused before any charge', async () => {
+  assert.equal(xBookmarksList.input.safeParse({ folder_id: FOLDER_ID }).success, false);
+  const { reg, budgetChecks } = chargeCountingRegistry(xBookmarksList);
+  await assert.rejects(
+    () => reg.call('x_bookmarks_list', { folder_id: FOLDER_ID }, noHttpCtx()),
+    (err: unknown) => {
+      assert.ok(XError.is(err));
+      assert.equal(err.kind, 'validation');
+      assert.match(err.message, /folder_id/);
+      return true;
+    },
+  );
+  assert.equal(budgetChecks(), 0);
+});
+
+test('BKF-4: an over-long folder name from X is capped at the name field length', async () => {
+  const longName = 'n'.repeat(FIELD_CAPS.name + 50);
+  const mock = mockHttp();
+  interceptMe(mock);
+  mock.pool
+    .intercept({ path: '/2/users/9/bookmarks/folders', method: 'GET', query: {} })
+    .reply(200, { data: [{ id: FOLDER_ID, name: longName }] });
+  interceptMe(mock);
+  mock.pool
+    .intercept({
+      path: '/2/users/9/bookmarks/folders',
+      method: 'POST',
+      body: JSON.stringify({ name: 'Short' }),
+    })
+    .reply(201, { data: { id: FOLDER_ID, name: longName } });
+
+  const listed = (await xBookmarkFoldersList.handler({}, contextFor(mock)))
+    .data as FolderPageResult;
+  const created = (await xBookmarkFolderCreate.handler({ name: 'Short' }, contextFor(mock)))
+    .data as { folder_id: string; name: string };
+  for (const name of [listed.items[0]?.name ?? '', created.name]) {
+    assert.equal(Array.from(name).length, FIELD_CAPS.name);
+    assert.ok(name.endsWith(TRUNCATION_MARKER), 'the cut is marked');
+  }
+
+  mock.assertDone();
+  await mock.close();
 });

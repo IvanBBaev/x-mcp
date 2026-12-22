@@ -18,7 +18,8 @@ import {
   xArticlePublish,
   postsTools,
 } from '../../src/tools/posts.js';
-import { CONTENT_MANAGE_USD, POST_DELETE_USD } from '../../src/core/budget.js';
+import { CONTENT_MANAGE_USD, POST_DELETE_USD, createSessionBudget } from '../../src/core/budget.js';
+import { createBudgetGate } from '../../src/mcp/gates.js';
 import { XError, apiError } from '../../src/core/errors.js';
 import { createRegistry } from '../../src/core/registry.js';
 import type { Registry } from '../../src/core/registry.js';
@@ -1859,4 +1860,54 @@ test('a non-XError rejection propagates unchanged through both article catches',
     () => xArticlePublish.handler({ article_id: '1' }, ctx),
     (err: unknown) => err === boom,
   );
+});
+
+// --- Coverage-audit gaps (2026-12-22): ART-3, ART-5 ---------------------------
+
+test('ART-3: the unknown-draft error names the id and says drafts cannot be listed through the API', async () => {
+  const mock = mockHttp();
+  mock.pool
+    .intercept({ path: '/2/articles/1991000000000000042/publish', method: 'POST' })
+    .reply(404, { title: 'Not Found Error', detail: 'Could not find article.' });
+  await assert.rejects(
+    () => xArticlePublish.handler({ article_id: '1991000000000000042' }, contextFor(mock)),
+    xErrorOf('not-found', /1991000000000000042.*drafts cannot be listed through the API\./s),
+  );
+  mock.assertDone();
+  await mock.close();
+});
+
+test('ART-5: plain-text article writes settle at one w:post ($0.015) through the real budget gate', async () => {
+  const mock = mockHttp();
+  mock.pool
+    .intercept({ path: '/2/articles/draft', method: 'POST' })
+    .reply(201, loadFixture<object>('posts/article-draft.json'));
+  mock.pool
+    .intercept({ path: '/2/articles/1991000000000000001/publish', method: 'POST' })
+    .reply(200, loadFixture<object>('posts/article-publish.json'));
+
+  const budget = createSessionBudget();
+  const reg = createRegistry([xArticleDraftCreate, xArticlePublish], {
+    policy: {
+      preset: 'publish',
+      hideDenied: false,
+      isAllowed: () => true,
+      denyError: () => apiError('unused'),
+    },
+    budget: createBudgetGate(budget),
+    rateLimit: { preflight: () => {} },
+  });
+  const ctx = contextFor(mock);
+  const draft = await reg.call(
+    'x_article_draft_create',
+    { title: 'Plain title', blocks: [{ text: 'No links in this body.' }] },
+    ctx,
+  );
+  assert.equal(draft.meta.cost_usd, 0.015);
+  const published = await reg.call('x_article_publish', { article_id: '1991000000000000001' }, ctx);
+  assert.equal(published.meta.cost_usd, 0.015);
+  assert.equal(budget.total(), 0.03);
+
+  mock.assertDone();
+  await mock.close();
 });

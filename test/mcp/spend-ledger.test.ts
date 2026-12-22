@@ -11,6 +11,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
+import { USAGE_FIELDS } from '../../src/api/endpoints/usage.js';
 import { parseConfig } from '../../src/core/config.js';
 import type { LedgerEntry, LedgerStore } from '../../src/core/ledger.js';
 import { composeServer } from '../../src/mcp/compose.js';
@@ -156,4 +157,69 @@ test('LEDGER-9: a dry run is refused by the same hard cap and writes nothing eit
   await warn.close();
   assert.equal(store.appends() + second.appends(), 0);
   assert.equal(lines.length, 1);
+});
+
+// --- Coverage-audit gaps (2026-12-22): LEDGER-2 usage report, LEDGER-3 CONC-2 -------------
+
+test('LEDGER-2: through the real composition x_usage_get reports spend_ledger and the persisted total', async () => {
+  const lines: LedgerEntry[] = [{ at: today(), usd: 0.25 }];
+  const mock = mockHttp();
+  // x_usage_get accepts only an app-only bearer (AUTH-17), so this process runs app-only.
+  const composition = composeServer(
+    parseConfig({
+      X_MCP_AUTH_MODE: 'app-only',
+      X_MCP_BEARER_TOKEN: 'bearer-placeholder',
+      X_MCP_DAILY_BUDGET: '5',
+    }),
+    { dispatcher: mock.dispatcher, ledgerStore: memStore(lines) },
+  );
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'spend-ledger-usage-test', version: '0.0.0' });
+  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await client.listTools(); // the SDK then validates structuredContent against the outputSchema
+  mock.pool
+    .intercept({ path: '/2/usage/tweets', method: 'GET', query: { 'usage.fields': USAGE_FIELDS } })
+    .reply(200, loadFixture<Record<string, unknown>>('usage/usage-tweets.json'));
+
+  const result = (await client.callTool({ name: 'x_usage_get', arguments: {} })) as CallToolResult;
+  assert.notEqual(result.isError, true, text(result));
+  const out = JSON.parse(text(result)) as {
+    data: {
+      spend_ledger?: {
+        mode: string;
+        day: { spent_usd: number; limit_usd?: number; remaining_usd?: number };
+        month: { spent_usd: number };
+      };
+    };
+    summary: string;
+    meta: { cost_usd: number };
+  };
+  const ledger = out.data.spend_ledger;
+  assert.ok(ledger !== undefined, 'the report carries spend_ledger');
+  assert.equal(ledger.mode, 'warn');
+  assert.equal(ledger.day.limit_usd, 5);
+  const persisted = Math.round((0.25 + out.meta.cost_usd) * 1e6) / 1e6;
+  assert.equal(ledger.day.spent_usd, persisted);
+  assert.equal(ledger.month.spent_usd, persisted);
+  assert.ok(out.summary.endsWith(`; persisted today $${persisted}.`), out.summary);
+
+  mock.assertDone();
+  await client.close();
+  await mock.close();
+});
+
+test('LEDGER-3/CONC-2: two concurrent sends against a hard daily cap cannot both pass', async () => {
+  // $0.975 persisted: one $0.015 DM fits ($0.99), a second would make $1.005 > $1.
+  const lines: LedgerEntry[] = [{ at: today(), usd: 0.975 }];
+  const h = await harness({ X_MCP_DAILY_BUDGET: '1', X_MCP_BUDGET_MODE: 'hard' }, memStore(lines));
+  interceptDm(h.mock); // exactly one send may leave the process
+  const results = await Promise.all([sendDm(h.client), sendDm(h.client)]);
+  const refused = results.filter((r) => r.isError === true);
+  assert.equal(refused.length, 1, 'exactly one of the two is refused');
+  const [denied] = refused;
+  assert.ok(denied !== undefined);
+  assert.equal((JSON.parse(text(denied)) as { error: { kind: string } }).error.kind, 'budget');
+  assert.equal(h.composition.budget.total(), 0.015);
+  assert.equal(Math.round(lines.reduce((acc, l) => acc + l.usd, 0) * 1e6) / 1e6, 0.99);
+  await h.close();
 });

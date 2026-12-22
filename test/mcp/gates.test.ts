@@ -419,3 +419,31 @@ test('the defensive reserve-without-check path also persists to the ledger', () 
   gate.reserve({ class: 'r:post' }, 2);
   assert.equal(sumOf(lines), 0.01);
 });
+
+// --- Coverage-audit gap (2026-12-22): LEDGER-3 joined warnings ----------------------------
+
+test('LEDGER-3: a session warning and a ledger warning are joined with a single space', () => {
+  const ledgerLines = (): LedgerEntry[] => [];
+  // A $0.90 charge then a $0.015 DM: the session and the persisted day both reach ~92% of $1.
+  const sessionOnly = createBudgetGate(createSessionBudget({ limit: 1 }));
+  const ledgerOnly = createBudgetGate(
+    createSessionBudget(),
+    undefined,
+    memLedger(ledgerLines(), { dailyUsd: 1 }),
+  );
+  const both = createBudgetGate(
+    createSessionBudget({ limit: 1 }),
+    undefined,
+    memLedger(ledgerLines(), { dailyUsd: 1 }),
+  );
+  const warnings = [sessionOnly, ledgerOnly, both].map((gate) => {
+    gate.check({ class: 'w:post', usd: 0.9 });
+    const estimate: CostEstimate = { class: 'w:dm' };
+    gate.check(estimate);
+    return gate.reserve(estimate).budget_warning;
+  });
+  const [session, persisted, joined] = warnings;
+  assert.ok(session !== undefined && persisted !== undefined);
+  assert.match(persisted, /^Persisted daily spend/);
+  assert.equal(joined, `${session} ${persisted}`);
+});

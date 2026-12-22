@@ -14,7 +14,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { parseConfig } from '../../src/core/config.js';
 import { composeServer } from '../../src/mcp/compose.js';
 import type { Composition } from '../../src/mcp/compose.js';
-import { mockHttp, userContextEnv, userTokenStore } from '../helpers/index.js';
+import { inMemoryTokenStore, mockHttp, userContextEnv, userTokenStore } from '../helpers/index.js';
 import type { InMemoryTokenStore, MockHttp } from '../helpers/index.js';
 
 /** The dry-run payload (`data`) every previewable tool returns. */
@@ -47,9 +47,11 @@ interface Harness {
 }
 
 /** A user-context composition that may publish and DM, with no interceptor queued. */
-async function harness(extraEnv: Record<string, string> = {}): Promise<Harness> {
+async function harness(
+  extraEnv: Record<string, string> = {},
+  tokens: InMemoryTokenStore = userTokenStore(),
+): Promise<Harness> {
   const mock = mockHttp();
-  const tokens = userTokenStore();
   const composition = composeServer(
     parseConfig(
       userContextEnv({ X_MCP_POLICY: 'publish', X_MCP_POLICY_ALLOW: 'write:dm', ...extraEnv }),
@@ -242,5 +244,53 @@ test('DRY-3: policy and schema refusals are unchanged by dry_run', async () => {
     errorKind(await call(h.client, 'x_post_create', { text: '', dry_run: true })),
     'validation',
   );
+  await h.close();
+});
+
+// --- Coverage-audit gaps (2026-12-22): DRY-1, DRY-2/DRY-5 -----------------------------
+
+test('DRY-1: a tool without a previewer has no dry_run key — its strict schema refuses it', async () => {
+  const h = await harness();
+  assert.equal(
+    errorKind(
+      await call(h.client, 'x_article_draft_create', {
+        title: 'Plain title',
+        blocks: [{ text: 'Body.' }],
+        dry_run: true,
+      }),
+    ),
+    'validation',
+  );
+  assert.equal(h.composition.budget.total(), 0);
+  await h.close();
+});
+
+test('DRY-2/DRY-5: a dry run under an EXPIRED token neither loads nor refreshes it', async () => {
+  // Obtained 10 h ago with a 2 h lifetime: any real call would have to refresh first.
+  const expired = inMemoryTokenStore({
+    access_token: 'at-placeholder-1',
+    refresh_token: 'rt-placeholder-1',
+    obtained_at: Date.now() - 10 * 3600 * 1000,
+    expires_in: 7200,
+    version: 1,
+  });
+  const h = await harness({}, expired);
+  const loadsBefore = expired.loadCount();
+  for (const [name, args] of [
+    ['x_post_create', { text: 'hello', dry_run: true }],
+    ['x_thread_create', { posts: ['one', 'two'], dry_run: true }],
+    ['x_dm_send', { participant: '777', text: 'hi', dry_run: true }],
+  ] as const) {
+    const out = payload<DryRunData>(await call(h.client, name, args));
+    assert.equal(out.data.dry_run, true);
+  }
+  // No interceptor is queued, so a refresh POST would have failed the call; the store was
+  // neither read nor written.
+  assert.equal(expired.loadCount(), loadsBefore);
+  assert.equal(expired.persistCount(), 0);
+  // Contrast: the same composition's real call does reach the store.
+  const real = await call(h.client, 'x_post_create', { text: 'hello' });
+  assert.equal(real.isError, true, 'the refresh has no interceptor, so the real call fails');
+  assert.ok(expired.loadCount() > loadsBefore, 'a real call loads the token');
   await h.close();
 });
