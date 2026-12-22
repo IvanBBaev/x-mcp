@@ -4,7 +4,7 @@
 // of api/jsonltail with the Q15 spend ledger (same O_APPEND, 0600, O_NOFOLLOW and rotation
 // rules). A line is only a timestamp, a cell and a ±1 — never a tool argument or an id.
 
-import { createJsonlTailStore, parseJsonObject } from './jsonltail.js';
+import { createJsonlTailStore, isEpochMs, parseJsonObject } from './jsonltail.js';
 import type { JsonlFs } from './jsonltail.js';
 import { isWriteCell } from '../core/writerate.js';
 import type { WriteCountEntry, WriteCountStore } from '../core/writerate.js';
@@ -15,7 +15,7 @@ export function parseWriteCountLine(line: string): WriteCountEntry | undefined {
   const value = parseJsonObject(line);
   if (value === undefined) return undefined;
   const { t, c, n } = value;
-  if (typeof t !== 'number' || !Number.isFinite(t)) return undefined;
+  if (!isEpochMs(t)) return undefined;
   if (typeof c !== 'string' || !isWriteCell(c as PolicyClass)) return undefined;
   if (n !== 1 && n !== -1) return undefined;
   return { at: t, cell: c as PolicyClass, n };

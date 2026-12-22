@@ -89,6 +89,18 @@ export interface JsonlTailStore<T> {
   append(entry: T): void;
 }
 
+/**
+ * The largest |epoch ms| a `Date` can hold (ECMA-262 §21.4.1.1). A line stamped outside it is
+ * malformed: folding it would call `toISOString()` on an invalid date, which throws mid-fold and
+ * would drop every later entry of the same read (LEDGER-6, WRATE-5).
+ */
+const MAX_EPOCH_MS = 8.64e15;
+
+/** `true` for a finite epoch-ms value a `Date` can represent. */
+export function isEpochMs(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_EPOCH_MS;
+}
+
 /** Parse a line into a plain object, or `undefined` when it is blank or not a JSON object. */
 export function parseJsonObject(line: string): Record<string, unknown> | undefined {
   if (line.trim() === '') return undefined;

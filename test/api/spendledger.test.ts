@@ -47,6 +47,10 @@ test('parseLedgerLine accepts only finite {t,u} entries', () => {
     '{"t":"1","u":1}',
     '{"t":1}',
     '{"t":1,"u":1e999}',
+    // Outside the Date range: would throw in toISOString() mid-fold (LEDGER-6).
+    '{"t":1e20,"u":0.01}',
+    '{"t":-8.64e15000,"u":0.01}',
+    '{"t":8640000000000001,"u":0.01}',
   ]) {
     assert.equal(parseLedgerLine(bad), undefined, bad);
   }
@@ -105,6 +109,23 @@ test('LEDGER-6: malformed lines are skipped, the rest still counts', () => {
     { at: 1, usd: 1 },
     { at: 3, usd: 3 },
   ]);
+});
+
+test('LEDGER-6: an out-of-range timestamp is skipped and the entries after it still count', () => {
+  const path = freshPath();
+  const store = createFileLedgerStore(path);
+  store.append({ at: NOON, usd: 0.5 });
+  appendFileSync(path, `{"t":1e20,"u":0.01}\n{"t":${NOON},"u":0.4}\n`);
+  const ledger = createSpendLedger({
+    store: createFileLedgerStore(path),
+    clock: fakeClock(NOON),
+    mode: 'hard',
+    dailyUsd: 1,
+  });
+  assert.equal(ledger.snapshot().day.spent_usd, 0.9);
+  assert.equal(ledger.snapshot().note, undefined);
+  // $0.9 is held, so a $0.3 call crosses the $1 cap instead of slipping through.
+  assert.throws(() => ledger.reserve(0.3), /daily/i);
 });
 
 test('LEDGER-6: truncation, replacement and removal each reset the fold', () => {

@@ -49,6 +49,9 @@ test('parseWriteCountLine accepts only {t,c,n} with a write cell and n = ±1', (
     '[]',
     '{"t":"1","c":"write:dm","n":1}',
     '{"t":1e999,"c":"write:dm","n":1}',
+    // Outside the Date range: would throw in toISOString() mid-fold (WRATE-5).
+    '{"t":-1e17,"c":"write:dm","n":1}',
+    '{"t":8640000000000001,"c":"write:dm","n":1}',
     '{"t":1,"c":"read:dm","n":1}',
     '{"t":1,"c":"write:anything","n":1}',
     '{"t":1,"c":7,"n":1}',
@@ -110,6 +113,7 @@ test('WRATE-5: malformed and foreign lines in the file are skipped, the rest cou
       'garbage',
       `{"t":${NOON},"c":"read:dm","n":1}`,
       `{"t":${NOON},"u":0.5}`,
+      '{"t":-1e17,"c":"write:dm","n":1}',
       `{"t":${NOON},"c":"write:dm","n":1}`,
       '',
     ].join('\n'),
