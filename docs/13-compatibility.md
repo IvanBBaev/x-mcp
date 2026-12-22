@@ -49,7 +49,7 @@ independently of any client.
 | Capabilities | Exactly `{"tools":{},"prompts":{}}`. No `listChanged`, no resources, logging, completions, sampling, elicitation or roots. With `X_MCP_CONFIRM_WRITES` set the server *sends* `elicitation/create` (form mode) to a client that declared the `elicitation` capability — a request, not a server capability (Q18, §6). | `protocol-verified` — [`src/mcp/server.ts`](../src/mcp/server.ts), [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
 | Prompts | `prompts/list` returns up to 4 workflow templates over the existing tools (`x_mentions_triage`, `x_thread_draft`, `x_topic_digest`, `x_account_overview`); a prompt whose required tools are denied by the policy is not listed. `prompts/get` returns one `user` message; an unknown or hidden prompt, a missing required argument, an unknown argument or an over-long value is `-32602 Invalid params`. Not part of `tools/list` — no context-budget bytes. | `protocol-verified` — [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
 | `instructions` | 944 characters returned on `initialize`. | `protocol-verified` — [`test/mcp/server.test.ts:179`](../test/mcp/server.test.ts) |
-| `tools/list` | 49 tools, delivered in one response (~75 KB), `nextCursor` absent. Every tool carries `inputSchema`, `outputSchema` and `annotations`. | `protocol-verified` — [`test/mcp/spawn.test.ts:129`](../test/mcp/spawn.test.ts) (count), [`test/mcp/server.test.ts:134`](../test/mcp/server.test.ts) (schemas), [`test/mcp/structured.test.ts:174`](../test/mcp/structured.test.ts) (output-schema coverage) |
+| `tools/list` | 49 tools, delivered in one response (~77 KB, 77,030 B), `nextCursor` absent. Every tool carries `inputSchema`, `outputSchema` and `annotations`. | `protocol-verified` — [`test/mcp/spawn.test.ts:129`](../test/mcp/spawn.test.ts) (count), [`test/mcp/server.test.ts:134`](../test/mcp/server.test.ts) (schemas), [`test/mcp/structured.test.ts:174`](../test/mcp/structured.test.ts) (output-schema coverage) |
 | `tools/call` success | `content[0]` is a JSON text block **and** `structuredContent` is the same object. | `protocol-verified` — [`test/mcp/structured.test.ts:134`](../test/mcp/structured.test.ts) |
 | `tools/call` failure | Text-only result with `isError: true`. No `structuredContent` — deliberate, since the spec exempts error results from `outputSchema` conformance. | `protocol-verified` — [`test/mcp/server.test.ts:300`](../test/mcp/server.test.ts) |
 | Unknown tool name | A typed `validation` **tool result**, not a JSON-RPC error. Clients that only surface protocol errors still see the message. | `protocol-verified` — [`test/mcp/server.test.ts:529`](../test/mcp/server.test.ts) |
@@ -311,7 +311,7 @@ likely to be mistaken for a server bug.
   what tells the model about presets, budgets and confirmation tokens. If a client ignores
   it, the model may attempt denied tools and get policy refusals it does not understand —
   a UX problem, not a correctness one.
-- **A large `tools/list` costs context.** 49 tools with descriptions is ~75 KB of JSON.
+- **A large `tools/list` costs context.** 49 tools with descriptions is ~77 KB of JSON (77,030 B).
   Clients that inject the whole tool list into the prompt will feel it. Use
   `X_MCP_HIDE_DENIED=1` with a narrow preset to shrink the list to the callable set.
 - **Write confirmation needs form elicitation** (`X_MCP_CONFIRM_WRITES`, Q18). The server
@@ -343,8 +343,8 @@ npm run build
 node --test "build/test/mcp/**/*.test.js"
 ```
 
-**Expected:** `# fail 0`. The pass count grows as tools are added (60 at the time of
-writing) — the count is not the assertion, the zero is. A failure here is a server
+**Expected:** `# fail 0`. The pass count grows as tools are added (154 on
+2026-12-22) — the count is not the assertion, the zero is. A failure here is a server
 regression: stop and fix it before touching any client.
 
 Then confirm the tool count that the matrix quotes (the `node <entry>` command must come
@@ -381,11 +381,12 @@ auth error much later.
    radius. Restart the client fully; most read MCP config only at startup.
 2. **Prove `env` arrived.** Ask the model to call `x_auth_status`. Expected: a result whose
    `structuredContent` reports the configured auth mode (`app-only` or `oauth2`) and the
-   active policy preset `read-only`. If it reports a *different* mode, or the server failed
-   to start with `X_MCP_AUTH_MODE must be set`, the client is not passing `env` — record
+   active policy preset `read-only`. If it reports a *different* mode — without `env` the
+   server starts on its defaults (`oauth2`, `read-only`, no credentials) — the client is not
+   passing `env`; record
    **env passing: no** and stop for that client.
 3. **Prove `tools/list`.** Open the client's tool/MCP panel and count the tools it shows.
-   Expected: **41** (with `X_MCP_HIDE_DENIED` unset). Fewer means the client paginates,
+   Expected: **49** (with `X_MCP_HIDE_DENIED` unset). Fewer means the client paginates,
    caps, or filters the list — record the number in the Notes column; it is a real
    compatibility limit worth documenting.
 4. **Prove `tools/call`.** Ask for `x_rate_limit_status`. Expected: a successful result. No
@@ -407,7 +408,7 @@ auth error much later.
    `x_search_recent` with a broad query and a large `max_results` — and press the client's
    stop/interrupt control. Expected: the call rejects promptly (well under a second in the
    in-repo probe, versus a 60 s upstream delay) and **the session remains usable** — the
-   next `tools/list` still returns 41. A client that has no stop control is **exp**, not
+   next `tools/list` still returns 49. A client that has no stop control is **exp**, not
    **no**.
    **Optional — confirm a write (Q18).** Restart with `X_MCP_POLICY=publish`,
    `X_MCP_POLICY_ALLOW=write:dm`, `X_MCP_CONFIRM_WRITES=write:dm` under OAuth 2.0 user

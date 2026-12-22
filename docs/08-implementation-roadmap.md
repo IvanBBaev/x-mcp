@@ -197,13 +197,16 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > CLI `revoke` and `spend` (2026-12-19, Q17, b0e59cf): CLI only, no tool, parameter or schema
 > change, +0 B (**77,015 B**).
+>
+> `x_user_search` `query` capped at 50 characters (2026-12-22, OpenAPI 2.175 `maxLength`):
+> +15 B (**77,030 B**); model-visible +15 B (**40,120 B** of 44,000 B).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
 Unordered candidates, each entering only with a real use-case: X Activity API
-webhooks (replaces the old filtered-stream idea), News endpoints, Community Notes
-API (pilot), bookmark folders, post/media analytics, Streamable HTTP transport, MCP
-prompts, `.mcpb` Desktop bundle (OPS optional). Each candidate repeats the
+webhooks (replaces the old filtered-stream idea), News endpoints (**shipped**, Q11), Community Notes
+API (pilot), bookmark folders (**shipped**, Q10), post/media analytics, Streamable HTTP transport, MCP
+prompts (**shipped**, Q02), `.mcpb` Desktop bundle (OPS optional; **shipped**, Q03). Each candidate repeats the
 fact-check rule first — this is the fastest-moving part of the platform.
 
 **MCP prompts shipped 2026-11-14 (queue Q02, 1e2ed65):** the server declares `prompts` and
@@ -377,9 +380,11 @@ above; this is the single list to walk before tagging:
       **76,816 B** (4.0% headroom); `x_usage_get`'s `by_tool` map then added 69 B
       (**76,885 B**), `x_thread_create`'s resume `reply_to_id` 120 B more
       (**77,005 B**), and `since_id` on the search/timeline reads 464 B more
-      (**77,469 B**, 3.2% headroom).
+      (**77,469 B**, 3.2% headroom). The Q08/Q09 trims and the Q10–Q15
+      additions (see the Phase 4 note) put it at **77,015 B** after Q15; Q16–Q19 added +0 B,
+      and the `x_user_search` `query` cap (2026-12-22) +15 B: **77,030 B** (3.7% headroom).
       From Q13 (2026-11-21) the same gate also caps the model-visible sub-measure at
-      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
+      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, now **40,120 B / 44,000 B** after the `x_user_search` cap; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
       baseline (49); see the Phase 4 note.*
 - [x] Security re-audit of the **implementation** against T1–T17 + kill-chains A–D.
       *T-320, 2026-08-07 — [reviews/07-implementation-audit.md](reviews/07-implementation-audit.md).
@@ -567,4 +572,4 @@ document is the matrix, this section is the sequence.
 | Refresh-rotation bug locks the dev account during Phase 2 | State machine specified before code (WP-0.2); two-process + kill-9 suite (WP-2.5); dedicated dev account, never a personal one |
 | Pay-per-use makes live testing expensive | Live suite spend rules (≤ 20 reads, no archive endpoints); everything else on fixtures/MockAgent |
 | Windows regressions land late | Windows CI leg + rotation tests on it from WP-1.1/WP-2.5, not a Phase-3 cleanup |
-| Scope creep past ~46 tools re-inflates agent context | Registry-as-data makes the count a tested number; new tools require a catalog row + phase tag first |
+| Scope creep past the pinned 49 tools re-inflates agent context | Registry-as-data makes the count a tested number; new tools require a catalog row + phase tag first |

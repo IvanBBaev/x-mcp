@@ -62,32 +62,50 @@ src/
     sanitize.ts       #   untrusted-content pipeline: zero-width/bidi strip, length caps
     resolve.ts        #   id / @handle / status-URL resolution + per-process cache
     paginate.ts       #   pagination contract helper (opaque token round-trip, clamping)
-    fields.ts         #   curated field/expansion presets per read shape (§8)
+    timebounds.ts     #   start_time/end_time normalization shared by the time-bounded reads
+    egress.ts         #   credential-egress allowlist, independent of X_MCP_BASE_URL (04 T10)
+    log.ts            #   single-line JSON stderr notice formatting (CFG-5)
+    ledger.ts         #   persisted daily/monthly spend caps over a LedgerStore seam (Q15)
+    audit.ts          #   write-audit event shape and id extraction (Q16)
+    writerate.ts      #   persisted write-rate guard over a WriteCountStore seam (Q19)
+    confirm.ts        #   human confirmation of writes: message, refusals (Q18)
   api/                # the X API adapter (the only module that talks HTTP)
     http.ts           #   undici client, host-scoped auth injection, retry/backoff policy
     ratelimit.ts      #   per-endpoint-class limit tracking from response headers
     errors.ts         #   (status, headers, body) → typed XError mapping + remediation text
+    jsonltail.ts      #   append-only JSONL mechanics (0600, O_APPEND, fold reset on rotate/delete)
+    spendledger.ts    #   file LedgerStore for the Q15 spend ledger (on jsonltail)
+    writecounter.ts   #   file WriteCountStore for the Q19 write counter (on jsonltail)
+    auditlog.ts       #   append-only JSONL write-audit sink (Q16)
     oauth2/           #   OAuth 2.0 token manager — the refresh state machine (§4A)
       machine.ts      #     in-memory single-flight refresh state machine
       filestore.ts    #     file TokenStore: 0600, atomic tmp+rename, O_EXCL|O_NOFOLLOW locks
       index.ts        #     integration: reload-under-lock, adopt-on-disk-pair, persist-before-use
       keychain.ts     #     OS-keychain TokenStore backend (X_MCP_TOKEN_KEYCHAIN; Phase 3)
+      store.ts        #     token-store backend selector shared by serve and authorize
     (no oauth1.ts)    #   OAuth 1.0a: NO-GO, never built — docs/decisions/0001-oauth1-go-no-go.md
                       #   (T-307); its mode + credential vars removed from config by T-309
     endpoints/        #   thin typed wrappers: posts.ts, users.ts, dm.ts, lists.ts, ...
   cli/                # bin subcommands, compiled into build/ so they ship
+    dispatch.ts       #   argv → subcommand router
     authorize.ts      #   PKCE authorize: CSRF state, one-shot 127.0.0.1 listener, --manual
     doctor.ts         #   env/paths/perms validation, resolved auth+policy print, exit 0/1
-    revoke.ts         #   revoke the stored tokens at X (POST /2/oauth2/revoke), delete locally (Q17)
+    revoke.ts         #   under the refresh lock: revoke the stored tokens at X (POST /2/oauth2/revoke),
+                      #   delete locally (Q17)
     spend.ts          #   read-only ledger + audit totals, no X call, --json (Q17)
   mcp/                # MCP adapter
+    compose.ts        #   serve-path wiring: ports, gates, tools, registry from a Config
     server.ts         #   McpServer wiring, capability negotiation, tool registration
     schema.ts         #   zod → JSON-schema input definitions shared by tools
     structured.ts     #   outputSchema + structuredContent parity (Phase 3, WP-3.8)
+    gates.ts          #   production policy/budget/rate-limit gates onto the registry seams
+    session.ts        #   config-derived auth session snapshot for the auth tools
+    progress.ts       #   media progress events → notifications/progress
     prompts.ts        #   prompts/list + prompts/get workflow templates, policy-filtered (Phase 4)
   tools/              # one file per tool package; each exports ToolDef[]
-    auth.ts  posts.ts  search.ts  timelines.ts  engagement.ts
-    users.ts  graph.ts  dm.ts  lists.ts  media.ts  spaces.ts  trends.ts
+    auth.ts  usage.ts  posts.ts  search.ts  archive.ts  timelines.ts  engagement.ts
+    users.ts  graph.ts  lists.ts  media.ts  dm.ts
+    params.ts  availability.ts  self-serve.ts   # shared helpers, not packages
 ```
 
 Dependency rule: `tools → core + api/endpoints`, `api → core`, `mcp → tools + core`,
@@ -162,7 +180,8 @@ enforce (ARCH-F3). The budget lives in operator space only.
 
 **Path handling:**
 - **`~` expansion:** a **leading** `~/` (or a bare `~`) in any path-valued var
-  (`X_MCP_TOKEN_FILE`, `X_MCP_PROFILES_FILE`, `X_MCP_MEDIA_DIR`) expands to
+  (`X_MCP_TOKEN_FILE`, `X_MCP_PROFILES_FILE`, `X_MCP_MEDIA_DIR`,
+  `X_MCP_SPEND_LEDGER_FILE`, `X_MCP_AUDIT_FILE`, `X_MCP_WRITE_COUNTER_FILE`) expands to
   `os.homedir()`; a mid-string `~` is left untouched (CFG-1). MCP clients pass env
   values verbatim and Node never expands `~` itself, so the server must.
 - **Token-file default** (OAuth2 mode, `X_MCP_TOKEN_FILE` unset):
@@ -367,17 +386,26 @@ lives in a single choke point, never re-implemented per tool (ARCH-F2):
 
 ```
 tool call
+  → already cancelled? → typed `network` error, nothing runs (MCP-7)
   → zod input validation                    (mcp/schema)
   → policy check: classify × resolve        (core/registry → core/policy)  — deny → typed `policy` error
+  → credential mode (AUTH-17)               (core/registry) — endpoint cannot take this credential → typed `auth` error
   → rate-limit preflight                    (api/ratelimit) — known-exhausted → typed `rate-limit` error, nothing charged
-  → budget check (reads + writes)           (core/budget)   — over session credit budget in `hard` mode → typed `budget` error
-  → endpoint wrapper builds request         (api/endpoints)
+  → write-rate guard (Q19, writes only)     (core/writerate) — operator cap reached → typed `rate-limit` error, nothing counted
+  → dry_run: true? (Q14)                    (core/registry) — quote the price, return the preview; nothing sent or charged
+  → human confirmation (Q18, covered cells) (core/confirm)  — anything but accept → typed refusal, nothing charged
+  → budget check + charge (reads + writes)  (core/budget, core/ledger) — over a cap in `hard` mode → typed `budget` error
+  → handler → endpoint wrapper builds request (api/endpoints)
   → host-scoped auth injection + send       (api/http, api/oauth2)
   → 401 once? refresh (state machine §4A)   (api/oauth2)
-  → response: update rate-limit table, settle credit cost by resources returned (CONC-2)
+  → response: update rate-limit table      (api/ratelimit)
   → render + sanitize compact shape         (core/render, core/sanitize)
+  → settle credit cost by resources returned (CONC-2) → attach ResultMeta
   → MCP result
 ```
+
+The write audit (Q16, `X_MCP_AUDIT_FILE`) wraps every write-tool call: one event per call,
+whichever step it left at (`ok`, `refused`, `failed` or `dry_run`).
 
 Retry policy: GETs retry once on 5xx/network with jittered 250–750 ms backoff, or on a
 429 whose reset is ≤ 5 s away (RATE-5, §7) — one retry per request whatever the cause; writes
@@ -525,11 +553,12 @@ X-F4; cases COST-1…7):
   `billing` error class (real body captured and locked by a Phase 1 live test — COST-6),
   and the 3M-posts/month platform hard cap — a 429 with problem type `usage-capped` — is
   surfaced as `billing` (not `rate-limit`, which would invite a pointless wait) when hit but
-  not pre-tracked — monthly state would need persistence the design omits (COST-7).
+  not pre-tracked — the Q15 spend ledger persists USD estimates, not post-read counts (COST-7).
 
 ## 8. Field & expansion strategy
 
-Curated presets in `core/fields`, one per read shape:
+Curated presets as per-endpoint `tweet.fields` / `user.fields` / `expansions` constants in
+`api/endpoints/*`, one per read shape:
 
 - `post-compact` (default): `id,text,created_at,author_id,public_metrics,
   referenced_tweets,attachments` + `expansions=author_id,referenced_tweets.id` +

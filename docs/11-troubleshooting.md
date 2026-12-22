@@ -26,10 +26,10 @@ The 11 error classes and their defaults:
 | `auth` | no | operator | Missing / expired / unusable credentials. |
 | `scope` | no | operator | The token lacks an OAuth scope this endpoint needs. |
 | `forbidden` | no | agent | X refused this specific action (blocked, protected, duplicate content). |
-| `rate-limit` | **yes** | agent | Window exhausted; carries `reset_at` / `retry_after_seconds`. |
+| `rate-limit` | **yes** | agent | Window exhausted; carries `reset_at` / `retry_after_seconds`. An operator write cap (`Write limit reached…`) or an unavailable write counter is `retryable: false`, `fix: operator` (§5). |
 | `budget` | no | operator | The session credit budget would be exceeded (`hard` mode). |
 | `billing` | no | operator | X refused for account/credit reasons. |
-| `policy` | no | operator | The tool's policy cell is not allowed. |
+| `policy` | no | operator | The tool's policy cell is not allowed, or a covered write was not confirmed (`data.confirmation`: `declined` / `cancelled` / `timeout` → `fix: agent`; `unavailable` / `failed` → operator; §7). |
 | `validation` | no | agent | Bad arguments. |
 | `not-found` | no | agent | No such post/user/list. |
 | `api` | no | agent | An X API error that fits nowhere more specific. |
@@ -49,16 +49,19 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 
 | Fatal reason contains | Cause | Fix |
 |---|---|---|
-| `X_MCP_AUTH_MODE: Invalid enum value` | Only `oauth2` and `app-only` exist. `oauth1` was dropped (decision 0001) and is now an unknown value. | Use `oauth2` or `app-only`. |
+| `X_MCP_AUTH_MODE: Invalid option: expected one of "oauth2"\|"app-only", received "…"` | Only `oauth2` and `app-only` exist. `oauth1` was dropped (decision 0001) and is now an unknown value. | Use `oauth2` or `app-only`. |
 | `X_MCP_AUTH_MODE=app-only requires X_MCP_BEARER_TOKEN` | App-only mode with no bearer. | Set `X_MCP_BEARER_TOKEN`, or switch to `oauth2`. |
 | `X_MCP_BEARER_TOKEN is only valid when X_MCP_AUTH_MODE=app-only` | Bearer left over from an earlier setup. | Remove it, or set the mode to `app-only`. |
 | `X_MCP_CLIENT_ID / X_MCP_CLIENT_SECRET require X_MCP_AUTH_MODE=oauth2` | Same mismatch, other direction. | Remove them, or set `oauth2`. |
 | `X_MCP_PROFILE is required when X_MCP_PROFILES_FILE is set` | A profiles file with no selection. | Set `X_MCP_PROFILE`. |
 | `X_MCP_PROFILES_FILE is set together with direct credentials` | Two credential sources at once. | Choose one: the profiles file **or** the direct vars. |
 | `X_MCP_TOKEN_KEYCHAIN=1 is mutually exclusive with an explicit X_MCP_TOKEN_FILE` | Both stores requested. | Drop one. The two backends never fall back to each other, so the server refuses rather than guess which one holds your token. |
-| `invalid policy cell(s): …` / `Unknown policy preset …` | Typo in `X_MCP_POLICY`, `X_MCP_POLICY_ALLOW`, `X_MCP_POLICY_DENY`. | The message lists every valid preset / cell — copy one. |
+| `X_MCP_POLICY: Invalid option: expected one of …` / `invalid policy cell(s): …` / `profile "…" has an invalid policy` | Typo in `X_MCP_POLICY`, `X_MCP_POLICY_ALLOW`, `X_MCP_POLICY_DENY`, or a profile's `policy`. | The message lists every valid preset / cell — copy one. |
 | `X_MCP_CREDIT_BUDGET must be a positive USD amount` | `0`, negative, or non-numeric. | Use e.g. `5.00`, or unset for no cap. |
 | `X_MCP_DAILY_BUDGET` / `X_MCP_MONTHLY_BUDGET must be a positive USD amount` | Same, for the persisted caps. | Use e.g. `2.00`, or unset for no cap. |
+| `X_MCP_WRITE_LIMITS entry "…" is not <scope>=<n>/h or <scope>=<n>/d` (or `scope "…" is not "total" or a write cell`, `must allow a positive whole number of calls`, `sets "…" per … more than once`) | Malformed write caps. | e.g. `total=20/h,write:dm=5/d`. |
+| `X_MCP_CONFIRM_WRITES entry "…" is not "all" or a write cell` (or `is "all" or a list of write cells, not both`) | A read cell, an unknown cell, or `all` mixed with cells. | `all`, or write cells only. |
+| `X_MCP_CONFIRM_FALLBACK: Invalid option: expected one of "refuse"\|"proceed", …` | Typo in the fallback. | `refuse` (default) or `proceed`. |
 | `X_MCP_TIMEOUT_MS must be a positive integer number of milliseconds` | Non-integer or `0`. | e.g. `30000`. |
 | `X_MCP_BASE_URL must use https://` / `host "…" is not *.x.com` | A custom base URL. | Unset it (default `https://api.x.com`), or set `X_MCP_ALLOW_INSECURE_BASE_URL=1` if you genuinely intend a test host. **The flag relaxes the host check only — `https://` stays mandatory no matter what it is set to**, so it will not get you a plain-`http://` endpoint. The name is broader than the behaviour; the behaviour is the conservative one. |
 | `authorize needs an OAuth2 token store` | `authorize` run in `app-only` mode, which has no user token to mint. | Run it with `X_MCP_AUTH_MODE=oauth2`. Either backend works — `authorize` writes to whichever store the same configuration makes the server read from. |
@@ -73,6 +76,14 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 - `X_MCP_PROFILE is set but X_MCP_PROFILES_FILE is not — the selection is ignored`.
 - `Using non-default X API base URL: …` and
   `X_MCP_ALLOW_INSECURE_BASE_URL is enabled` — these should never appear in production.
+- `X_MCP_DAILY_BUDGET is larger than X_MCP_MONTHLY_BUDGET — the daily cap can never be
+  reached first` — likely a swapped pair.
+- `X_MCP_CONFIRM_FALLBACK is set but X_MCP_CONFIRM_WRITES is not — the fallback is ignored`.
+- `X_MCP_WRITE_LIMITS: <cell>=<n> per <window> can never bind before …` — a per-cell cap at
+  or above the total cap, or an hourly cap at or above the same scope's daily cap.
+- `Node env proxying is enabled (NODE_USE_ENV_PROXY / --use-env-proxy) and <VAR> is set` —
+  API requests, `Authorization` header included, go through that proxy. Unset it, or set
+  `X_MCP_ALLOW_PROXY=1` if the proxy is trusted.
 
 ## 3. `doctor`
 
@@ -158,6 +169,13 @@ context; `POST /2/tweets` additionally carries a 24-hour app-level cap surfaced 
   no credits are spent.
 - The error is `kind: "rate-limit"`, `retryable: true`, and carries `reset_at` plus
   `retry_after_seconds`. The correct response is to wait, not to re-run immediately.
+- **`Write limit reached: the operator allows …`** is not X's limit but yours
+  (`X_MCP_WRITE_LIMITS`): `kind: "rate-limit"`, `retryable: false`, `fix: "operator"`, with
+  `reset_at` / `retry_after_seconds` (and `cell` for a per-cell cap). Nothing was sent or
+  charged. Wait for `reset_at` (UTC hour/day windows) or raise the cap and restart.
+- **`The write-rate counter is unavailable (<code>)…`** — with a cap set, the counter file
+  (`X_MCP_WRITE_COUNTER_FILE`) cannot be read or written, so every write is refused
+  (`retryable: false`, `fix: "operator"`) until you fix its permissions or path.
 - A **read** that X answers with 429 while its window renews within 5 seconds is not
   reported at all: the server waits for the reset and retries it once, so the call just
   takes a few seconds longer. A reset further away, a second 429, or any **write** returns
@@ -203,16 +221,22 @@ Three different mechanisms, in order of likelihood:
    hidden, if `X_MCP_HIDE_DENIED=1`).
 3. **Availability class-gating.** `X_MCP_AVAILABILITY` gates only the specially-provisioned
    classes (`pilot`, `premium-user`, `enterprise`); such tools are absent from the listing
-   entirely, not annotated. **No tool in the current surface uses those classes** — all 41
+   entirely, not annotated. **No tool in the current surface uses those classes** — all 49
    are `app+user` or `user-only` and always register. So if a tool is missing today, it is
    (1) or (2), not this.
 
 Distinguishing the two failure modes at call time: a **policy** denial returns
-`kind: "policy"` naming the blocked cell; an absent tool returns an MCP "unknown tool"
-error. Note that a denial on a **sensitive** cell (`*:dm`, `destructive:*`,
+`kind: "policy"` naming the blocked cell; an absent tool returns a typed `validation`
+result, `Unknown tool "<name>".` Note that a denial on a **sensitive** cell (`*:dm`, `destructive:*`,
 `*:social-graph`) deliberately does **not** tell the model which variable would unlock it —
 that is by design, so the model cannot hand you an escalation recipe. Consult
 [04-security.md](04-security.md) §3 for the cell → preset mapping.
+
+**Write confirmation refusals** (`X_MCP_CONFIRM_WRITES`) are `kind: "policy"` with
+`data.confirmation`: `declined`, `cancelled` or `timeout` — the human did not accept; ask
+before retrying; `unavailable` — the client does not support form elicitation (use one that
+does, or `X_MCP_CONFIRM_FALLBACK=proceed`); `failed` — the client failed the request.
+Nothing was sent or charged in any case.
 
 ## 8. Media upload refusals
 

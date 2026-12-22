@@ -72,7 +72,12 @@ model picks the tool. Three representative asks:
 - **Cost awareness built in.** Since 2026-02-06 the X API v2 is pay-per-use. Every result
   reports its own `cost_usd` and the running `session_total_usd`; an operator-set
   `X_MCP_CREDIT_BUDGET` with `X_MCP_BUDGET_MODE=hard` refuses calls that would exceed it,
-  and the model cannot raise the cap.
+  and the model cannot raise the cap. Opt-in daily/monthly caps (`X_MCP_DAILY_BUDGET` /
+  `X_MCP_MONTHLY_BUDGET`) persist across restarts in a local spend ledger.
+- **Write guard rails, all opt-in** — write-rate caps per UTC hour/day
+  (`X_MCP_WRITE_LIMITS`), human confirmation of writes over MCP elicitation
+  (`X_MCP_CONFIRM_WRITES`), a local write audit log (`X_MCP_AUDIT_FILE`), and `dry_run: true`
+  on `x_post_create`, `x_thread_create` and `x_dm_send` to preview a request without sending it.
 - **Two auth modes** — OAuth 2.0 PKCE user context (primary, rotating refresh tokens,
   single-flight refresh) and app-only bearer for read-only deployments.
 - **Security-first defaults** — host-scoped `Authorization` header, redirects never followed
@@ -264,8 +269,9 @@ owns the developer app the credentials belong to — the normal setup, where an 
 x-mcp with their own app. Otherwise those reads bill at the normal read rate (mentions, for
 example, at $0.005 per post), and the local estimate for the `owned` tools under-counts.
 
-The budget is per process, advisory, resets on restart, and is **model-immutable** — there
-is no per-call override and no tool that raises it.
+The session budget is per process and resets on restart; the opt-in
+`X_MCP_DAILY_BUDGET` / `X_MCP_MONTHLY_BUDGET` caps persist in the spend ledger. Both are
+**model-immutable** — there is no per-call override and no tool that raises them.
 
 ## Run / debug
 
@@ -282,7 +288,7 @@ X_MCP_POLICY=read-only node build/src/index.js serve
 | `serve` *(default)* | Start the MCP server over stdio. Running with no subcommand also serves. |
 | `authorize [--manual] [--port <port>]` | Run the one-time OAuth 2.0 PKCE authorization flow and persist the token file. |
 | `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix; no billable calls. `--connect` adds one unauthenticated reachability GET. |
-| `revoke` | Revoke the stored OAuth 2.0 tokens at X (`POST /2/oauth2/revoke`) and delete them from the token file / keychain. The local delete also runs when X cannot be reached; exit 1 if any step failed. |
+| `revoke` | Revoke the stored OAuth 2.0 tokens at X (`POST /2/oauth2/revoke`) and delete them from the token file / keychain, all under the token store's refresh lock (nothing is touched if the lock cannot be taken). The local delete also runs when X cannot be reached; exit 1 if any step failed. |
 | `spend [--json]` | Print today's and this month's spend from the persisted ledger and, with `X_MCP_AUDIT_FILE`, the audited write calls by outcome and tool. Read-only; no X call. |
 
 stdout carries JSON-RPC only; diagnostics, warnings and the single
@@ -389,9 +395,9 @@ which x-mcp reports as a `forbidden` error that names this rule.
 | Package | Covers |
 |---|---|
 | `auth` | Auth context and rate-limit windows. |
-| `usage` | Platform read-cap consumption and the local session-spend estimate. |
-| `posts` | Create, read and delete posts. |
-| `search` | Recent post search and volume counts. |
+| `usage` | Platform read-cap consumption, the local session-spend estimate, and (when on) the persisted spend ledger and write-rate counts. |
+| `posts` | Create, read and delete posts; threads, long-form Articles, hide replies. |
+| `search` | Recent post search, volume counts, and X news stories. |
 | `archive` | Full-archive search and counts. |
 | `timelines` | Home, mentions and user timelines. |
 | `engagement` | Likes, reposts and bookmarks. |
@@ -434,9 +440,11 @@ Ports & adapters; the module layout is fixed in
 ```
 src/
 ├── index.ts            # composition root + stdio wiring
-├── core/               # config, policy, budget, errors, ports, tooldef,
-│                       #   registry, render, resolve, paginate, sanitize
-├── api/                # http, ratelimit, errors, oauth2/, endpoints/
+├── core/               # config, policy, budget, errors, ports, tooldef, registry,
+│                       #   render, resolve, paginate, sanitize, ledger, writerate,
+│                       #   confirm, audit, egress, log, timebounds
+├── api/                # http, ratelimit, errors, spendledger, writecounter, auditlog,
+│                       #   jsonltail, oauth2/, endpoints/
 ├── tools/              # one module per package (posts, search, graph, …)
 ├── mcp/                # compose, server, schema, structured, gates, session, prompts, progress
 └── cli/                # dispatch, authorize, doctor, revoke, spend
@@ -484,7 +492,9 @@ Full statement: [`docs/12-privacy.md`](docs/12-privacy.md).
   environment; OAuth tokens live in a `0600` file on your machine. No tool ever returns a
   credential, and `doctor` masks them.
 - **Cost telemetry is local-only.** The spend counter is in memory, per process, reported to
-  the calling model and nowhere else.
+  the calling model and nowhere else. With the opt-in spend ledger, write audit or write
+  limits on, local JSONL files are appended — estimates, policy cells and numeric ids, never
+  content.
 - **Content you read leaves X for your model.** Posts, profiles and DM events fetched by a
   tool are returned to your MCP client and therefore reach its model provider. Nothing is
   cached or persisted by this server.
