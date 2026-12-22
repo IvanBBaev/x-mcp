@@ -954,3 +954,41 @@ test('CONFIRM-1: a fallback without X_MCP_CONFIRM_WRITES is ignored with a warni
     ),
   );
 });
+
+// --- Coverage-audit gaps (2026-12-22): LEDGER-10 ---------------------------------------
+
+test('LEDGER-10: a negative daily or monthly cap is a fatal error naming the variable', () => {
+  assertFatal(
+    () => parseConfig({ X_MCP_DAILY_BUDGET: '-1' }),
+    /X_MCP_DAILY_BUDGET must be a positive USD/,
+  );
+  assertFatal(
+    () => parseConfig({ X_MCP_MONTHLY_BUDGET: ' -0.5 ' }),
+    /X_MCP_MONTHLY_BUDGET must be a positive USD/,
+  );
+});
+
+test('LEDGER-10: profiles share the default ledger file unless each sets its own', () => {
+  const configHome = path.join(os.tmpdir(), 'x-mcp-ledger-profiles');
+  const profiles = {
+    work: { auth_mode: 'oauth2', client_id: 'client-work', token_file: '~/work-tokens.json' },
+    bot: { auth_mode: 'app-only', bearer_token: 'bearer-placeholder' },
+  };
+  const base = {
+    XDG_CONFIG_HOME: configHome,
+    APPDATA: configHome,
+    X_MCP_PROFILES_FILE: '~/profiles.json',
+    X_MCP_DAILY_BUDGET: '2',
+  };
+  const work = parseConfig({ ...base, X_MCP_PROFILE: 'work' }, profiles);
+  const bot = parseConfig({ ...base, X_MCP_PROFILE: 'bot' }, profiles);
+  const shared = path.join(configHome, 'x-mcp', 'spend-ledger.jsonl');
+  assert.equal(work.budget.ledgerFile, shared);
+  assert.equal(bot.budget.ledgerFile, shared);
+  // A profile process that sets its own file keeps its own ledger.
+  const own = parseConfig(
+    { ...base, X_MCP_PROFILE: 'bot', X_MCP_SPEND_LEDGER_FILE: '/srv/bot-ledger.jsonl' },
+    profiles,
+  );
+  assert.equal(own.budget.ledgerFile, '/srv/bot-ledger.jsonl');
+});

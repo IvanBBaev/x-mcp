@@ -44,6 +44,8 @@ import { createWriteRateGuard, parseWriteLimits } from '../../src/core/writerate
 import type { WriteCountEntry, WriteRateGuard } from '../../src/core/writerate.js';
 import { createConfirmGate } from '../../src/core/confirm.js';
 import type { ConfirmAnswer, ConfirmChannel, ConfirmFallback } from '../../src/core/confirm.js';
+import { createSessionBudget } from '../../src/core/budget.js';
+import { createBudgetGate } from '../../src/mcp/gates.js';
 import { makePorts } from '../helpers/index.js';
 
 // --- Fixtures & fakes ----------------------------------------------------------------
@@ -1740,4 +1742,113 @@ test('CONFIRM-7: every earlier local refusal comes first — nobody is asked for
   assert.equal((await rejected(broke.call('x_post_create', { text: 'x' }, ctx))).kind, 'budget');
   assert.deepEqual(asked, [], 'no refused call ever reached the question');
   assert.equal(counts.checks, 0);
+});
+
+// --- Coverage-audit gaps (2026-12-22): DRY-5, AUDIT-4, WRATE-3, CONFIRM-7 -----------------
+
+test('DRY-5: a previewer that throws is never retried as a real call — the handler runs 0 times', async () => {
+  for (const failure of [new Error('previewer bug'), validationError('Bad preview input.')]) {
+    const runs = { handler: 0, preview: 0 };
+    const counts = { checks: 0, quotes: 0 };
+    const sent: XApiRequest[] = [];
+    const tool: AnyToolDef = {
+      ...previewableTool(runs),
+      preview: () => {
+        runs.preview += 1;
+        throw failure;
+      },
+    };
+    const reg = createRegistry([tool], deps({ budget: quotingBudget(counts) }));
+    const err = await rejected(
+      reg.call(
+        'x_preview_me',
+        { text: 'hi', dry_run: true },
+        callCtx({ http: recordingHttp(sent) }),
+      ),
+    );
+    assert.equal(err.kind, failure instanceof XError ? 'validation' : 'api');
+    assert.deepEqual(runs, { handler: 0, preview: 1 });
+    assert.equal(counts.checks, 0, 'never charged');
+    assert.equal(sent.length, 0, 'never sent');
+  }
+});
+
+test('AUDIT-4: a typed XError a handler throws before sending is audited refused with its own class', async () => {
+  const events: AuditEvent[] = [];
+  const tool = makeTool({
+    name: 'x_media_upload',
+    policy: 'write:content',
+    handler: () => Promise.reject(validationError('Path outside the media directory.')),
+  });
+  const reg = createRegistry([tool], auditDeps(events, { budget: charging }));
+  assert.equal((await rejected(reg.call('x_media_upload', {}, callCtx()))).kind, 'validation');
+  assert.deepEqual(
+    events.map((e) => [e.outcome, e.error, e.cost_usd]),
+    [['refused', 'validation', 0]],
+  );
+});
+
+test('AUDIT-4: an ok call whose settled price differs from the check-time price records the settled cost', async () => {
+  const events: AuditEvent[] = [];
+  const budget = createSessionBudget();
+  const tool = makeTool({
+    name: 'x_post_create',
+    policy: 'write:content',
+    cost: 'w:post',
+    // Three billable resources: check holds one unit ($0.015), the settle moves it to three.
+    handler: () => Promise.resolve({ data: { id: '1' }, units: 3 }),
+  });
+  const reg = createRegistry([tool], auditDeps(events, { budget: createBudgetGate(budget) }));
+  const out = await reg.call('x_post_create', {}, callCtx());
+  assert.equal(out.meta.cost_usd, 0.045);
+  assert.equal(budget.total(), 0.045);
+  assert.deepEqual(
+    events.map((e) => [e.outcome, e.cost_usd]),
+    [['ok', 0.045]],
+  );
+});
+
+test('WRATE-3: a policy, AUTH-17 or rate-limit preflight refusal comes first — the counter stays at 0', async () => {
+  const lines: WriteCountEntry[] = [];
+  const seen: string[] = [];
+  const write = makeTool({
+    name: 'x_post_create',
+    policy: 'write:content',
+    availability: 'user-only',
+    handler: () => {
+      seen.push('handler');
+      return Promise.resolve({ data: {} });
+    },
+  });
+  const guard = writeGuard('total=5/h', lines);
+  const refusals: readonly [string, RegistryDeps][] = [
+    ['policy', { ...deps({ policy: fakePolicy({ isAllowed: () => false }) }), writeRate: guard }],
+    ['auth', { ...deps({ credentialMode: 'app-only' }), writeRate: guard }],
+    [
+      'rate-limit',
+      {
+        ...deps({ rateLimit: fakeRateLimit(rateLimitError('Window exhausted.')) }),
+        writeRate: guard,
+      },
+    ],
+  ];
+  for (const [kind, registryDeps] of refusals) {
+    const reg = createRegistry([write], registryDeps);
+    assert.equal((await rejected(reg.call('x_post_create', {}, callCtx()))).kind, kind);
+  }
+  assert.deepEqual(lines, [], 'nothing counted, nothing released');
+  assert.deepEqual(seen, []);
+});
+
+test('CONFIRM-7: an AUTH-17 credential refusal comes before the question — nobody is asked', async () => {
+  const seen: string[] = [];
+  const asked: string[] = [];
+  const tool: AnyToolDef = { ...confirmTool(seen), availability: 'user-only' };
+  const reg = createRegistry([tool], { ...confirmDeps(seen), credentialMode: 'app-only' });
+  const err = await rejected(
+    reg.call('x_post_create', { text: 'x' }, callCtx({ confirm: askingChannel(asked, 'accept') })),
+  );
+  assert.equal(err.kind, 'auth');
+  assert.deepEqual(asked, []);
+  assert.deepEqual(seen, [], 'no budget check, no handler');
 });

@@ -15,10 +15,12 @@ import assert from 'node:assert/strict';
 
 import { createHttpClient } from '../../src/api/http.js';
 import { XError, apiError } from '../../src/core/errors.js';
+import { createSessionBudget } from '../../src/core/budget.js';
 import { createRegistry } from '../../src/core/registry.js';
 import type { Registry } from '../../src/core/registry.js';
 import { UNTRUSTED_CONTENT_NOTE } from '../../src/core/render.js';
-import { TRUNCATION_MARKER } from '../../src/core/sanitize.js';
+import { FIELD_CAPS, TRUNCATION_MARKER } from '../../src/core/sanitize.js';
+import { createBudgetGate } from '../../src/mcp/gates.js';
 import type { RawListResponse, RawTweet } from '../../src/core/render.js';
 import type { AnyToolDef, ToolContext } from '../../src/core/tooldef.js';
 import type { RawCountsResponse, RawNews } from '../../src/api/endpoints/search.js';
@@ -858,4 +860,122 @@ test('NEWS-2: the boundary values the spec allows pass the schema', () => {
   assert.ok(xNewsSearch.input.safeParse({ query: 'q'.repeat(2048), max_age_hours: 720 }).success);
   assert.ok(xNewsSearch.input.safeParse({ query: 'q', max_age_hours: 1 }).success);
   assert.ok(xNewsGet.input.safeParse({ news_id: '1'.repeat(19) }).success);
+});
+
+// --- Coverage-audit gaps (2026-12-22): NEWS-1, NEWS-3, NEWS-4, NEWS-5 ------------------
+
+test('NEWS-1: a meta.next_token X sends on news search is dropped — the page has no cursor', async () => {
+  const http = mockHttp();
+  http.pool
+    .intercept({
+      path: '/2/news/search',
+      method: 'GET',
+      query: { query: 'ai', ...NEWS_FIELD_PARAMS },
+    })
+    .reply(200, {
+      data: [{ id: NEWS_ID, name: 'A story' }],
+      meta: { result_count: 1, next_token: 'next-token-placeholder' },
+    });
+
+  const out = await xNewsSearch.handler({ query: 'ai' }, makeCtx(http));
+  const page = out.data as NewsPageResult;
+  assert.equal(page.result_count, 1);
+  assert.equal(Object.hasOwn(page, 'next_token'), false);
+  assert.doesNotMatch(JSON.stringify(out), /next-token-placeholder/);
+
+  http.assertDone();
+  await http.close();
+});
+
+test('NEWS-3: updated_at wins over last_updated_at_ms; a numeric time is normalized to ISO-8601', async () => {
+  const http = mockHttp();
+  http.pool
+    .intercept({
+      path: '/2/news/search',
+      method: 'GET',
+      query: { query: 'ai', ...NEWS_FIELD_PARAMS },
+    })
+    .reply(200, {
+      data: [
+        {
+          id: '1',
+          updated_at: '2026-11-20T09:15:00Z',
+          last_updated_at_ms: '2025-01-01T00:00:00.000Z',
+        },
+        { id: '2', last_updated_at_ms: Date.UTC(2025, 10, 17, 16, 21, 41) },
+        { id: '3', last_updated_at_ms: 'Mon, 17 Nov 2025 16:21:41 GMT' },
+      ],
+    });
+
+  const items = ((await xNewsSearch.handler({ query: 'ai' }, makeCtx(http))).data as NewsPageResult)
+    .items;
+  assert.deepEqual(
+    items.map((story) => story.updated_at),
+    ['2026-11-20T09:15:00.000Z', '2025-11-17T16:21:41.000Z', '2025-11-17T16:21:41.000Z'],
+  );
+
+  http.assertDone();
+  await http.close();
+});
+
+test('NEWS-4: category and disclaimer are sanitized and capped per field', async () => {
+  const http = mockHttp();
+  http.pool
+    .intercept({ path: `/2/news/${NEWS_ID}`, method: 'GET', query: NEWS_FIELD_PARAMS })
+    .reply(200, {
+      data: {
+        id: NEWS_ID,
+        category: 'Tech\u202e\u200bnology' + 'c'.repeat(FIELD_CAPS.name + 20),
+        disclaimer: '\u2066Summary\u2069 ' + 'd'.repeat(FIELD_CAPS.bio + 20),
+      },
+    });
+
+  const story = (await xNewsGet.handler({ news_id: NEWS_ID }, makeCtx(http)))
+    .data as CompactNewsResult;
+  assert.ok(story.category?.startsWith('Technology'));
+  assert.ok(story.disclaimer?.startsWith('Summary '));
+  assert.equal(Array.from(story.category ?? '').length, FIELD_CAPS.name);
+  assert.equal(Array.from(story.disclaimer ?? '').length, FIELD_CAPS.bio);
+  for (const value of [story.category ?? '', story.disclaimer ?? '']) {
+    assert.ok(value.endsWith(TRUNCATION_MARKER));
+    assert.doesNotMatch(value, /[\u202e\u200b\u2066\u2069]/);
+  }
+
+  http.assertDone();
+  await http.close();
+});
+
+test('NEWS-5: through the real budget gate a lookup settles at one r:post, a search at one per story', async () => {
+  const http = mockHttp();
+  http.pool
+    .intercept({ path: `/2/news/${NEWS_ID}`, method: 'GET', query: NEWS_FIELD_PARAMS })
+    .reply(200, loadFixture<object>('search/news-get.json'));
+  http.pool
+    .intercept({
+      path: '/2/news/search',
+      method: 'GET',
+      query: { query: 'open weights', ...NEWS_FIELD_PARAMS },
+    })
+    .reply(200, loadFixture<RawListResponse<RawNews>>('search/news-search.json'));
+
+  const budget = createSessionBudget();
+  const reg = createRegistry([xNewsGet, xNewsSearch], {
+    policy: {
+      preset: 'read-only',
+      hideDenied: false,
+      isAllowed: () => true,
+      denyError: () => apiError('unused'),
+    },
+    budget: createBudgetGate(budget),
+    rateLimit: { preflight: () => {} },
+  });
+  const ctx = makeCtx(http);
+  const lookup = await reg.call('x_news_get', { news_id: NEWS_ID }, ctx);
+  assert.equal(lookup.meta.cost_usd, 0.005); // one story, one r:post unit
+  const search = await reg.call('x_news_search', { query: 'open weights' }, ctx);
+  assert.equal(search.meta.cost_usd, 0.01); // two stories returned
+  assert.equal(budget.total(), 0.015);
+
+  http.assertDone();
+  await http.close();
 });

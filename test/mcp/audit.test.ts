@@ -13,8 +13,11 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import { formatAuditLine } from '../../src/api/auditlog.js';
 import type { AuditEvent } from '../../src/core/audit.js';
+import { rateLimitKey } from '../../src/api/ratelimit.js';
 import { parseConfig } from '../../src/core/config.js';
+import type { LedgerEntry, LedgerStore } from '../../src/core/ledger.js';
 import { composeServer } from '../../src/mcp/compose.js';
+import type { Composition } from '../../src/mcp/compose.js';
 import { loadFixture, mockHttp, userContextEnv, userTokenStore } from '../helpers/index.js';
 import type { MockHttp } from '../helpers/index.js';
 
@@ -26,23 +29,31 @@ interface ErrorFixture {
 
 interface Harness {
   readonly client: Client;
+  readonly composition: Composition;
   readonly mock: MockHttp;
   readonly events: AuditEvent[];
   close(): Promise<void>;
 }
 
-async function harness(env: Record<string, string>): Promise<Harness> {
+async function harness(
+  env: Record<string, string>,
+  options: { readonly appOnly?: boolean; readonly ledgerStore?: LedgerStore } = {},
+): Promise<Harness> {
   const mock = mockHttp();
   const events: AuditEvent[] = [];
+  const policy = { X_MCP_POLICY: 'publish', X_MCP_POLICY_ALLOW: 'write:dm', ...env };
   const composition = composeServer(
     parseConfig(
-      userContextEnv({ X_MCP_POLICY: 'publish', X_MCP_POLICY_ALLOW: 'write:dm', ...env }),
+      options.appOnly === true
+        ? { X_MCP_AUTH_MODE: 'app-only', X_MCP_BEARER_TOKEN: 'bearer-placeholder', ...policy }
+        : userContextEnv(policy),
     ),
     {
       dispatcher: mock.dispatcher,
       tokens: userTokenStore(),
       auditSink: { record: (event) => events.push(event) },
       warn: () => undefined,
+      ...(options.ledgerStore !== undefined ? { ledgerStore: options.ledgerStore } : {}),
     },
   );
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -51,6 +62,7 @@ async function harness(env: Record<string, string>): Promise<Harness> {
   await client.listTools();
   return {
     client,
+    composition,
     mock,
     events,
     close: async () => {
@@ -203,5 +215,90 @@ test('AUDIT-2: a read tool records nothing', async () => {
   // Refused locally (schema) so no request is needed; reads are never audited at all.
   assert.equal((await call(h.client, 'x_post_get', {})).isError, true);
   assert.deepEqual(h.events, []);
+  await h.close();
+});
+
+// --- Coverage-audit gaps (2026-12-22): AUDIT-2 partial thread, AUDIT-4 refusals -----------
+
+test('AUDIT-2: a thread that stops part-way is audited ok, with the posts it created', async () => {
+  const h = await harness(AUDIT_ON);
+  h.mock.pool
+    .intercept({ path: '/2/tweets', method: 'POST', body: '{"text":"one"}' })
+    .reply(201, { data: { id: '1900000000000000201', text: 'one' } });
+  h.mock.pool
+    .intercept({ path: '/2/tweets', method: 'POST' })
+    .reply(403, { title: 'Forbidden', detail: 'You are not permitted to perform this action.' });
+  const result = await call(h.client, 'x_thread_create', { posts: ['one', 'two', 'three'] });
+  assert.notEqual(result.isError, true, text(result));
+  assert.match(text(result), /"failed_at":1/);
+  assert.deepEqual(h.events, [
+    {
+      tool: 'x_thread_create',
+      cell: 'write:content',
+      outcome: 'ok',
+      cost_usd: 0.045, // charged upfront for all three posts, not refunded (THREAD_COST_NOTE)
+      result: { 'posts.id': '1900000000000000201' },
+    },
+  ]);
+  await h.close();
+});
+
+test('AUDIT-4: an AUTH-17 credential refusal is audited refused / auth at zero cost', async () => {
+  const h = await harness(AUDIT_ON, { appOnly: true });
+  const result = await call(h.client, 'x_dm_send', { participant: '777', text: 'hello' });
+  assert.equal(result.isError, true);
+  assert.deepEqual(
+    h.events.map((e) => [e.tool, e.outcome, e.error, e.cost_usd]),
+    [['x_dm_send', 'refused', 'auth', 0]],
+  );
+  await h.close();
+});
+
+test('AUDIT-4: a known-exhausted rate-limit window is audited refused / rate-limit at zero cost', async () => {
+  const h = await harness(AUDIT_ON);
+  h.composition.tracker.record(
+    rateLimitKey('dm-send', 'user'),
+    {
+      'x-rate-limit-limit': '15',
+      'x-rate-limit-remaining': '0',
+      'x-rate-limit-reset': String(Math.floor(Date.now() / 1000) + 900),
+    },
+    429,
+  );
+  const result = await call(h.client, 'x_dm_send', { participant: '777', text: 'hello' });
+  assert.equal(result.isError, true);
+  assert.deepEqual(
+    h.events.map((e) => [e.outcome, e.error, e.cost_usd]),
+    [['refused', 'rate-limit', 0]],
+  );
+  assert.equal(h.composition.budget.total(), 0);
+  await h.close();
+});
+
+test('AUDIT-4: a hard ledger-cap refusal is audited refused / budget at zero cost', async () => {
+  const lines: LedgerEntry[] = [{ at: Date.now(), usd: 0.995 }];
+  let offset = 0;
+  const ledgerStore: LedgerStore = {
+    readNew: () => {
+      const entries = lines.slice(offset);
+      offset = lines.length;
+      return { reset: false, entries };
+    },
+    append: (entry) => {
+      lines.push(entry);
+    },
+  };
+  const h = await harness(
+    { ...AUDIT_ON, X_MCP_DAILY_BUDGET: '1', X_MCP_BUDGET_MODE: 'hard' },
+    { ledgerStore },
+  );
+  const result = await call(h.client, 'x_dm_send', { participant: '777', text: 'hello' });
+  assert.equal(result.isError, true);
+  assert.match(text(result), /daily budget of \$1/);
+  assert.deepEqual(
+    h.events.map((e) => [e.outcome, e.error, e.cost_usd]),
+    [['refused', 'budget', 0]],
+  );
+  assert.equal(lines.length, 1, 'nothing appended');
   await h.close();
 });

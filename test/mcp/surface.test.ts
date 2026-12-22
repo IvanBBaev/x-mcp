@@ -145,3 +145,27 @@ test('context budget: recurring parameters use the shared wording from src/tools
   // Pinned so a new paged tool is counted here, not silently skipped.
   assert.deepEqual(seen, { page_token: 19, max_results: 18, raw: 16 });
 });
+
+// LEDGER-10 / COST-1 / WRATE-3: caps are operator-set. No tool can take a budget, cap, limit
+// or ledger input, so an agent cannot raise its own ceiling.
+test('LEDGER-10: no tool input schema has a budget, cap, limit or ledger field', () => {
+  const offending: string[] = [];
+  const walk = (tool: string, node: unknown, trail: string): void => {
+    if (typeof node !== 'object' || node === null) return;
+    const props = (node as { properties?: Record<string, unknown> }).properties;
+    for (const [key, child] of Object.entries(props ?? {})) {
+      if (/budget|cap|limit|ledger|spend/i.test(key)) offending.push(`${tool}: ${trail}${key}`);
+      walk(tool, child, `${trail}${key}.`);
+    }
+    const items = (node as { items?: unknown }).items;
+    if (items !== undefined) walk(tool, items, `${trail}[].`);
+    for (const branch of ['anyOf', 'oneOf', 'allOf'] as const) {
+      const list = (node as Record<string, unknown>)[branch];
+      if (Array.isArray(list)) for (const sub of list) walk(tool, sub, trail);
+    }
+  };
+  const tools = composeFull().registry.all();
+  assert.equal(tools.length, REGISTERED_TOOLS);
+  for (const tool of tools) walk(tool.name, toolInputSchema(tool), '');
+  assert.deepEqual(offending, []);
+});

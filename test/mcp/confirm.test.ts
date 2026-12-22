@@ -12,16 +12,21 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema, ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import type { TransportSendOptions } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type {
   CallToolResult,
   ClientCapabilities,
   ElicitRequest,
   ElicitResult,
+  JSONRPCMessage,
 } from '@modelcontextprotocol/sdk/types.js';
 
+import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
+import { CONFIRM_TIMEOUT_MS } from '../../src/core/confirm.js';
+import type { WriteCountEntry } from '../../src/core/writerate.js';
 import { composeServer } from '../../src/mcp/compose.js';
-import type { Composition } from '../../src/mcp/compose.js';
+import type { ComposeOverrides, Composition } from '../../src/mcp/compose.js';
 import { supportsFormElicitation } from '../../src/mcp/server.js';
 import { loadFixture, mockHttp, userContextEnv, userTokenStore } from '../helpers/index.js';
 import type { MockHttp } from '../helpers/index.js';
@@ -35,10 +40,18 @@ interface Harness {
   close(): Promise<void>;
 }
 
+/** One message a transport sent, with the SDK's per-message send options. */
+interface SentMessage {
+  readonly message: JSONRPCMessage;
+  readonly options?: TransportSendOptions;
+}
+
 async function harness(
   env: Record<string, string>,
   capabilities: ClientCapabilities,
-  answer?: () => ElicitResult,
+  answer?: () => ElicitResult | Promise<ElicitResult>,
+  overrides: Pick<ComposeOverrides, 'auditSink' | 'writeCounterStore'> = {},
+  wire?: { readonly client: SentMessage[]; readonly server: SentMessage[] },
 ): Promise<Harness> {
   const mock = mockHttp();
   const warnings: string[] = [];
@@ -46,9 +59,27 @@ async function harness(
     parseConfig(
       userContextEnv({ X_MCP_POLICY: 'publish', X_MCP_POLICY_ALLOW: 'write:dm', ...env }),
     ),
-    { dispatcher: mock.dispatcher, tokens: userTokenStore(), warn: (m) => warnings.push(m) },
+    {
+      dispatcher: mock.dispatcher,
+      tokens: userTokenStore(),
+      warn: (m) => warnings.push(m),
+      ...overrides,
+    },
   );
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  if (wire !== undefined) {
+    // Record every message each side sends, with the options the SDK attached to it.
+    for (const [transport, log] of [
+      [clientTransport, wire.client],
+      [serverTransport, wire.server],
+    ] as const) {
+      const send = transport.send.bind(transport);
+      transport.send = (message, options) => {
+        log.push(options === undefined ? { message } : { message, options });
+        return send(message, options);
+      };
+    }
+  }
   const client = new Client({ name: 'confirm-test', version: '0.0.0' }, { capabilities });
   const asked: ElicitRequest['params'][] = [];
   if (answer !== undefined) {
@@ -192,4 +223,99 @@ test('CONFIRM-9: form elicitation is detected from the declared client capabilit
   assert.equal(supportsFormElicitation({ elicitation: { form: {} } }), true);
   assert.equal(supportsFormElicitation({ elicitation: { url: {} } }), false);
   assert.equal(supportsFormElicitation({ elicitation: { form: {}, url: {} } }), true);
+});
+
+// --- Coverage-audit gaps (2026-12-22): CONFIRM-2, CONFIRM-3, CONFIRM-7 ------------------
+
+/** A shared in-memory write counter: the array is the "file". */
+function counterStore(
+  lines: WriteCountEntry[],
+): NonNullable<ComposeOverrides['writeCounterStore']> {
+  let offset = 0;
+  return {
+    readNew: () => {
+      const entries = lines.slice(offset);
+      offset = lines.length;
+      return { reset: false, entries };
+    },
+    append: (entry) => {
+      lines.push(entry);
+    },
+  };
+}
+
+test('CONFIRM-2: the question is related to its tools/call; an accept is counted and audited ok', async () => {
+  const wire = { client: [] as SentMessage[], server: [] as SentMessage[] };
+  const lines: WriteCountEntry[] = [];
+  const events: AuditEvent[] = [];
+  const h = await harness(
+    { ...CONFIRM_DM, X_MCP_WRITE_LIMITS: 'total=10/h', X_MCP_AUDIT_FILE: '/unused/audit.jsonl' },
+    FORM,
+    () => ({ action: 'accept', content: {} }),
+    { writeCounterStore: counterStore(lines), auditSink: { record: (e) => events.push(e) } },
+    wire,
+  );
+  interceptDm(h.mock);
+  const ok = await call(h.client, 'x_dm_send', DM);
+  assert.notEqual(ok.isError, true, text(ok));
+
+  const toolCall = wire.client.find(
+    (m) => 'method' in m.message && m.message.method === 'tools/call',
+  );
+  const elicit = wire.server.find(
+    (m) => 'method' in m.message && m.message.method === 'elicitation/create',
+  );
+  assert.ok(toolCall !== undefined && 'id' in toolCall.message);
+  assert.ok(elicit !== undefined, 'one elicitation/create went out');
+  assert.equal(elicit.options?.relatedRequestId, toolCall.message.id);
+
+  assert.deepEqual(
+    lines.map((l) => [l.cell, l.n]),
+    [['write:dm', 1]],
+  );
+  assert.deepEqual(
+    events.map((e) => [e.tool, e.outcome, e.cost_usd]),
+    [['x_dm_send', 'ok', 0.015]],
+  );
+  await h.close();
+});
+
+test('CONFIRM-3: an MCP RequestTimeout from the client maps to "timeout"; the wait is 5 minutes', async () => {
+  assert.equal(CONFIRM_TIMEOUT_MS, 5 * 60 * 1000);
+  const h = await harness(CONFIRM_DM, FORM, () => {
+    throw new McpError(ErrorCode.RequestTimeout, 'Request timed out');
+  });
+  const error = errorOf(await call(h.client, 'x_dm_send', DM)); // no interceptor: nothing sent
+  assert.equal(error.kind, 'policy');
+  assert.equal(error.fix, 'agent');
+  assert.equal(error.confirmation, 'timeout');
+  assert.match(error.message, /within 5 minutes/);
+  assert.match(error.message, /Nothing was sent or charged/);
+  assert.equal(h.composition.budget.total(), 0);
+  await h.close();
+});
+
+test('CONFIRM-7: a concurrent spend that exhausts the hard cap while the dialog is open still refuses after accept', async () => {
+  const peer: { client?: Client } = {};
+  const h = await harness(
+    { ...CONFIRM_DM, X_MCP_CREDIT_BUDGET: '0.02', X_MCP_BUDGET_MODE: 'hard' },
+    FORM,
+    async () => {
+      // While the human reads the question, another (unconfirmed) write spends $0.015.
+      assert.ok(peer.client !== undefined);
+      const other = await call(peer.client, 'x_post_create', { text: 'concurrent' });
+      assert.notEqual(other.isError, true, text(other));
+      return { action: 'accept', content: {} };
+    },
+  );
+  peer.client = h.client;
+  h.mock.pool
+    .intercept({ path: '/2/tweets', method: 'POST', body: '{"text":"concurrent"}' })
+    .reply(201, { data: { id: '1900000000000000111', text: 'concurrent' } });
+  // The quote at question time fits ($0.015 of $0.02); after the accept it no longer does.
+  const error = errorOf(await call(h.client, 'x_dm_send', DM)); // no DM interceptor queued
+  assert.equal(error.kind, 'budget');
+  assert.equal(h.asked.length, 1, 'the human was asked once');
+  assert.equal(h.composition.budget.total(), 0.015, 'only the concurrent post was charged');
+  await h.close();
 });

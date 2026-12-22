@@ -6,12 +6,16 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import { parseConfig } from '../../src/core/config.js';
+import type { LedgerEntry, LedgerStore } from '../../src/core/ledger.js';
 import type { WriteCountEntry, WriteCountStore } from '../../src/core/writerate.js';
 import { composeServer } from '../../src/mcp/compose.js';
 import type { Composition } from '../../src/mcp/compose.js';
@@ -44,13 +48,22 @@ interface Harness {
   close(): Promise<void>;
 }
 
-async function harness(env: Record<string, string>, store: WriteCountStore): Promise<Harness> {
+async function harness(
+  env: Record<string, string>,
+  store?: WriteCountStore,
+  ledgerStore?: LedgerStore,
+): Promise<Harness> {
   const mock = mockHttp();
   const composition = composeServer(
     parseConfig(
       userContextEnv({ X_MCP_POLICY: 'publish', X_MCP_POLICY_ALLOW: 'write:dm', ...env }),
     ),
-    { dispatcher: mock.dispatcher, tokens: userTokenStore(), writeCounterStore: store },
+    {
+      dispatcher: mock.dispatcher,
+      tokens: userTokenStore(),
+      ...(store !== undefined ? { writeCounterStore: store } : {}),
+      ...(ledgerStore !== undefined ? { ledgerStore } : {}),
+    },
   );
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'write-rate-test', version: '0.0.0' });
@@ -153,5 +166,88 @@ test('WRATE-6: a dry run (a thread too) reports write_limits and counts nothing'
     ],
   );
   assert.equal(lines.length, 0);
+  await h.close();
+});
+
+// --- Coverage-audit gaps (2026-12-22): WRATE-1 file, WRATE-4 thread and ledger release ----
+
+test('WRATE-1: with the guard off the real composition creates no counter file', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'x-mcp-wrate-'));
+  try {
+    // The default counter file lives in the x-mcp config dir (XDG / APPDATA → this temp dir).
+    const configEnv = { XDG_CONFIG_HOME: dir, APPDATA: dir };
+    const counter = path.join(dir, 'x-mcp', 'write-counter.jsonl');
+    const off = await harness(configEnv);
+    interceptDm(off.mock);
+    const sent = await call(off.client, 'x_dm_send', DM);
+    assert.notEqual(sent.isError, true, text(sent));
+    await off.close();
+    assert.equal(existsSync(counter), false, 'no counter file without the guard');
+    assert.equal(existsSync(path.join(dir, 'x-mcp')), false, 'not even the config dir');
+
+    // Contrast: the same send with a cap configured does write the default file.
+    const on = await harness({ ...configEnv, X_MCP_WRITE_LIMITS: 'total=10/h' });
+    interceptDm(on.mock);
+    const counted = await call(on.client, 'x_dm_send', DM);
+    assert.notEqual(counted.isError, true, text(counted));
+    await on.close();
+    assert.equal(existsSync(counter), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('WRATE-4: a real multi-post thread is one call — counted +1 once', async () => {
+  const lines: WriteCountEntry[] = [];
+  const h = await harness({ X_MCP_WRITE_LIMITS: 'total=10/h' }, memStore(lines));
+  for (const [text, id] of [
+    ['one', '1900000000000000301'],
+    ['two', '1900000000000000302'],
+    ['three', '1900000000000000303'],
+  ] as const) {
+    h.mock.pool
+      .intercept({
+        path: '/2/tweets',
+        method: 'POST',
+        body: (b: string) => b.includes(`"${text}"`),
+      })
+      .reply(201, { data: { id, text } });
+  }
+  const out = await call(h.client, 'x_thread_create', { posts: ['one', 'two', 'three'] });
+  assert.notEqual(out.isError, true, text(out));
+  assert.deepEqual(
+    lines.map((l) => [l.cell, l.n]),
+    [['write:content', 1]],
+  );
+  await h.close();
+});
+
+test('WRATE-4: a hard ledger-cap refusal hands the write-rate slot back', async () => {
+  const lines: WriteCountEntry[] = [];
+  const ledgerLines: LedgerEntry[] = [{ at: Date.now(), usd: 0.995 }];
+  let offset = 0;
+  const ledgerStore: LedgerStore = {
+    readNew: () => {
+      const entries = ledgerLines.slice(offset);
+      offset = ledgerLines.length;
+      return { reset: false, entries };
+    },
+    append: (entry) => {
+      ledgerLines.push(entry);
+    },
+  };
+  const h = await harness(
+    { X_MCP_WRITE_LIMITS: 'write:dm=5/h', X_MCP_DAILY_BUDGET: '1', X_MCP_BUDGET_MODE: 'hard' },
+    memStore(lines),
+    ledgerStore,
+  );
+  const refused = await call(h.client, 'x_dm_send', DM); // no interceptor: nothing may be sent
+  assert.equal(refused.isError, true);
+  assert.match(text(refused), /daily budget of \$1/);
+  assert.deepEqual(
+    lines.map((l) => l.n),
+    [1, -1],
+  );
+  assert.equal(net(lines), 0);
   await h.close();
 });
