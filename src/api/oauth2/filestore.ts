@@ -687,25 +687,22 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
   }
 
   /**
-   * Q17 `revoke` — delete the token file, under the refresh lock so a concurrent refresh in
-   * a running server cannot re-persist a pair between its read and this delete. The file is
-   * never followed through a symlink: `unlink` removes the link itself, not its target.
+   * Q17 `revoke` — delete the token file. The caller holds the refresh lock (see the port), so
+   * a running server cannot rotate the pair between `revoke`'s read and this delete. The file
+   * is never followed through a symlink: `unlink` removes the link itself, not its target.
    */
   async function clear(): Promise<boolean> {
-    await ensureDir();
-    return withLock(async () => {
-      try {
-        await fs.unlink(path);
-        return true;
-      } catch (err) {
-        if (errCode(err) === 'ENOENT') return false;
-        throw authError(
-          `Cannot delete the token file ${path} (${errCode(err) ?? 'unknown error'}); ` +
-            'remove it manually.',
-          { cause: err },
-        );
-      }
-    });
+    try {
+      await fs.unlink(path);
+      return true;
+    } catch (err) {
+      if (errCode(err) === 'ENOENT') return false;
+      throw authError(
+        `Cannot delete the token file ${path} (${errCode(err) ?? 'unknown error'}); ` +
+          'remove it manually.',
+        { cause: err },
+      );
+    }
   }
 
   return { load, persist, withLock, clear };

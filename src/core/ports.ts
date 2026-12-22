@@ -81,7 +81,11 @@ export interface TokenStore {
  * fakes never gain a delete they do not use.
  */
 export interface ClearableTokenStore extends TokenStore {
-  /** Delete the persisted pair. Resolves `true` when one was removed, `false` when none existed. */
+  /**
+   * Delete the persisted pair. Resolves `true` when one was removed, `false` when none existed.
+   * Takes no lock itself: the caller runs it inside {@link TokenStore.withLock}, together with
+   * the read of the pair it is about to remove (REVOKE-6).
+   */
   clear(): Promise<boolean>;
 }
 

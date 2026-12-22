@@ -79,44 +79,18 @@ export function createRevokeCli(deps: RevokeDeps): (rest: readonly string[]) => 
       deps.stderr(`x-mcp-ai revoke: ${line}`);
     };
 
-    let pair: TokenPair | null = null;
+    // The read, the revocations and the delete run under ONE refresh lock: a running server
+    // that rotated the pair between an unlocked read and the delete would keep a fresh pair X
+    // never saw revoked, while this command reported success (REVOKE-6).
     try {
-      pair = await deps.tokenStore.load();
+      await deps.tokenStore.withLock(() => revokeLocked(deps, fail));
     } catch (err) {
-      // A corrupt or unreadable store cannot be revoked at X, but it can still be removed.
-      fail(`the stored token could not be read (${describe(err)}); it cannot be revoked at X.`);
-    }
-
-    if (pair !== null) {
-      const tokens: [TokenKind, string][] = [];
-      if (pair.refresh_token !== undefined && pair.refresh_token !== '') {
-        tokens.push(['refresh token', pair.refresh_token]);
-      }
-      tokens.push(['access token', pair.access_token]);
-      if (deps.oauth.clientId.trim() === '') {
-        fail(
-          `X_MCP_CLIENT_ID is not set, so the tokens cannot be revoked at X; remove the app under ${MANUAL_REVOKE}.`,
-        );
-      } else {
-        for (const [kind, token] of tokens) {
-          const outcome = await revokeOne(deps, token);
-          if (outcome === undefined) deps.stdout(`Revoked the ${kind} at X.`);
-          else fail(`X did not revoke the ${kind}: ${outcome}.`);
-        }
-      }
-    }
-
-    let removed: boolean;
-    try {
-      removed = await deps.tokenStore.clear();
-    } catch (err) {
-      fail(`the local token store could not be cleared (${describe(err)}).`);
+      fail(
+        `could not take the token store's refresh lock (${describe(err)}); nothing was revoked ` +
+          'or deleted — retry when no x-mcp-ai process is refreshing.',
+      );
       return 1;
     }
-    if (removed) deps.stdout('Deleted the stored token from the local token store.');
-    else if (pair === null && !failed) deps.stdout('No stored token: nothing to revoke.');
-    else deps.stdout('The local token store holds no token.');
-
     if (failed) {
       deps.stderr(
         `x-mcp-ai revoke: not everything succeeded (see above). To be sure the app has no access, remove it under ${MANUAL_REVOKE}.`,
@@ -124,6 +98,49 @@ export function createRevokeCli(deps: RevokeDeps): (rest: readonly string[]) => 
     }
     return failed ? 1 : 0;
   };
+}
+
+/** The body of `revoke`, run while the refresh lock is held. Failures go through `fail`. */
+async function revokeLocked(deps: RevokeDeps, fail: (line: string) => void): Promise<void> {
+  let pair: TokenPair | null = null;
+  let unreadable = false;
+  try {
+    pair = await deps.tokenStore.load();
+  } catch (err) {
+    // A corrupt or unreadable store cannot be revoked at X, but it can still be removed.
+    unreadable = true;
+    fail(`the stored token could not be read (${describe(err)}); it cannot be revoked at X.`);
+  }
+
+  if (pair !== null) {
+    const tokens: [TokenKind, string][] = [];
+    if (pair.refresh_token !== undefined && pair.refresh_token !== '') {
+      tokens.push(['refresh token', pair.refresh_token]);
+    }
+    tokens.push(['access token', pair.access_token]);
+    if (deps.oauth.clientId.trim() === '') {
+      fail(
+        `X_MCP_CLIENT_ID is not set, so the tokens cannot be revoked at X; remove the app under ${MANUAL_REVOKE}.`,
+      );
+    } else {
+      for (const [kind, token] of tokens) {
+        const outcome = await revokeOne(deps, token);
+        if (outcome === undefined) deps.stdout(`Revoked the ${kind} at X.`);
+        else fail(`X did not revoke the ${kind}: ${outcome}.`);
+      }
+    }
+  }
+
+  let removed: boolean;
+  try {
+    removed = await deps.tokenStore.clear();
+  } catch (err) {
+    fail(`the local token store could not be cleared (${describe(err)}).`);
+    return;
+  }
+  if (removed) deps.stdout('Deleted the stored token from the local token store.');
+  else if (pair === null && !unreadable) deps.stdout('No stored token: nothing to revoke.');
+  else deps.stdout('The local token store holds no token.');
 }
 
 /** Revoke one token. Resolves `undefined` on success, otherwise a one-line reason. */

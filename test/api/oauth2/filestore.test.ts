@@ -1382,7 +1382,7 @@ test('AUTH-5: release warns with "unknown error" when unlink fails without an er
 
 // --- Q17 `revoke`: clear() (docs/07 §25 REVOKE-6) ----------------------------------------
 
-test('REVOKE-6: clear() deletes the token file under the refresh lock and reports it', async (t) => {
+test('REVOKE-6: clear() inside withLock deletes the token file while the lock is held', async (t) => {
   const h = await makeHarness(t);
   const store = h.store();
   await store.persist(PAIR);
@@ -1400,7 +1400,7 @@ test('REVOKE-6: clear() deletes the token file under the refresh lock and report
       },
     },
   });
-  assert.equal(await watched.clear(), true);
+  assert.equal(await watched.withLock(() => watched.clear()), true);
   assert.equal(await watched.load(), null);
   assert.deepEqual(unlinked, [h.path, h.lockPath]);
   await assert.rejects(fsp.stat(h.lockPath), { code: 'ENOENT' });

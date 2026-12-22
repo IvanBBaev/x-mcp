@@ -1212,15 +1212,18 @@ read-only report over the Q15 ledger and the Q16 audit file; it never calls X.
   Without `X_MCP_CLIENT_ID` the tokens cannot be revoked at X: nothing is sent, the store is
   cleared, the manual path is printed and the exit code is 1.
 
-- **REVOKE-6 — The store backends' delete** `P3` `[Q17]`
-  The file store deletes the token file under the cross-process refresh lock (a concurrent
-  refresh cannot re-persist between the read and the delete), resolves `false` when there was
-  no file, removes a symlink planted at the token path without touching its target, and turns
-  any other unlink failure into a typed `auth` error naming the path (the lock is released). The
-  keychain store runs `security delete-generic-password` on macOS (exit 44 = no entry) and, on
-  Linux, a `secret-tool lookup` followed by `secret-tool clear` (a payload that no longer
-  decodes is removed too; a locked keychain is a typed `auth` error). A failing delete makes
-  `revoke` exit 1.
+- **REVOKE-6 — One lock; the store backends' delete** `P3` `[Q17]`
+  `revoke` reads the pair, sends both revocations and deletes the pair while holding the token
+  store's refresh lock, so a running server cannot rotate the pair between the read and the
+  delete (which would leave a fresh pair X never saw revoked). When the lock cannot be taken
+  nothing is read, sent or deleted, and the exit code is 1. The lock is cross-process for the
+  file store and in-process only for the keychain store. The file store's delete
+  resolves `false` when there was no file, removes a symlink planted at the token path without
+  touching its target, and turns any other unlink failure into a typed `auth` error naming the
+  path. The keychain store runs `security delete-generic-password` on macOS (exit 44 = no entry)
+  and, on Linux, a `secret-tool lookup` followed by `secret-tool clear` (a payload that no
+  longer decodes is removed too; a locked keychain is a typed `auth` error). A failing delete
+  makes `revoke` exit 1.
 
 - **REVOKE-7 — Arguments and modes** `P3` `[Q17]`
   `revoke` takes no arguments; any argument prints the usage line and exits 1 without touching

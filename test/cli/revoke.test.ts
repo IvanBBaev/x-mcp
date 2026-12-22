@@ -28,7 +28,13 @@ interface Request {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-type FakeStore = ClearableTokenStore & { cleared: number; pair: TokenPair | null };
+type FakeStore = ClearableTokenStore & {
+  cleared: number;
+  pair: TokenPair | null;
+  locked: boolean;
+  /** Every store operation and HTTP request, tagged with whether the lock was held. */
+  trace: string[];
+};
 
 interface Harness {
   readonly requests: Request[];
@@ -42,6 +48,7 @@ interface HarnessOptions {
   readonly pair?: TokenPair | null;
   readonly loadError?: Error;
   readonly clearError?: Error;
+  readonly lockError?: Error;
   readonly clientId?: string;
   readonly clientSecret?: string;
   /** One answer per request, in order; an Error makes the request reject (transport failure). */
@@ -56,17 +63,27 @@ function harness(options: HarnessOptions = {}): Harness {
   const store: FakeStore = {
     pair: options.pair === undefined ? PAIR : options.pair,
     cleared: 0,
+    locked: false,
+    trace: [],
     load() {
+      store.trace.push(`load:${String(store.locked)}`);
       if (options.loadError !== undefined) return Promise.reject(options.loadError);
       return Promise.resolve(store.pair);
     },
     persist() {
       return Promise.reject(new Error('revoke must never persist'));
     },
-    withLock(fn) {
-      return fn();
+    async withLock(fn) {
+      if (options.lockError !== undefined) throw options.lockError;
+      store.locked = true;
+      try {
+        return await fn();
+      } finally {
+        store.locked = false;
+      }
     },
     clear() {
+      store.trace.push(`clear:${String(store.locked)}`);
       if (options.clearError !== undefined) return Promise.reject(options.clearError);
       store.cleared += 1;
       const had = store.pair !== null || options.loadError !== undefined;
@@ -81,6 +98,7 @@ function harness(options: HarnessOptions = {}): Harness {
     },
     tokenStore: store,
     http: (url, form, headers) => {
+      store.trace.push(`http:${String(store.locked)}`);
       requests.push({ url, form, headers });
       const next = answers.shift() ?? { status: 200, body: undefined };
       return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
@@ -211,7 +229,27 @@ test('REVOKE-6: a failing local delete is reported and exits 1', async () => {
   const h = harness({ clearError: new Error('EACCES') });
   assert.equal(await h.run(), 1);
   assert.equal(h.requests.length, 2);
-  assert.match(h.err.at(-1) ?? '', /local token store could not be cleared \(EACCES\)/);
+  assert.ok(h.err.some((l) => /local token store could not be cleared \(EACCES\)/.test(l)));
+  assert.match(h.err.at(-1) ?? '', /Connected apps/);
+});
+
+test('REVOKE-6: the read, both revocations and the delete all run under one refresh lock', async () => {
+  const h = harness();
+  assert.equal(await h.run(), 0);
+  assert.deepEqual(h.store.trace, ['load:true', 'http:true', 'http:true', 'clear:true']);
+  assert.equal(h.store.locked, false, 'the lock is released afterwards');
+});
+
+test('REVOKE-6: when the refresh lock cannot be taken nothing is read, sent or deleted', async () => {
+  const h = harness({ lockError: new Error('a live x-mcp-ai process holds the refresh lock') });
+  assert.equal(await h.run(), 1);
+  assert.deepEqual(h.store.trace, []);
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.store.cleared, 0);
+  assert.match(
+    h.err[0] ?? '',
+    /could not take the token store's refresh lock .*nothing was revoked or deleted/,
+  );
 });
 
 test('REVOKE-7: an argument is refused with the usage line and touches nothing', async () => {
