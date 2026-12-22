@@ -150,7 +150,8 @@ Out of the box, with no extra configuration, the server:
 - runs in **`oauth2`** mode (public PKCE client; no long-lived secret required);
 - keeps the credit budget in **`warn`** mode until an operator opts into `hard`;
 - refuses **media uploads** (no `X_MCP_MEDIA_DIR` set);
-- requires **HTTPS** for the API base (`X_MCP_ALLOW_INSECURE_BASE_URL=0`).
+- requires **HTTPS** for the API base — always; `X_MCP_ALLOW_INSECURE_BASE_URL=1` only relaxes
+  the `*.x.com` host check, never the scheme.
 
 Recommended for production, from the operator checklist in [`docs/04-security.md`](docs/04-security.md) §8:
 create a dedicated public OAuth client, keep the narrowest preset that works, use one profile

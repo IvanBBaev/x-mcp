@@ -1,6 +1,6 @@
 # 03 — Tool catalog
 
-**49 tools in 10 packages** (the frozen tool-name contract other tasks build against).
+**49 tools in 12 packages** (the frozen tool-name contract other tasks build against).
 
 - **All 49 are unconditional** — always registered once their phase has shipped. The one
   conditional entry, `x_usage_get`, was resolved **GO on 2026-07-31** (WP-3.11 / T-317)
@@ -118,7 +118,7 @@ Every catalogued tool is registered.
   - `cost_usd` (number) — USD this call reserved (`0` for `local` tools);
   - `session_total_usd` (number) — running session spend after this call;
   - `budget_warning` (string, optional) — present once the session reaches the
-    credit-budget warning threshold.
+    credit-budget warning threshold, or 90% of a persisted daily/monthly cap (Q15).
 
   Each tool's `outputSchema` declares `data` and `summary` only. `meta` is documented
   here once rather than repeated in every schema (−8,106 B of the `tools/list` budget at 42 tools, Q09,
@@ -158,7 +158,12 @@ Every catalogued tool is registered.
 |---|---|---|---|---|---|
 | `x_auth_status` | read:account | app+user | local | P1 | X (Twitter): active profile, auth mode, authenticated user (`me`), granted scopes, detected availability, resolved policy matrix. Degraded shape under app-only auth (corner case AUTH-15). Priced `r:user` only when a user-mode session must fetch its handle via `GET /2/users/me` (once per process; the handle is then cached); every other path is `local` |
 | `x_rate_limit_status` | read:account | app+user | local | P1 | X (Twitter): known per-endpoint rate-limit table (limit / remaining / reset) |
-| `x_usage_get` | read:account | app+user | owned | P3 | X (Twitter): this cycle's post-read consumption vs the monthly project cap, with optional per-day / per-app breakdown (`GET /2/usage/tweets`, `days` 1–90) + local session-spend budget state. **GO 2026-07-31 (WP-3.11):** ships unconditionally — reachable under pay-per-use with an app bearer token, no tier gate (docs/01 §3.5). **App-only bearer only** (`X_MCP_AUTH_MODE=app-only`); under the default `oauth2` mode the registry refuses it locally, before any request or charge (AUTH-17 `auth` error; [reviews/12](reviews/12-platform-fact-check-2026-11-15.md) F-1, OD-1). Reports post-read **counts, never dollars** (X publishes no spend API), so it does not seed the session credit estimate (COST-2) |
+
+## usage — platform consumption & spend
+
+| Tool | Class | Availability | Cost | Phase | What it does |
+|---|---|---|---|---|---|
+| `x_usage_get` | read:account | app+user | owned | P3 | X (Twitter): this cycle's post-read consumption vs the monthly project cap, with optional per-day / per-app breakdown (`GET /2/usage/tweets`, `days` 1–90) + local session-spend budget state, plus `spend_ledger` (persisted daily/monthly spend, Q15) and `write_limits` (persisted write-rate counts, Q19) when those are on. **GO 2026-07-31 (WP-3.11):** ships unconditionally — reachable under pay-per-use with an app bearer token, no tier gate (docs/01 §3.5). **App-only bearer only** (`X_MCP_AUTH_MODE=app-only`); under the default `oauth2` mode the registry refuses it locally, before any request or charge (AUTH-17 `auth` error; [reviews/12](reviews/12-platform-fact-check-2026-11-15.md) F-1, OD-1). Reports post-read **counts, never dollars** (X publishes no spend API), so it does not seed the session credit estimate (COST-2) |
 
 ## posts — create, read, delete
 
@@ -177,11 +182,16 @@ Every catalogued tool is registered.
 | Tool | Class | Availability | Cost | Phase | What it does |
 |---|---|---|---|---|---|
 | `x_search_recent` | read:content | app+user | r:post | P1 | X (Twitter): last-7-days search, full v2 query syntax (`from:`, `to:`, `conversation_id:`, operators). Input `query`, optional `sort_order`, time bounds. `max_results` 10–100 |
-| `x_search_archive` | read:content | app+user | r:post | P3 | X (Twitter): full-archive search since 2006. `max_results` 10–500. High-volume read — guard with the credit budget (renamed from `search_all`) |
 | `x_post_counts_recent` | read:content | app+user | r:post | P1 | X (Twitter): volume histogram for a query, last 7 days, granularity minute/hour/day |
-| `x_post_counts_archive` | read:content | app+user | r:post | P3 | X (Twitter): full-archive volume histogram (renamed from `post_counts_all`). **App-only bearer only** — `GET /2/tweets/counts/all` takes no user token, so it needs `X_MCP_AUTH_MODE=app-only`; under the default `oauth2` mode the registry refuses it locally, before any request or charge (AUTH-17 `auth` error). Classed `app+user` with a `credential: 'app-only'` marker ([reviews/12](reviews/12-platform-fact-check-2026-11-15.md) F-1, owner decision OD-1, resolved 2026-11-19) |
 | `x_news_search` | read:content | app+user | r:post | P3 | X (Twitter): search the news stories X curates from posts — `{query}` (1–2048 characters), optional `max_age_hours` 1–720 (X's default 168). `max_results` 1–100. One page only: X returns no cursor (NEWS-1). Compact `{id, name, summary, hook, category, disclaimer, updated_at, post_ids}` items, all text sanitized and marked untrusted; `contexts`/`keywords` only with `raw` (NEWS-6). No pricing row (fact-check 2026-11-20): billed per story at the post-read rate (NEWS-5) |
 | `x_news_get` | read:content | app+user | r:post | P3 | X (Twitter): one news story by id — `{news_id}` (1–19 digits). Same compact shape as `x_news_search`; a data-less `200` is a typed `not-found` (NEWS-7). Billed as one story |
+
+## archive — full-archive search
+
+| Tool | Class | Availability | Cost | Phase | What it does |
+|---|---|---|---|---|---|
+| `x_search_archive` | read:content | app+user | r:post | P3 | X (Twitter): full-archive search since 2006. `max_results` 10–500. High-volume read — guard with the credit budget (renamed from `search_all`) |
+| `x_post_counts_archive` | read:content | app+user | r:post | P3 | X (Twitter): full-archive volume histogram (renamed from `post_counts_all`). **App-only bearer only** — `GET /2/tweets/counts/all` takes no user token, so it needs `X_MCP_AUTH_MODE=app-only`; under the default `oauth2` mode the registry refuses it locally, before any request or charge (AUTH-17 `auth` error). Classed `app+user` with a `credential: 'app-only'` marker ([reviews/12](reviews/12-platform-fact-check-2026-11-15.md) F-1, owner decision OD-1, resolved 2026-11-19) |
 
 ## timelines
 

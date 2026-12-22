@@ -15,7 +15,9 @@ model).
 - **Credentials never leave your machine** except to X's own token endpoint, which is where
   they are meant to go.
 - **Cost accounting is local.** The running total is an in-memory counter in the server
-  process; it is reported to the calling model and to nobody else.
+  process; it is reported to the calling model and to nobody else. The opt-in spend ledger,
+  write audit and write counter (§5) are local files that hold estimates, policy cells and
+  numeric ids — never content.
 - **The content you read *does* leave X.** Posts, profiles and DM events fetched by a tool
   are returned to your MCP client and therefore reach whatever model provider that client
   uses. That is the point of the server, and it is the exposure to reason about.
@@ -28,6 +30,7 @@ model).
 | `<X_MCP_BASE_URL>/2/oauth2/token` | `refresh_token`, `client_id` (+ HTTP Basic for confidential clients). | On token refresh. | Yes |
 | `https://api.x.com/2/oauth2/token` | Authorization code, PKCE verifier, `client_id`. | During `authorize` only. | Yes |
 | `https://x.com/i/oauth2/authorize` | Opened **in your browser** — the server does not request it. | During `authorize` only. | No (browser session) |
+| `<X_MCP_BASE_URL>/2/oauth2/revoke` | Each stored token, `client_id` (+ HTTP Basic for confidential clients). | Only the `revoke` CLI. | Yes |
 | `<X_MCP_BASE_URL>/2/openapi.json` | Nothing. Unauthenticated reachability probe. | Only `doctor --connect`. | No |
 
 There are no other network call sites. The runtime dependency set is two packages —
@@ -56,7 +59,8 @@ shown by `doctor`. If your API traffic is going somewhere unexpected, the server
   policy matrix — not the credentials.
 - **Masked in diagnostics.** `doctor` runs every line it prints through a redactor built
   from the current environment, so pasting its output into an issue is safe.
-- **Not in logs.** The server logs to stderr only; it opens no log file.
+- **Not in logs.** The server logs to stderr only; it opens no log file (the opt-in write
+  audit, §5, holds no credentials).
 - **Your responsibility:** the token file is a live credential for the linked X account.
   Keep it out of cloud-synced folders (`doctor` warns), out of backups you would not trust
   with a password, and out of version control.
@@ -102,13 +106,17 @@ that as a deliberate decision with a legal basis, not a convenience toggle.
 |---|---|---|
 | OAuth tokens | Yes — the `0600` token file (plus a short-lived `.lock` during refresh). | Until you re-authorize or delete the file. |
 | Session credit spend | **No.** In-memory counter in the server process. | Resets to 0 on every restart. |
+| Spend ledger (opt-in: `X_MCP_DAILY_BUDGET` / `X_MCP_MONTHLY_BUDGET` / `X_MCP_SPEND_LEDGER_FILE`) | Yes — append-only `0600` JSONL, one `{"t","u"}` line per charge: timestamp and USD estimate. | Until you delete the file. |
+| Write audit (opt-in: `X_MCP_AUDIT_FILE`) | Yes — append-only `0600` JSONL, one line per write-tool call: timestamp, tool, policy cell, outcome, error class, cost, action and numeric target/result ids, profile name, pid. Never text, media or DM content. | Until you delete the file. |
+| Write counter (opt-in: `X_MCP_WRITE_LIMITS` / `X_MCP_WRITE_COUNTER_FILE`) | Yes — append-only `0600` JSONL, one `{"t","c","n"}` line per write: timestamp, policy cell, ±1. | Until you delete the file. |
 | Rate-limit windows | **No.** In-memory, parsed from response headers. | Process lifetime. |
 | Fetched posts / users / DMs | **No.** Rendered into the tool result and discarded. | None — no cache, no database. |
 | Uploaded media | **No.** Read from `X_MCP_MEDIA_DIR` and streamed to X. | Your files stay yours. |
 | Logs | **No file.** stderr only; the client decides whether to persist its MCP log. | Client-controlled. |
 
-There is no cache, no analytics store and no crash dump. Deleting the token file returns
-the machine to a clean state.
+There is no cache, no analytics store and no crash dump. Deleting the token file — and, if
+you turned them on, the spend ledger, write audit and write counter files — returns the
+machine to a clean state.
 
 ## 6. Deleting your data
 
@@ -118,9 +126,12 @@ the machine to a clean state.
 2. **Revoke server-side:** `revoke` already asked X to revoke the tokens; to be sure, also
    remove the app's authorization from your X account settings, and rotate the client secret / bearer token in the X developer portal if they were ever
    exposed.
-3. **Clear the client:** remove the `env` block from the MCP client config; secrets you put
+3. **Delete the opt-in local files:** the spend ledger (default
+   `<config dir>/x-mcp/spend-ledger.jsonl`), the write counter (default
+   `<config dir>/x-mcp/write-counter.jsonl`) and the `X_MCP_AUDIT_FILE` path, if you used them.
+4. **Clear the client:** remove the `env` block from the MCP client config; secrets you put
    there live in that file.
-4. **Content already sent to X** (posts, DMs, media) is governed by X's own retention and
+5. **Content already sent to X** (posts, DMs, media) is governed by X's own retention and
    deletion policy, not by this server. `x_post_delete` and `x_list_delete` ask X to delete;
    what X keeps afterwards is X's business.
 
