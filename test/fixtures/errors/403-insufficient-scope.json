@@ -1,11 +1,12 @@
 {
-  "_provenance": "X API v2 403 for an OAuth 2.0 user-context token that lacks the scope the endpoint needs. Source: docs.x.com/x-api/authentication + `oauth-scopes` / `unsupported-authentication` problem family. Captured 2026-07-23. Exercises: scope class on a 403 (vs forbidden/billing), DX-F13.",
+  "_provenance": "Authored, not a live capture (H2 still owed). X API v2 403 for an OAuth 2.0 user-context token that lacks scopes the endpoint needs, in the documented `missing-scopes` shape: problem type `https://api.x.com/2/problems/missing-scopes` with the structured `missing_scopes` array listing each missing scope (docs.x.com/x-api/fundamentals/response-codes-and-errors and X API changelog 2026-12-02, fetched 2026-12-22). Title per the changelog; detail and scope values authored. First authored 2026-07-23, revised to the documented shape 2026-12-22. Exercises: scope class on a 403 (vs forbidden/billing), missing_scopes preferred over the detail, DX-F13.",
   "status": 403,
   "headers": { "content-type": "application/json; charset=utf-8" },
   "body": {
-    "title": "Forbidden",
-    "type": "https://api.twitter.com/2/problems/oauth-scopes-insufficient",
+    "title": "Missing OAuth2 Scopes",
+    "type": "https://api.x.com/2/problems/missing-scopes",
     "status": 403,
-    "detail": "One or more of your requested scopes are missing: users.read is required."
+    "detail": "Your access token is missing one or more scopes this endpoint requires.",
+    "missing_scopes": ["tweet.read", "users.read"]
   }
 }

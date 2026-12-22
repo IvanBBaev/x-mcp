@@ -1,11 +1,12 @@
 {
-  "_provenance": "PROVISIONAL. X API v2 402 standing in for a pay-per-use credit-exhaustion rejection. The real body is not publicly documented — COST-6 names capturing it a Phase-1 live-test task, after which this fixture is locked. RFC-7807 problem shape with a deliberately neutral title/detail (no credit / entitlement wording) so the test proves the STATUS alone selects the billing class, not the body sniff the 403 variant relies on. Captured 2026-09-19. Exercises: billing class from a bare 402 (COST-6), distinct from the local budget class.",
+  "_provenance": "Authored, not a live capture (H2 still owed). X API v2 402 Payment Required for a depleted pay-per-use credit balance (COST-6), in the documented `credits-depleted` shape: problem type `https://api.x.com/2/problems/credits-depleted` with the structured `billing_url` field, documented value `https://console.x.com` (docs.x.com/x-api/fundamentals/response-codes-and-errors and X API changelog 2026-12-02, fetched 2026-12-22). Title and detail are authored. First authored 2026-09-19 as a provisional neutral body, revised to the documented shape 2026-12-22. Exercises: billing class from a 402 (COST-6), distinct from the local budget class, and billing_url in data.",
   "status": 402,
   "headers": { "content-type": "application/json; charset=utf-8" },
   "body": {
-    "title": "Client Error",
-    "type": "about:blank",
+    "title": "Credits Depleted",
+    "type": "https://api.x.com/2/problems/credits-depleted",
     "status": 402,
-    "detail": "The request could not be completed for this project."
+    "detail": "Your account credit balance is depleted. Add credits to continue.",
+    "billing_url": "https://console.x.com"
   }
 }

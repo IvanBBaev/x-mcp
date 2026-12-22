@@ -1,11 +1,13 @@
 {
-  "_provenance": "X API v2 403 for a credential type the endpoint does not accept (an OAuth 2.0 user-context token on the app-only-only `GET /2/tweets/counts/all`). Endpoint security from https://api.x.com/2/openapi.json v2.174 (fetched 2026-11-15, docs/reviews/12); body shape authored 2026-11-15 from the platform's `unsupported-authentication` problem family — not a live capture (H2). Exercises: AUTH-17 auth class on a 403 (vs scope/forbidden/billing), DX-F13.",
+  "_provenance": "Authored, not a live capture (H2 still owed). X API v2 403 for a credential type the endpoint does not accept (an OAuth 2.0 user-context token on the app-only-only `GET /2/tweets/counts/all`). Endpoint security from https://api.x.com/2/openapi.json v2.174 (fetched 2026-11-15, docs/reviews/12). Body in the documented `unsupported-authentication` shape with the structured `provided_auth_type` and `supported_auth_types` fields (docs.x.com/x-api/fundamentals/response-codes-and-errors and X API changelog 2026-12-02, fetched 2026-12-22); the auth-type label values and the detail are authored, as the docs give no example. First authored 2026-11-15, revised 2026-12-22. Exercises: AUTH-17 auth class on a 403 (vs scope/forbidden/billing), the auth-type fields in data, DX-F13.",
   "status": 403,
   "headers": { "content-type": "application/json; charset=utf-8" },
   "body": {
     "title": "Unsupported Authentication",
-    "type": "https://api.twitter.com/2/problems/unsupported-authentication",
+    "type": "https://api.x.com/2/problems/unsupported-authentication",
     "status": 403,
-    "detail": "Authenticating with OAuth 2.0 User Context is forbidden for this endpoint.  Supported authentication types are [OAuth 2.0 Application-Only]."
+    "detail": "Authenticating with OAuth 2.0 User Context is forbidden for this endpoint.  Supported authentication types are [OAuth 2.0 Application-Only].",
+    "provided_auth_type": "OAuth 2.0 User Context",
+    "supported_auth_types": ["OAuth 2.0 Application-Only"]
   }
 }

@@ -289,12 +289,17 @@ credits, not tiers, for post-2026-02-06 developers.)*
   Tested exactly at the boundaries; the check-and-increment is atomic (CONC-2), so
   two interleaved calls at remaining ≈ 1 credit cannot both pass in `hard` mode.
 
-- **COST-6 — Platform credit exhaustion (real 402/403 shape unknown)** `P1→live`
+- **COST-6 — Platform credit exhaustion (`402 credits-depleted`)** `P1→live`
   `[X-F1]`
-  The platform-side "out of credits" error shape is not publicly documented. A
-  provisional `billing` error class maps any credits/enrollment-related rejection;
-  **capturing the real body is a named Phase 1 live-test task**, after which the
-  fixture and mapping are locked.
+  Documented since the X API changelog of 2026-12-02 (docs.x.com
+  `x-api/fundamentals/response-codes-and-errors`): an exhausted pay-per-use credit
+  balance answers `402 Payment Required` with problem type
+  `https://api.x.com/2/problems/credits-depleted` and a structured `billing_url`
+  (documented value `https://console.x.com`). A 402 maps to `billing` on its status
+  alone; a credits/enrollment-related 403 still maps to `billing` by type and keywords.
+  `billing_url` is surfaced in `data` only when it parses as an https URL on exactly
+  `x.com` or `console.x.com` (no userinfo, no port) — any other value is dropped. The fixture is authored to the
+  documented shape; **a live capture is still owed (H2)** before it is locked.
 
 - **COST-7 — 3M posts/month hard read cap** `P3` `[X-F1]`
   The platform cap is documented in the operator docs and surfaced verbatim when

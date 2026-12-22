@@ -197,8 +197,9 @@ operator-declared availability set** (roadmap WP-0.10):
 - **Error taxonomy.** The former `tier` / `TierGated` class is **demoted to legacy-only**
   (grandfathered enrollment 403s — [Appendix A](#appendix-a--legacy-tiers-grandfathered)).
   Under pay-per-use the primary capability signals are: **`billing`** (platform
-  credit/enrollment rejection — real error body is captured in the Phase 1 live test,
-  [07](07-corner-cases.md) COST-6, since it is not publicly documented), **`budget`**
+  credit/enrollment rejection — credit exhaustion is the documented `402`
+  `credits-depleted` problem with a `billing_url` since the X API changelog of 2026-12-02;
+  a live capture is still owed, [07](07-corner-cases.md) COST-6), **`budget`**
   (the local session budget, §3.4), and **availability gating** (registration-time,
   above). *The taxonomy itself lives in [02-architecture.md](02-architecture.md) §5 and
   `core/errors.ts` — this doc drives those changes; see the T-010 handoff for T-011/T-102.*
