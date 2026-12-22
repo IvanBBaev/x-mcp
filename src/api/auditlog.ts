@@ -13,24 +13,21 @@
 // lose one. This is the same rule the Q15 spend ledger follows (api/spendledger).
 //
 // Permissions: the file is created 0600 in a 0700 directory and never opened through a
-// symlink (`O_NOFOLLOW`, where the platform has it).
+// symlink (`O_NOFOLLOW`, where the platform has it). The append itself is api/jsonltail's
+// `appendLine`, shared with the spend ledger and the write-rate counter.
 //
 // Failure (AUDIT-6): `record` never throws. The first failed write is reported once on stderr
 // through `warn`, by error code only; the path is not printed and the event is not repeated.
 // Later events are still attempted, so a transient failure (a full disk that is freed) heals.
 
-import { closeSync, constants as FSC, mkdirSync, openSync, writeSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { closeSync, mkdirSync, openSync, writeSync } from 'node:fs';
 
 import type { AuditEvent, AuditSink } from '../core/audit.js';
+import { appendLine } from './jsonltail.js';
+import type { AppendFs } from './jsonltail.js';
 
 /** The filesystem calls the sink makes; injectable so tests can simulate failures. */
-export interface AuditFs {
-  openSync(path: string, flags: number, mode?: number): number;
-  writeSync(fd: number, data: string): number;
-  closeSync(fd: number): void;
-  mkdirSync(path: string, options: { recursive: true; mode: number }): unknown;
-}
+export type AuditFs = AppendFs;
 
 const nodeFs: AuditFs = {
   openSync: (p, flags, mode) => openSync(p, flags, mode),
@@ -38,9 +35,6 @@ const nodeFs: AuditFs = {
   closeSync: (fd) => closeSync(fd),
   mkdirSync: (p, options) => mkdirSync(p, options),
 };
-
-/** `O_NOFOLLOW` is POSIX-only; on win32 the flag is absent and degrades to 0. */
-const NOFOLLOW = (FSC as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 
 export interface FileAuditSinkOptions {
   /** Epoch milliseconds; the composition passes the process clock. */
@@ -73,7 +67,7 @@ function errorCode(err: unknown): string {
 export function createFileAuditSink(path: string, options: FileAuditSinkOptions): AuditSink {
   const fs = options.fs ?? nodeFs;
   const pid = options.pid ?? process.pid;
-  let dirReady = false;
+  const appendState = { dirReady: false };
   let warned = false;
 
   return {
@@ -85,16 +79,7 @@ export function createFileAuditSink(path: string, options: FileAuditSinkOptions)
           options.profile,
           pid,
         );
-        if (!dirReady) {
-          fs.mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-          dirReady = true;
-        }
-        const fd = fs.openSync(path, FSC.O_WRONLY | FSC.O_APPEND | FSC.O_CREAT | NOFOLLOW, 0o600);
-        try {
-          fs.writeSync(fd, `${line}\n`);
-        } finally {
-          fs.closeSync(fd);
-        }
+        appendLine(fs, path, line, appendState);
       } catch (err) {
         if (warned) return;
         warned = true;

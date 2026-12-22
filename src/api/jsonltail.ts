@@ -60,8 +60,63 @@ const nodeFs: JsonlFs = {
 /** `O_NOFOLLOW` is POSIX-only; on win32 the flag is absent and degrades to 0. */
 const NOFOLLOW = (FSC as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 
+/** The calls {@link appendLine} makes — shared with the Q16 audit sink (api/auditlog). */
+export type AppendFs = Pick<JsonlFs, 'openSync' | 'writeSync' | 'closeSync' | 'mkdirSync'>;
+
+function errCode(err: unknown): unknown {
+  return typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
+}
+
+/**
+ * Append one line (`line` has no newline) to an append-only file, in one `O_APPEND` write:
+ *   • the directory is created 0700 on the first append, and again when it has since been
+ *     removed (an operator who deletes the config directory to start over must not leave the
+ *     store failing until the process restarts);
+ *   • the file is created 0600 and never opened through a symlink;
+ *   • a short write (possible on a full disk without an error) is not taken for success: the
+ *     torn line is closed with a newline so the NEXT line from any process stays intact (the
+ *     torn one is skipped as malformed), and an `EIO`-coded error is thrown for the caller to
+ *     fail closed or warn.
+ * `state.dirReady` caches the directory check across calls.
+ */
+export function appendLine(
+  fs: AppendFs,
+  path: string,
+  line: string,
+  state: { dirReady: boolean },
+): void {
+  const flags = FSC.O_WRONLY | FSC.O_APPEND | FSC.O_CREAT | NOFOLLOW;
+  const ensureDir = (): void => {
+    fs.mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    state.dirReady = true;
+  };
+  if (!state.dirReady) ensureDir();
+  let fd: number;
+  try {
+    fd = fs.openSync(path, flags, 0o600);
+  } catch (err) {
+    if (errCode(err) !== 'ENOENT') throw err;
+    ensureDir();
+    fd = fs.openSync(path, flags, 0o600);
+  }
+  try {
+    const data = `${line}\n`;
+    const written = fs.writeSync(fd, data);
+    if (written !== Buffer.byteLength(data, 'utf8')) {
+      try {
+        fs.writeSync(fd, '\n');
+      } catch {
+        // Best effort: the error below is what the caller acts on.
+      }
+      throw Object.assign(new Error(`short write (${String(written)} bytes)`), { code: 'EIO' });
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function isEnoent(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ENOENT';
+  return errCode(err) === 'ENOENT';
 }
 
 /** How one entry type maps to and from a line. `parse` returns `undefined` for a bad line. */
@@ -121,7 +176,7 @@ export function createJsonlTailStore<T>(
 ): JsonlTailStore<T> {
   let offset = 0;
   let identity: { ino: number; dev: number } | undefined;
-  let dirReady = false;
+  const appendState = { dirReady: false };
 
   return {
     readNew(): JsonlRead<T> {
@@ -176,16 +231,7 @@ export function createJsonlTailStore<T>(
       return { reset, entries };
     },
     append(entry: T): void {
-      if (!dirReady) {
-        fs.mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-        dirReady = true;
-      }
-      const fd = fs.openSync(path, FSC.O_WRONLY | FSC.O_APPEND | FSC.O_CREAT | NOFOLLOW, 0o600);
-      try {
-        fs.writeSync(fd, `${codec.format(entry)}\n`);
-      } finally {
-        fs.closeSync(fd);
-      }
+      appendLine(fs, path, codec.format(entry), appendState);
     },
   };
 }

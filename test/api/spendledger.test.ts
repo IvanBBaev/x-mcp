@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import * as nodeFs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { createFileLedgerStore, parseLedgerLine } from '../../src/api/spendledger.js';
 import type { LedgerFs } from '../../src/api/spendledger.js';
@@ -215,6 +215,39 @@ test('LEDGER-7: non-ENOENT stat errors and write errors propagate with their cod
     () => createFileLedgerStore(path, failingFs({ mkdirSync: 'EROFS' })).append({ at: 1, usd: 1 }),
     { code: 'EROFS' },
   );
+});
+
+test('LEDGER-6: a short write is an EIO error and the torn line cannot swallow the next one', () => {
+  const path = freshPath();
+  const store = createFileLedgerStore(path);
+  store.append({ at: 1, usd: 1 });
+  let torn = true;
+  const fs: LedgerFs = {
+    ...failingFs({}),
+    writeSync: (fd, data) => {
+      if (torn && data.length > 1) {
+        torn = false;
+        return nodeFs.writeSync(fd, data.slice(0, 6)); // `{"t":2` — no newline
+      }
+      return nodeFs.writeSync(fd, data);
+    },
+  };
+  assert.throws(() => createFileLedgerStore(path, fs).append({ at: 2, usd: 2 }), { code: 'EIO' });
+  store.append({ at: 3, usd: 3 });
+  assert.deepEqual(createFileLedgerStore(path).readNew().entries, [
+    { at: 1, usd: 1 },
+    { at: 3, usd: 3 },
+  ]);
+});
+
+test('LEDGER-6: a directory removed after the first append is re-created on the next one', () => {
+  const path = freshPath();
+  const store = createFileLedgerStore(path);
+  store.append({ at: 1, usd: 1 });
+  rmSync(dirname(path), { recursive: true, force: true });
+  store.append({ at: 2, usd: 2 });
+  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+  assert.deepEqual(createFileLedgerStore(path).readNew().entries, [{ at: 2, usd: 2 }]);
 });
 
 test('LEDGER-7: a failed write still closes the descriptor', () => {

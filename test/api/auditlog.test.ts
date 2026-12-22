@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as nodeFs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { createFileAuditSink, formatAuditLine } from '../../src/api/auditlog.js';
 import type { AuditFs } from '../../src/api/auditlog.js';
@@ -111,6 +111,17 @@ test(
     assert.equal(warnings.length, 1);
   },
 );
+
+test('AUDIT-6: a directory removed after the first event is re-created for the next one', () => {
+  const path = freshPath();
+  const warnings: string[] = [];
+  const sink = createFileAuditSink(path, { now: () => NOON, warn: (m) => warnings.push(m) });
+  sink.record(EVENT);
+  rmSync(dirname(path), { recursive: true, force: true });
+  sink.record(EVENT);
+  assert.equal(lines(path).length, 1);
+  assert.deepEqual(warnings, []);
+});
 
 test('AUDIT-6: a failing write never throws, warns once by error code, and keeps trying', () => {
   let fail = true;
