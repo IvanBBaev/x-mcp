@@ -267,8 +267,12 @@ export function createWriteRateGuard(options: WriteRateGuardOptions): WriteRateG
       counts = { total: 0, byCell: new Map() };
       map.set(period, counts);
     }
+    const next = (counts.byCell.get(cell) ?? 0) + n;
+    // A release with no counted call to undo is an orphan — its +1 went to a file the operator
+    // has since reset or removed. Folding it would leave -1 behind and make the next write free.
+    if (next < 0) return;
     counts.total += n;
-    counts.byCell.set(cell, (counts.byCell.get(cell) ?? 0) + n);
+    counts.byCell.set(cell, next);
   }
 
   /** Drop windows that ended: only the current hour and day are ever read. */
@@ -349,6 +353,9 @@ export function createWriteRateGuard(options: WriteRateGuardOptions): WriteRateG
           resetMs - at,
         )}). Nothing was sent or charged. ${OPERATOR_TAIL}`,
         {
+          // WRATE-3: an operator cap, not X's window — retrying before the reset only refuses
+          // again, so the agent must not loop on it (the rate-limit class defaults to retryable).
+          retryable: false,
           fix: 'operator',
           data: {
             reset_at: blocking.resets_at,

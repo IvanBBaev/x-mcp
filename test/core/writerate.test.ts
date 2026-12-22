@@ -195,6 +195,7 @@ test('WRATE-3: a reached cap refuses with a typed operator rate-limit naming lim
   const err = refusal(() => guard.reserve('write:dm'));
   assert.equal(err.kind, 'rate-limit');
   assert.equal(err.fix, 'operator');
+  assert.equal(err.retryable, false, 'an operator cap is not retryable (WRATE-3)');
   assert.deepEqual(err.data, {
     reset_at: '2026-11-29T13:00:00.000Z',
     retry_after_seconds: 1800,
@@ -300,6 +301,21 @@ test('WRATE-5: a rotated (reset) file starts the fold from the new contents', ()
   file.generation += 1;
   assert.ok(guard.reserve('write:content') !== undefined);
   assert.equal(guard.snapshot().hour.total, 1);
+});
+
+test('WRATE-5: a release whose slot was counted in a since-reset file does not free a write', () => {
+  const file = memFile();
+  const { guard } = guardOn(file, limits('total=1/h'));
+  const slot = guard.reserve('write:content');
+  assert.ok(slot !== undefined);
+  // The operator removes the counter; the call is then refused locally and releases its slot.
+  file.lines = [];
+  file.generation += 1;
+  guard.release(slot);
+  assert.equal(guard.snapshot().hour.total, 0);
+  // The orphan -1 must not turn the next +1 into a free write.
+  assert.ok(guard.reserve('write:content') !== undefined);
+  refusal(() => guard.reserve('write:content'));
 });
 
 // --- WRATE-6: quote ---------------------------------------------------------------------
