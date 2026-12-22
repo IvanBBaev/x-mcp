@@ -445,7 +445,8 @@ export const xFollowingList = defineTool({
 
 const userSearchInput = z
   .object({
-    query: z.string().min(1).describe('Keyword search over profiles (name, handle, bio).'),
+    // OpenAPI 2.175 caps `query` at 50 (`maxLength`); X refuses a longer one after the charge.
+    query: z.string().min(1).max(50).describe('Keyword search over profiles (name, handle, bio).'),
     max_results: maxResultsField,
     page_token: pageTokenField,
     raw: rawField,
