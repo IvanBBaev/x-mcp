@@ -303,6 +303,16 @@ test('LEDGER-7: settle never throws — a failed append becomes a warning with t
   );
 });
 
+test('LEDGER-7: a settle whose append succeeded but whose re-read failed does not claim drift', () => {
+  const file = memFile();
+  const { ledger } = ledgerOn(file, { mode: 'hard' });
+  const { reservation } = ledger.reserve(0.005);
+  file.failRead = 'EACCES';
+  const settled = ledger.settle(reservation, 0.205);
+  assert.doesNotMatch(settled.warning ?? '', /could not record/);
+  assert.equal(file.lines.at(-1)?.usd, 0.2, 'the settled difference is on disk');
+});
+
 test('LEDGER-7: snapshot never throws — it notes the failure and reports the last totals', () => {
   const file = memFile([{ at: NOON, usd: 0.3 }]);
   const { ledger } = ledgerOn(file);

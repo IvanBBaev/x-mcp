@@ -314,13 +314,17 @@ export function createSpendLedger(options: SpendLedgerOptions): SpendLedger {
       if (delta !== 0) {
         try {
           store.append({ at: held.at, usd: delta });
-          sync();
         } catch (err) {
           return {
             warning: `The persisted spend ledger could not record this call's settled price (${failureCode(
               err,
             )}); its daily and monthly totals are off by ${formatUsd(delta)}.`,
           };
+        }
+        try {
+          sync();
+        } catch {
+          // The entry is on disk; the next read folds it. Only the warning below may be stale.
         }
       }
       // Recomputed even for an unchanged price: the settled meta REPLACES the check-time one,
