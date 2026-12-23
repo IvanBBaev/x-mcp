@@ -246,7 +246,10 @@ test('LEDGER-6: a directory removed after the first append is re-created on the 
   store.append({ at: 1, usd: 1 });
   rmSync(dirname(path), { recursive: true, force: true });
   store.append({ at: 2, usd: 2 });
-  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+  // Windows has no POSIX mode bits; the re-created directory itself is asserted by the read below.
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+  }
   assert.deepEqual(createFileLedgerStore(path).readNew().entries, [{ at: 2, usd: 2 }]);
 });
 
