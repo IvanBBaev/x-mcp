@@ -80,6 +80,8 @@ model picks the tool. Three representative asks:
   on `x_post_create`, `x_thread_create` and `x_dm_send` to preview a request without sending it.
 - **Two auth modes** — OAuth 2.0 PKCE user context (primary, rotating refresh tokens,
   single-flight refresh) and app-only bearer for read-only deployments.
+  Opt-in `X_MCP_SIGN_IN=1` offers X's sign-in link inside the MCP client when no account is
+  signed in yet (clients with URL-mode elicitation only).
 - **Security-first defaults** — host-scoped `Authorization` header, redirects never followed
   on token-bearing requests, `0600` token file written with `O_NOFOLLOW`/`O_EXCL`,
   untrusted-content marking on returned text, and media upload default-deny outside a
@@ -211,6 +213,7 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_WRITE_COUNTER_FILE` | OS-resolved | | Path of the write counter (`~` expanded). Setting it alone counts write calls, uncapped. |
 | `X_MCP_CONFIRM_WRITES` | | | Write cells (or `all`) the client must confirm with the human over elicitation before anything is sent or charged. Unset = off. |
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | | Client without form elicitation: `refuse` (fail closed) \| `proceed` (unconfirmed, one stderr warning). |
+| `X_MCP_SIGN_IN` | off | | `1` = when no token is stored, a call that needs your account shows X's sign-in link (URL-mode elicitation) and waits. `oauth2` mode only; needs `http://127.0.0.1:8371/callback` on the app. |
 | `X_MCP_AVAILABILITY` | | | Comma-separated availability classes to enable (`pilot`, `premium-user`, `enterprise`). |
 | `X_MCP_MEDIA_DIR` | | | Directory uploads must `realpath` inside (media default-deny). |
 | `X_MCP_PROFILES_FILE` | | | Multi-account profiles file. |

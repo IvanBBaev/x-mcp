@@ -91,6 +91,22 @@ node build/src/index.js authorize
   `authorize` if the refresh chain breaks (see
   [11-troubleshooting.md](11-troubleshooting.md) §4).
 
+**Signing in from the MCP client** (opt-in). With `X_MCP_SIGN_IN=1` you can skip the terminal
+step: the first call that needs your account shows X's sign-in link in the client, waits for
+your approval, stores the tokens in the same place `authorize` does, and then goes on.
+
+- It needs a client that declares URL-mode elicitation, `X_MCP_AUTH_MODE=oauth2`,
+  `http://127.0.0.1:8371/callback` on the app (the port is fixed) and that port free.
+- The browser must run on the same computer as the server. For a remote or containerized
+  server use `authorize --manual`.
+- It asks only when **no** token is stored. A revoked or expired grant is still repaired with
+  `authorize`. `x_auth_status`, local-only tools and dry runs never ask.
+- You have 5 minutes. A client with a shorter tool-call timeout ends the call earlier;
+  raise its timeout, or run `authorize` once instead.
+- If you decline, dismiss the link or run out of time, nothing is sent or charged; the call
+  fails with `kind: "auth"` and a `sign_in` field ([11](11-troubleshooting.md) §4).
+- No client has been verified with it yet ([13 §6](13-compatibility.md)).
+
 **Where the token file lives** (`X_MCP_TOKEN_FILE` overrides it; a leading `~/` is
 expanded):
 

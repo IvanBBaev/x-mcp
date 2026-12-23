@@ -16,6 +16,12 @@ import type { AuthorizationProvider, ErrorMapper } from '../api/http.js';
 import { createConfiguredTokenStore } from '../api/oauth2/store.js';
 import { createFetchRefreshHttp, createOAuth2Auth } from '../api/oauth2/index.js';
 import type { OAuth2Auth } from '../api/oauth2/index.js';
+import {
+  createFetchTokenExchangeHttp,
+  createNodeLoopbackListen,
+  runLoopbackSignIn,
+} from '../api/oauth2/signin.js';
+import type { LoopbackListen } from '../api/oauth2/signin.js';
 import { createRateLimitTracker, rateLimitKey } from '../api/ratelimit.js';
 import type { RateLimitTracker } from '../api/ratelimit.js';
 import { createHandleLookup } from '../api/endpoints/users.js';
@@ -30,6 +36,7 @@ import { createSpendLedger } from '../core/ledger.js';
 import { createLogger } from '../core/log.js';
 import type { Logger } from '../core/log.js';
 import type { LedgerStore, SpendLedger } from '../core/ledger.js';
+import { authError } from '../core/errors.js';
 import { resolvePolicy } from '../core/policy.js';
 import type {
   Clock,
@@ -41,6 +48,8 @@ import type {
   TokenStore,
 } from '../core/ports.js';
 import { createRegistry } from '../core/registry.js';
+import { createSignInGate } from '../core/signin.js';
+import type { SignInGate } from '../core/signin.js';
 import { createWriteRateGuard } from '../core/writerate.js';
 import type { WriteCountStore, WriteRateGuard } from '../core/writerate.js';
 import type { Registry } from '../core/registry.js';
@@ -172,6 +181,8 @@ export interface ComposeOverrides {
   readonly auditSink?: AuditSink;
   /** Q19 — replaces the file-backed write counter; used only when `writeLimits` is set. */
   readonly writeCounterStore?: WriteCountStore;
+  /** Q23 — replaces the real loopback callback listener; used only when `signIn` is set. */
+  readonly listen?: LoopbackListen;
   /**
    * Runtime stderr notices (the audit's one failure warning, the Q18 `proceed` fallback's one
    * unconfirmed-writes notice); default: a line through the composed logger.
@@ -202,6 +213,12 @@ export interface Composition {
 }
 
 const defaultSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** For a wait that may outlive its purpose: never holds the process open. */
+const unrefSleep: Sleep = (ms) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms).unref();
+  });
 
 /** Production log sink: stderr only — stdout is the MCP wire (MCP-1). */
 const stderrSink: LogSink = (line) => {
@@ -280,6 +297,70 @@ function composeOAuth2(
       ...(dispatcher !== undefined ? { dispatcher } : {}),
       requestLog: { logger, clock },
     }),
+  });
+}
+
+/**
+ * The in-session sign-in's callback port (Q23). Fixed, because X only redirects to a callback
+ * URL registered on the app, and this is the one the guides register.
+ */
+export const SIGN_IN_PORT = 8371;
+
+/**
+ * Q23: the sign-in gate over the same store the refresh machine reads, so the pair persisted
+ * here is what the waiting call signs with. `undefined` unless `X_MCP_SIGN_IN=1` in oauth2 mode.
+ */
+function composeSignIn(
+  config: Config,
+  overrides: ComposeOverrides,
+  ports: Ports,
+  oauth2: OAuth2Auth | undefined,
+  logger: Logger,
+): SignInGate | undefined {
+  const clientId = config.oauth2.clientId;
+  if (config.signIn !== true || oauth2 === undefined || clientId === undefined) return undefined;
+  const { store } = oauth2;
+  const { clock, random } = ports;
+  return createSignInGate({
+    // A local-only tool never needs a token, and x_auth_status reports the session as it is:
+    // it must answer without one, not ask for one (SIGNIN-3).
+    covers: (tool) => TOOL_BUCKETS[tool.name] != null && tool.name !== 'x_auth_status',
+    hasToken: async () => (await store.load()) !== null,
+    newId: () => random.uuid(),
+    sleep: overrides.sleep ?? unrefSleep,
+    run: async (present) => {
+      const { pair } = await runLoopbackSignIn(
+        {
+          oauth: {
+            clientId,
+            ...(config.oauth2.clientSecret !== undefined
+              ? { clientSecret: config.oauth2.clientSecret }
+              : {}),
+            tokenUrl: new URL('/2/oauth2/token', config.baseUrl).toString(),
+          },
+          http: createFetchTokenExchangeHttp(ports.dispatcher, { logger, clock }),
+          clock,
+          random,
+          listen: overrides.listen ?? createNodeLoopbackListen(),
+          note: (line) => logger.warn(line),
+        },
+        {
+          port: SIGN_IN_PORT,
+          bindHint: 'Free the port, or sign in with `x-mcp-ai authorize --port <n>`',
+          returnTo: 'your MCP client',
+          present,
+        },
+      );
+      try {
+        await store.persist(pair);
+      } catch (err) {
+        throw authError(
+          'the tokens could not be persisted to the token store; fix the token file location or permissions',
+          { cause: err },
+        );
+      }
+      logger.info('Signed in to X from the session; the tokens are in the token store.');
+    },
   });
 }
 
@@ -469,7 +550,10 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
   // the partition is wired now so future gated-class tools cannot bypass it.
   const gate = gateByAvailability(tools, config.availability);
 
+  const signIn = composeSignIn(config, overrides, ports, oauth2, logger);
+
   const registry = createRegistry(gate.registered, {
+    ...(signIn !== undefined ? { signIn } : {}),
     policy: createPolicyGate(policy, config.policy.hideDenied),
     budget: createBudgetGate(budget, spend, ledger),
     rateLimit: createRateLimitGate(tracker, (tool) => {

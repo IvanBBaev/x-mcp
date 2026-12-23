@@ -28,6 +28,8 @@ import type {
 import { CONFIRM_TIMEOUT_MS } from '../core/confirm.js';
 import type { ConfirmChannel } from '../core/confirm.js';
 import { XError } from '../core/errors.js';
+import { SIGN_IN_TIMEOUT_MS } from '../core/signin.js';
+import type { SignInChannel } from '../core/signin.js';
 import type { Ports } from '../core/ports.js';
 import type { Registry } from '../core/registry.js';
 import type { EndpointInvoker } from '../core/tooldef.js';
@@ -119,6 +121,49 @@ function confirmChannel(
   };
 }
 
+/** Did the client declare URL-mode elicitation (spec 2025-11-25)? Only `url` itself says so. */
+export function supportsUrlElicitation(capabilities: ClientCapabilities | undefined): boolean {
+  return capabilities?.elicitation?.url !== undefined;
+}
+
+/**
+ * Q23: the per-call sign-in channel over `elicitation/create` (URL mode). `complete` sends the
+ * optional `notifications/elicitation/complete`; the sign-in is already done by then, so a
+ * failure to send it changes nothing.
+ */
+function signInChannel(
+  server: Server,
+  send: (request: ElicitRequest, signal: AbortSignal) => Promise<{ action: string }>,
+): SignInChannel {
+  return {
+    async ask({ id, message, url }, signal) {
+      try {
+        const result = await send(
+          {
+            method: 'elicitation/create',
+            params: { mode: 'url', message, elicitationId: id, url },
+          },
+          signal,
+        );
+        if (result.action === 'accept' || result.action === 'decline') return result.action;
+        return 'cancel';
+      } catch (err) {
+        if (err instanceof McpError && err.code === Number(ErrorCode.RequestTimeout)) {
+          if (!signal.aborted) return 'timeout';
+        }
+        throw err;
+      }
+    },
+    async complete(id) {
+      try {
+        await server.createElicitationCompletionNotifier(id)();
+      } catch {
+        // Best effort: the waiting call goes on either way.
+      }
+    },
+  };
+}
+
 /** Render a typed XError as a structured tool error result (docs/02 §5 — never a crash). */
 function renderError(error: XError): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: JSON.stringify(error.toPayload()) }] };
@@ -201,6 +246,11 @@ export function buildMcpServer(deps: McpServerDeps): Server {
             }),
           )
         : undefined;
+      const signIn = supportsUrlElicitation(server.getClientCapabilities())
+        ? signInChannel(server, (elicit, signal) =>
+            extra.sendRequest(elicit, ElicitResultSchema, { timeout: SIGN_IN_TIMEOUT_MS, signal }),
+          )
+        : undefined;
       try {
         const result = await deps.registry.call(name, args, {
           ports: deps.ports,
@@ -208,6 +258,7 @@ export function buildMcpServer(deps: McpServerDeps): Server {
           signal: extra.signal,
           ...(deps.resolveCache === undefined ? {} : { resolveCache: deps.resolveCache }),
           ...(confirm === undefined ? {} : { confirm }),
+          ...(signIn === undefined ? {} : { signIn }),
         });
         // Text block and structuredContent are built from the SAME render object
         // (REND-11 by construction); typed errors stay text-only (schemas cover success).

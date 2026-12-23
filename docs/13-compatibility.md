@@ -46,7 +46,7 @@ independently of any client.
 |---|---|---|
 | Transport | stdio only. One JSON-RPC frame per line on stdout; nothing else ever reaches stdout. | `protocol-verified` — [`test/mcp/spawn.test.ts:111`](../test/mcp/spawn.test.ts) |
 | Protocol version | Echoes the client's request when it is one of `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, `2024-10-07`. An unrecognised version falls back to `2025-11-25`. | `probe-verified` (§7.1 reproduces it) |
-| Capabilities | Exactly `{"tools":{},"prompts":{}}`. No `listChanged`, no resources, logging, completions, sampling, elicitation or roots. With `X_MCP_CONFIRM_WRITES` set the server *sends* `elicitation/create` (form mode) to a client that declared the `elicitation` capability — a request, not a server capability (Q18, §6). | `protocol-verified` — [`src/mcp/server.ts`](../src/mcp/server.ts), [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
+| Capabilities | Exactly `{"tools":{},"prompts":{}}`. No `listChanged`, no resources, logging, completions, sampling, elicitation or roots. With `X_MCP_CONFIRM_WRITES` set the server *sends* `elicitation/create` (form mode) to a client that declared the `elicitation` capability — a request, not a server capability (Q18, §6). With `X_MCP_SIGN_IN=1` it does the same in URL mode, and sends `notifications/elicitation/complete`, to a client that declared `elicitation.url` (Q23, §6). | `protocol-verified` — [`src/mcp/server.ts`](../src/mcp/server.ts), [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
 | Prompts | `prompts/list` returns up to 4 workflow templates over the existing tools (`x_mentions_triage`, `x_thread_draft`, `x_topic_digest`, `x_account_overview`); a prompt whose required tools are denied by the policy is not listed. `prompts/get` returns one `user` message; an unknown or hidden prompt, a missing required argument, an unknown argument or an over-long value is `-32602 Invalid params`. Not part of `tools/list` — no context-budget bytes. | `protocol-verified` — [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
 | `instructions` | 944 characters returned on `initialize`. | `protocol-verified` — [`test/mcp/server.test.ts:179`](../test/mcp/server.test.ts) |
 | `tools/list` | 49 tools, delivered in one response (~77 KB, 77,712 B), `nextCursor` absent. Every tool carries `inputSchema`, `outputSchema` and `annotations`. | `protocol-verified` — [`test/mcp/spawn.test.ts:129`](../test/mcp/spawn.test.ts) (count), [`test/mcp/server.test.ts:134`](../test/mcp/server.test.ts) (schemas), [`test/mcp/structured.test.ts:174`](../test/mcp/structured.test.ts) (output-schema coverage) |
@@ -286,7 +286,7 @@ client's current documentation and treat §7 as the acceptance test.
 | Transport | stdio only. No HTTP, no SSE, no WebSocket. A client that can only speak a remote transport cannot use this server. | `protocol-verified` — [`src/index.ts`](../src/index.ts) uses `StdioServerTransport` exclusively |
 | MCP SDK | `^1.23.0` declared (raised from `^1.12.0` by the zod 4 migration, 2026-08-29), 1.30.0 installed and tested against. Bumped from 1.29.0 on 2026-08-07 by a lockfile-only `npm audit fix` closing two **high** advisories in the SDK's own transitive tree (`fast-uri` host confusion, `ip-address` SSRF/trust-boundary) plus `js-yaml`, `hono` and `undici`. Neither high advisory is reachable from this server — both sit under the SDK's HTTP/SSE transport and JSON-Schema validator, and this server is stdio-only with hand-rolled Zod validation — but `npm run check` gates on `npm audit --omit=dev --audit-level=high` and does not grade reachability, deliberately: a "not reachable today" exception is a claim that has to be re-proved on every dependency change, and nobody re-proves it. | `package.json` |
 | Platforms | CI runs the full gate — including the spawned-stdio tests — on ubuntu (Node 22 and 24), macOS (Node 22) and Windows (Node 22). A packed-tarball smoke job checks that the shipped `files` set actually boots. | `protocol-verified` — [`.github/workflows/ci.yml:23`](../.github/workflows/ci.yml), [`:118`](../.github/workflows/ci.yml) |
-| Client features required | Spawn a subprocess, pass `env`, `initialize`, `tools/list`, `tools/call`. Nothing else — except that `X_MCP_CONFIRM_WRITES` needs form elicitation (§6). | §2 |
+| Client features required | Spawn a subprocess, pass `env`, `initialize`, `tools/list`, `tools/call`. Nothing else — except that `X_MCP_CONFIRM_WRITES` needs form elicitation and `X_MCP_SIGN_IN` needs URL-mode elicitation (§6). | §2 |
 
 ## 6. Client limitations worth knowing — all `spec-derived`
 
@@ -322,6 +322,12 @@ likely to be mistaken for a server bug.
   headless modes (`claude -p`, the Agent SDK) answer cancel, and an `Elicitation` hook can
   answer automatically. A client that declares the capability but never shows the question
   times the call out after 5 minutes with nothing charged. Check with §7.2's optional step.
+- **In-session sign-in needs URL-mode elicitation** (`X_MCP_SIGN_IN`, Q23). The server shows
+  the link only to a client whose `initialize` declared `{"elicitation":{"url":{}}}`; `{}` and
+  `{"form":{}}` do not count. For any other client the option changes nothing: the call fails
+  with the usual "run `authorize`" error. `unverified` for every client in §3. The call stays
+  open while the human signs in (up to 5 minutes), so a client with a shorter tool-call
+  timeout ends it first; tokens are stored only if the call is still waiting.
 
 ## 7. Needs a human to verify
 
@@ -417,6 +423,11 @@ auth error much later.
    and the text; **decline** gives an error result with `"confirmation":"declined"` and no
    DM is sent. A client that refuses with `"confirmation":"unavailable"` does not support
    form elicitation — record that in Notes.
+   **Optional — sign in from the client (Q23).** Set `X_MCP_SIGN_IN=1` and point
+   `X_MCP_TOKEN_FILE` at a path that does not exist, then ask for `x_timeline_home` with
+   a small `max_results` (a billed read). Expected: the client shows an `https://x.com/i/oauth2/authorize` link; after the approval the browser
+   shows the success page and the same call returns posts. The "run `authorize`" error
+   instead means the client does not declare URL-mode elicitation — record that in Notes.
 9. **Record the result** by editing the matrix row: change `unverified` to
    `protocol-verified` only if you add a test, otherwise `probe-verified`, and put the
    client version and OS in Notes. A row that says `probe-verified` without a version is

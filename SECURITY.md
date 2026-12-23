@@ -141,6 +141,11 @@ controls are:
   those calls unless the operator sets `X_MCP_CONFIRM_FALLBACK=proceed`. It guards against
   an injected or confused agent, not a compromised client: a client hook that auto-accepts
   elicitation answers for the human.
+- **In-session sign-in (opt-in).** `X_MCP_SIGN_IN=1` lets the server show X's authorization
+  link in the MCP client when no token is stored. The link carries `state` and the PKCE
+  challenge only; the code returns to a one-shot listener on `127.0.0.1`, and no code, token or
+  client secret passes through the client, the model or the log. Check that the page is
+  `x.com` before approving.
 
 ## Hardened defaults
 

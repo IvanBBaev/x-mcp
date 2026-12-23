@@ -69,6 +69,7 @@ src/
     audit.ts          #   write-audit event shape and id extraction (Q16)
     writerate.ts      #   persisted write-rate guard over a WriteCountStore seam (Q19)
     confirm.ts        #   human confirmation of writes: message, refusals (Q18)
+    signin.ts         #   in-session sign-in gate: single-flight, refusals (Q23)
   api/                # the X API adapter (the only module that talks HTTP)
     http.ts           #   undici client, host-scoped auth injection, retry/backoff policy
     ratelimit.ts      #   per-endpoint-class limit tracking from response headers
@@ -83,6 +84,7 @@ src/
       index.ts        #     integration: reload-under-lock, adopt-on-disk-pair, persist-before-use
       keychain.ts     #     OS-keychain TokenStore backend (X_MCP_TOKEN_KEYCHAIN; Phase 3)
       store.ts        #     token-store backend selector shared by serve and authorize
+      signin.ts       #     loopback sign-in core shared by authorize and X_MCP_SIGN_IN (Q23)
     (no oauth1.ts)    #   OAuth 1.0a: NO-GO, never built — docs/decisions/0001-oauth1-go-no-go.md
                       #   (T-307); its mode + credential vars removed from config by T-309
     endpoints/        #   thin typed wrappers: posts.ts, users.ts, dm.ts, lists.ts, ...
@@ -155,6 +157,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_WRITE_COUNTER_FILE` | resolved (`<config dir>/x-mcp/write-counter.jsonl`) | Path of the append-only write counter; setting it alone counts write calls without a cap |
 | `X_MCP_CONFIRM_WRITES` | — (off) | `all` or comma-separated write cells whose real calls the human confirms over MCP elicitation (form mode) before the charge and the first request; a read or unknown cell is fatal ([07 §24](07-corner-cases.md) CONFIRM-*) |
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | What a covered call does when the client did not declare form elicitation: `refuse` (typed `policy` refusal, fail closed) \| `proceed` (unconfirmed, one stderr warning per process); ignored with a warning when `X_MCP_CONFIRM_WRITES` is unset |
+| `X_MCP_SIGN_IN` | `0` (off) | `1`: a call that needs the user token while none is stored shows X's authorization link over MCP elicitation (URL mode) and waits, before the write confirmation and the charge; ignored with a warning outside `oauth2` mode ([07 §27](07-corner-cases.md) SIGNIN-*) |
 | `X_MCP_AVAILABILITY` | conservative (none) | Which account-gated surface is reachable; gates only `pilot`/`premium-user`/`enterprise` tool registration (archive & `user_search` are `app+user`, budget-guarded), surfaced in `auth_status`. Value vocabulary is defined by [01](01-api-landscape.md) (WP-0.10) |
 | `X_MCP_MEDIA_DIR` | — (default-deny) | **Required** for `media_upload`; every upload must `realpath` inside it (SEC-T9/MEDIA-5) |
 | `X_MCP_PROFILES_FILE` | — | JSON file defining multiple named accounts (work/personal/bot) |
@@ -504,6 +507,15 @@ X-F4; cases COST-1…7):
   (`data.confirmation`) with nothing sent or charged, a cancelled call a non-retryable
   `network` error. A client without form elicitation gets `X_MCP_CONFIRM_FALLBACK`. The
   server's own capabilities are unchanged ([07 §24](07-corner-cases.md)).
+- **In-session sign-in (Q23, opt-in).** With `X_MCP_SIGN_IN=1` the registry runs step 3b',
+  just before the confirmation: a call that needs the user token while none is stored is
+  quoted (a hard-cap refusal never asks) and then handed to the `core/signin` gate. The gate
+  shows the authorization URL through a per-call `SignInChannel`, which the protocol adapter
+  builds only for a client that declared URL-mode elicitation, and waits for the redirect, not
+  for `accept`. The loopback listener, the PKCE exchange and the persist are
+  `api/oauth2/signin`, the same code `authorize` runs. Concurrent calls share one sign-in; a
+  failed one is a typed `auth` refusal (`data.sign_in`) with nothing sent or charged
+  ([07 §27](07-corner-cases.md)).
 - **Reads are priced per resource returned, writes per request** ([01 §3.1](01-api-landscape.md)).
   A handler reports how many billable resources its response carried (`ToolOutput.units`);
   the registry hands that count to the budget's settle step, and the price is

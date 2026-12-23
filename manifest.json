@@ -50,6 +50,7 @@
         "X_MCP_WRITE_COUNTER_FILE": "${user_config.write_counter_file}",
         "X_MCP_CONFIRM_WRITES": "${user_config.confirm_writes}",
         "X_MCP_CONFIRM_FALLBACK": "${user_config.confirm_fallback}",
+        "X_MCP_SIGN_IN": "${user_config.sign_in}",
         "X_MCP_ALLOW_PROXY": "${user_config.allow_proxy}"
       }
     }
@@ -222,6 +223,12 @@
       "type": "string",
       "title": "Confirmation fallback",
       "description": "When the client cannot ask: refuse (fail closed) or proceed (unconfirmed, with a warning). Empty = refuse.",
+      "default": ""
+    },
+    "sign_in": {
+      "type": "string",
+      "title": "Sign in from the chat",
+      "description": "1 = when no X account is signed in, show the X sign-in link and wait instead of failing. Needs http://127.0.0.1:8371/callback on your X app and a browser on this computer.",
       "default": ""
     },
     "allow_proxy": {

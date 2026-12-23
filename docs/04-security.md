@@ -477,6 +477,13 @@ path is treated as adversarial. Controls, in order:
   CONFIRM-*). It is a guard against an injected or confused agent, not a boundary against a
   compromised client: a client hook that auto-accepts elicitation (Claude Code's
   `Elicitation` hook, for one) answers on your behalf.
+- With `X_MCP_SIGN_IN=1` the server may show X's authorization link in the client when no token
+  is stored ([07 §27](07-corner-cases.md) SIGNIN-*). Approve it only when you started the
+  work and the page is `x.com`: like `authorize`, it requests every scope the tool catalog
+  uses, whatever the policy; the policy still decides what may be called. The flow is
+  `authorize`'s own (S256 PKCE, `state` compared before the exchange, a listener on
+  `127.0.0.1` only that closes after the redirect); no code, token or client secret passes
+  through the client, the model or the log.
 - Rotate (revoke + re-authorize) tokens after any suspected leak: `x-mcp-ai revoke` revokes
   the stored pair at X and deletes it locally (Q17), then `x-mcp-ai authorize` mints a new one. `x-mcp-ai doctor` shows the
   resolved token file location and its permissions; `x_auth_status` shows the credential

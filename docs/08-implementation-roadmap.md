@@ -350,6 +350,18 @@ revoke response shape and whether one revoke also kills the other token are undo
 can capture them). docs/07 REVOKE-1..7, SPEND-1..3. `tools/list` +0 B (**77,015 B**);
 model-visible +0 B (**40,105 B** of 44,000 B).
 
+**In-session sign-in shipped 2026-12-23 (queue Q23):** `X_MCP_SIGN_IN=1` (opt-in, `oauth2`
+mode) lets a call that needs the user token while none is stored show X's authorization link
+over MCP elicitation (URL mode, spec 2025-11-25), wait up to 5 minutes for the redirect to
+`127.0.0.1:8371`, store the tokens and go on. The loopback core of `authorize` moved to
+`api/oauth2/signin` and serves both; `core/signin` holds the single-flight gate, which the
+registry runs in step 3b', after every local check and before the write confirmation and the
+charge. A sign-in that does not complete is a typed `auth` refusal (`data.sign_in`) with
+nothing sent or charged. Clients without URL-mode elicitation keep the "run `authorize`"
+error. Not verified against X or in any real client yet (H3 has the optional step in docs/13
+§7.2). docs/07 SIGNIN-1..7. `tools/list` +0 B (**77,712 B**); model-visible +0 B
+(**40,802 B** of 44,000 B).
+
 ---
 
 ## 1.0 acceptance checklist

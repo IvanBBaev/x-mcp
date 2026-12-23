@@ -93,6 +93,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_BEARER_TOKEN',
   'X_MCP_TOKEN_FILE',
   'X_MCP_TOKEN_KEYCHAIN',
+  'X_MCP_SIGN_IN',
   'X_MCP_POLICY',
   'X_MCP_POLICY_ALLOW',
   'X_MCP_POLICY_DENY',
@@ -194,6 +195,11 @@ export interface Config {
    * or `X_MCP_WRITE_COUNTER_FILE` is set (WRATE-1). `limits` empty → count only, never refuse.
    */
   readonly writeLimits?: WriteLimitsConfig;
+  /**
+   * In-session sign-in over URL-mode elicitation (Q23, docs/07 §27): `X_MCP_SIGN_IN=1`, and
+   * only in oauth2 mode — absent otherwise.
+   */
+  readonly signIn?: true;
   /**
    * Human confirmation of writes (Q18, docs/07 §24): on exactly when `X_MCP_CONFIRM_WRITES` is
    * set (CONFIRM-1). `fallback` is `X_MCP_CONFIRM_FALLBACK`, default `refuse`.
@@ -540,6 +546,7 @@ const EnvObject = z.object({
   X_MCP_BEARER_TOKEN: z.string().optional(),
   X_MCP_TOKEN_FILE: z.string().optional(),
   X_MCP_TOKEN_KEYCHAIN: flag().default('0'),
+  X_MCP_SIGN_IN: flag().default('0'),
   X_MCP_POLICY: enumField(POLICY_PRESETS).default('read-only'),
   X_MCP_POLICY_ALLOW: cellListField().optional(),
   X_MCP_POLICY_DENY: cellListField().optional(),
@@ -845,6 +852,7 @@ export function parseConfig(
     X_MCP_BEARER_TOKEN: norm(env.X_MCP_BEARER_TOKEN),
     X_MCP_TOKEN_FILE: norm(env.X_MCP_TOKEN_FILE),
     X_MCP_TOKEN_KEYCHAIN: normTrim(env.X_MCP_TOKEN_KEYCHAIN),
+    X_MCP_SIGN_IN: normTrim(env.X_MCP_SIGN_IN),
     X_MCP_POLICY: normTrim(env.X_MCP_POLICY),
     X_MCP_POLICY_ALLOW: normTrim(env.X_MCP_POLICY_ALLOW),
     X_MCP_POLICY_DENY: normTrim(env.X_MCP_POLICY_DENY),
@@ -1015,6 +1023,11 @@ export function parseConfig(
   }
   // WRATE-8 — a write cap that can never bind before another one.
   warnings.push(...writeLimitWarnings(limitList));
+  // SIGNIN-1 — app-only mode has no user to sign in.
+  const signIn = d.X_MCP_SIGN_IN === '1' && authMode === 'oauth2';
+  if (d.X_MCP_SIGN_IN === '1' && !signIn) {
+    warnings.push('X_MCP_SIGN_IN=1 needs X_MCP_AUTH_MODE=oauth2 — it is ignored');
+  }
   // CONFIRM-1 — a fallback with nothing to fall back from is a leftover or a typo.
   if (d.X_MCP_CONFIRM_FALLBACK !== undefined && confirmWrites === undefined) {
     warnings.push(
@@ -1057,6 +1070,7 @@ export function parseConfig(
     ...(mediaDir !== undefined ? { mediaDir } : {}),
     ...(auditFile !== undefined ? { auditFile } : {}),
     ...(writeLimits !== undefined ? { writeLimits } : {}),
+    ...(signIn ? { signIn } : {}),
     ...(confirmWrites !== undefined ? { confirmWrites } : {}),
     ...(profile !== undefined ? { profile } : {}),
     baseUrl,

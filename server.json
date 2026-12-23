@@ -176,6 +176,12 @@
           "format": "string"
         },
         {
+          "name": "X_MCP_SIGN_IN",
+          "description": "Set to 1 to let a call that needs a missing X sign-in show the human X's sign-in link (URL-mode elicitation) and wait; oauth2 mode only.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "X_MCP_ALLOW_PROXY",
           "description": "Set to 1 to mark a Node env-proxying HTTP(S) proxy as trusted and silence the startup warning.",
           "isRequired": false,

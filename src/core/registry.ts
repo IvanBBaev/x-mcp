@@ -11,8 +11,8 @@
 //
 //   2. The pipeline wrapper. Every `tools/call` runs the exact ordered gauntlet
 //      (docs/02 §6): zod-validate input -> policy check -> credential-mode check (AUTH-17)
-//      -> rate-limit preflight -> write-rate guard (Q19) -> human confirmation (Q18) ->
-//      budget check -> invoke handler -> reserve credit ->
+//      -> rate-limit preflight -> write-rate guard (Q19) -> in-session sign-in (Q23) ->
+//      human confirmation (Q18) -> budget check -> invoke handler -> reserve credit ->
 //      attach ResultMeta. Nothing reaches a handler except through this function.
 //
 // CANCELLATION (MCP-7, T-311): because the pipeline is the only path to a handler, it is also
@@ -32,6 +32,7 @@ import type { AuditEvent, AuditOutcome, AuditSink } from './audit.js';
 import { auditAction, auditErrorClass, isAuditedCell, resultIds, targetIds } from './audit.js';
 import type { ConfirmChannel, ConfirmGate } from './confirm.js';
 import { confirmAbortedError, confirmMessage, confirmRefusalError } from './confirm.js';
+import type { SignInChannel, SignInGate } from './signin.js';
 import type { Ports } from './ports.js';
 import type { WriteLimitReport, WriteRateGuard } from './writerate.js';
 import { POLICY_CELLS } from './tooldef.js';
@@ -178,6 +179,12 @@ export interface RegistryDeps {
    * A dry run never asks (CONFIRM-6).
    */
   readonly confirm?: ConfirmGate;
+  /**
+   * In-session sign-in (Q23, docs/07 §27). When it is set, a real call that needs a user token
+   * while none is stored asks the human to sign in, at step 3b' — after every local refusal
+   * and before the write confirmation and the charge.
+   */
+  readonly signIn?: SignInGate;
 }
 
 // --- Per-call and projection shapes --------------------------------------------------
@@ -205,6 +212,8 @@ export interface CallContext {
    * `X_MCP_CONFIRM_FALLBACK` (CONFIRM-4/5).
    */
   readonly confirm?: ConfirmChannel;
+  /** The way to show the human a sign-in link (Q23); only with URL-mode elicitation. */
+  readonly signIn?: SignInChannel;
 }
 
 /** The pipeline output: the handler's compact payload plus the always-present cost meta. */
@@ -421,6 +430,19 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       const quote = deps.budget.quote(estimate);
       trace.dryRun = true;
       return previewResult(runPreviewer(tool, input, ctx), estimate, quote, writeLimits);
+    }
+
+    // (3b') in-session sign-in (Q23, SIGNIN-2) — before the confirmation, so nobody confirms a
+    //       write that cannot be sent. The price is quoted first: a call the hard cap refuses
+    //       must not make the human sign in for nothing (SIGNIN-6).
+    if (deps.signIn !== undefined && ctx.signIn !== undefined) {
+      try {
+        deps.budget.quote?.(estimate);
+        await deps.signIn.ensure(tool, ctx.signIn, ctx.signal);
+      } catch (err) {
+        releaseSlot();
+        throw err;
+      }
     }
 
     // (3c) human confirmation (Q18, CONFIRM-2) — a covered write asks the human after every

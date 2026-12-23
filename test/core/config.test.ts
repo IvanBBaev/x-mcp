@@ -992,3 +992,26 @@ test('LEDGER-10: profiles share the default ledger file unless each sets its own
   );
   assert.equal(own.budget.ledgerFile, '/srv/bot-ledger.jsonl');
 });
+
+// --- Q23: in-session sign-in (docs/07 §27 SIGNIN-1) ---------------------------------------
+
+test('SIGNIN-1: X_MCP_SIGN_IN is off by default and for an empty value, and on only for 1', () => {
+  const oauth2 = { X_MCP_AUTH_MODE: 'oauth2', X_MCP_CLIENT_ID: 'client-1' };
+  assert.equal(Object.hasOwn(parseConfig(oauth2), 'signIn'), false);
+  assert.equal(Object.hasOwn(parseConfig({ ...oauth2, X_MCP_SIGN_IN: ' ' }), 'signIn'), false);
+  assert.equal(Object.hasOwn(parseConfig({ ...oauth2, X_MCP_SIGN_IN: '0' }), 'signIn'), false);
+  const on = parseConfig({ ...oauth2, X_MCP_SIGN_IN: ' 1 ' });
+  assert.equal(on.signIn, true);
+  assert.ok(!on.warnings.some((w) => /SIGN_IN|unknown/i.test(w)));
+  assertFatal(() => parseConfig({ ...oauth2, X_MCP_SIGN_IN: 'maybe' }), /X_MCP_SIGN_IN/);
+});
+
+test('SIGNIN-1: outside oauth2 mode X_MCP_SIGN_IN is ignored with a warning', () => {
+  const cfg = parseConfig({
+    X_MCP_AUTH_MODE: 'app-only',
+    X_MCP_BEARER_TOKEN: 'app-bearer',
+    X_MCP_SIGN_IN: '1',
+  });
+  assert.equal(Object.hasOwn(cfg, 'signIn'), false);
+  assert.ok(cfg.warnings.some((w) => /X_MCP_SIGN_IN=1 needs X_MCP_AUTH_MODE=oauth2/.test(w)));
+});

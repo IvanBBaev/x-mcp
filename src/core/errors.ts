@@ -99,6 +99,12 @@ export interface XErrorData {
    * `failed`. (kind `policy`; `cancelled` also on the `network` abort while waiting)
    */
   readonly confirmation?: string;
+  /**
+   * How an in-session sign-in ended without tokens (Q23, docs/07 §27): `declined`,
+   * `cancelled`, `timeout` or `failed`. (kind `auth`; `cancelled` also on the `network`
+   * abort while waiting)
+   */
+  readonly sign_in?: string;
 }
 
 /** Per-class defaults for `retryable`/`fix`. A factory may override either. */

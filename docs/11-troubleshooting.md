@@ -91,6 +91,8 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 - `X_MCP_DAILY_BUDGET is larger than X_MCP_MONTHLY_BUDGET — the daily cap can never be
   reached first` — likely a swapped pair.
 - `X_MCP_CONFIRM_FALLBACK is set but X_MCP_CONFIRM_WRITES is not — the fallback is ignored`.
+- `X_MCP_SIGN_IN=1 needs X_MCP_AUTH_MODE=oauth2 — it is ignored` — app-only mode has no user
+  to sign in.
 - `X_MCP_WRITE_LIMITS: <cell>=<n> per <window> can never bind before …` — a per-cell cap at
   or above the total cap, or an hourly cap at or above the same scope's daily cap.
 - `Node env proxying is enabled (NODE_USE_ENV_PROXY / --use-env-proxy) and <VAR> is set` —
@@ -130,6 +132,15 @@ credentials, no billing.
 completed `authorize`, or the server is looking at a different `X_MCP_TOKEN_FILE` than the
 one `authorize` wrote. Compare `doctor` output with the path you authorized under, then run
 `npx x-mcp-ai authorize` (or `node build/src/index.js authorize`).
+With `X_MCP_SIGN_IN=1` this error means the client did not declare URL-mode elicitation, so
+no link could be shown.
+
+**`No X account is signed in: …`** (`X_MCP_SIGN_IN=1`) is `kind: "auth"` with `data.sign_in`:
+`declined` or `cancelled` — you turned the link down or closed it; `timeout` — no approval
+within 5 minutes; `failed` — the message says why. Port 8371 in use: stop the other process
+(often a running `authorize`). X shows an error page instead of the approval: add
+`http://127.0.0.1:8371/callback` to the app's callback URLs. The browser is on another
+computer: run `authorize --manual`. Nothing was sent or charged; a later call asks again.
 
 **`Stored OAuth tokens could not be read (corrupt or unreadable token store)`** — the file
 is damaged or unreadable. Re-run `authorize`; it rewrites the store atomically.

@@ -10,6 +10,17 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- In-session sign-in (opt-in): with `X_MCP_SIGN_IN=1` in `oauth2` mode, a call that needs your
+  X account while no token is stored shows X's own authorization link in the MCP client (MCP
+  elicitation, URL mode, spec 2025-11-25), waits up to 5 minutes for the approval, stores the
+  tokens and then goes on. It asks after every local check and before the write confirmation;
+  a declined, dismissed, timed-out or failed sign-in is a typed `auth` refusal
+  (`sign_in`: `declined` / `cancelled` / `timeout` / `failed`) with nothing sent or charged.
+  Neither the code nor a token passes through the client. It needs a client that declares
+  URL-mode elicitation, a browser on the same computer, the callback
+  `http://127.0.0.1:8371/callback` on the X app and that port free; without URL elicitation
+  the call fails as before and `x-mcp-ai authorize` is the way in. Not yet verified in a real
+  client. No tool or schema change (0 B `tools/list`).
 - `x_thread_create` posts can carry media: each post is either a bare text, as before (it
   sends exactly the body it always did), or `{text, media_ids?, made_with_ai?}`, with the
   same 1-4 uploaded media ids as `x_post_create`. Every post is validated before the first

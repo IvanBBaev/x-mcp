@@ -1368,3 +1368,54 @@ read-only report over the Q15 ledger and the Q16 audit file; it never calls X.
   A spawned server at `debug` that makes a real (failing) X request writes only JSON-RPC
   frames to stdout and only JSON records to stderr, with the route template and neither the
   query nor the bearer token.
+
+## 27. SIGNIN — In-session sign-in *(Q23, Phase 4)*
+
+`[Q23]` = the Q23 item. An optional way to sign in without a terminal: with `X_MCP_SIGN_IN=1`,
+a call that needs the user token while none is stored shows the human X's authorization URL
+over MCP elicitation in URL mode (spec 2025-11-25), waits for the redirect to the loopback
+listener on `127.0.0.1:8371`, stores the tokens and goes on. Logic in `core/signin` (no I/O),
+the step in `core/registry` (3b'), the channel in `mcp/server`, wiring in `mcp/compose`; the
+listener, exchange and persist are `api/oauth2/signin`, shared with `authorize` (OA2-*). No
+tool, parameter or server capability changes (0 B `tools/list`). It covers a **missing** token
+only: a dead refresh chain is still reported as before.
+
+- **SIGNIN-1 — Off by default; `oauth2` only** `P3` `[Q23]`
+  Without `X_MCP_SIGN_IN` (or with `0` or an empty value) no gate is built and no call asks.
+  `1` turns it on; outside `oauth2` mode it is accepted, ignored and warned about at startup.
+
+- **SIGNIN-2 — Asked once, then the call goes on** `P3` `[Q23]`
+  The call sends one `elicitation/create` with `mode: "url"`, a message, an `elicitationId`
+  and the X authorization URL. `accept` only means the human agreed to open it; the redirect
+  completes the sign-in. The tokens are persisted, `notifications/elicitation/complete` is
+  sent for the id, and the waiting call is sent with the new token. Later calls do not ask.
+
+- **SIGNIN-3 — Never asked** `P3` `[Q23]`
+  Nothing is asked, and the call behaves exactly as without the option, when a token is
+  stored, the store cannot be read, the client did not declare `elicitation.url`, or the tool
+  needs no user token (local-only tools, and `x_auth_status`, which must report the missing
+  sign-in rather than wait for one). A dry run sends nothing and never asks.
+
+- **SIGNIN-4 — A sign-in that does not complete refuses with zero charge** `P3` `[Q23]`
+  A typed `auth` error with `sign_in`: `declined`, `cancelled`, `timeout` (5 minutes from the
+  question to the redirect) or `failed` (client error, denial on the X page, `state` mismatch,
+  port in use, refused exchange, tokens that cannot be persisted). Nothing is sent to the
+  API or charged, the write-rate slot is released, the listener is closed, and a later call
+  may ask again. Only our own typed messages are repeated in `failed`. With the port in use
+  the link is never shown.
+
+- **SIGNIN-5 — Concurrency and cancellation** `P3` `[Q23]`
+  Calls that need the token at the same time share one question and one listener. A call the
+  host cancels stops waiting with a non-retryable `network` error; the others go on. When the
+  last waiting call is gone the sign-in is abandoned and the listener closed. A call that is
+  already cancelled asks nothing.
+
+- **SIGNIN-6 — Order in the pipeline** `P3` `[Q23]`
+  Schema, policy, credential mode, rate-limit window, write-rate cap and a hard budget cap
+  (checked against a quote) refuse before the question. The write confirmation (CONFIRM-2)
+  comes after the sign-in, so nobody confirms a write that cannot be sent.
+
+- **SIGNIN-7 — No secret leaves the server** `P3` `[Q23]`
+  The URL carries `client_id`, scopes, `state` and the PKCE challenge. The verifier, the code,
+  the tokens and the client secret never appear in a message to the client, in the tool result
+  or in a log line.
