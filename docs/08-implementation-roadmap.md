@@ -371,6 +371,11 @@ prompt error no longer starts with "MCP error -32602:". express, hono, cors and 
 install. Protocol 2026-07-28 is not adopted: a client that asks for it is still negotiated
 down to 2025-11-25.
 
+**MCP protocol 2026-07-28 — design proposed 2026-12-24 (queue Q25):**
+[decisions/0004](decisions/0004-mcp-protocol-2026-07-28.md). Proposed, awaiting owner. It
+recommends serving 2026-07-28 next to 2025-11-25 over stdio, with write confirmation and
+sign-in asked through `input_required` results. Not built.
+
 ---
 
 ## 1.0 acceptance checklist
