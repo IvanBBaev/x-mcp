@@ -10,9 +10,8 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 
 import { parseConfig } from '../../src/core/config.js';
 import type { LedgerEntry, LedgerStore } from '../../src/core/ledger.js';
@@ -82,10 +81,10 @@ async function harness(
 }
 
 async function call(client: Client, name: string, args: object): Promise<CallToolResult> {
-  return (await client.callTool({
+  return await client.callTool({
     name,
     arguments: args as Record<string, unknown>,
-  })) as CallToolResult;
+  });
 }
 
 function text(result: CallToolResult): string {

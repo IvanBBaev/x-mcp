@@ -69,7 +69,7 @@ test('MCPB: the archive holds the server and its production closure, nothing fro
     'LICENSE',
     'bin/x-mcp-ai.cjs',
     'build/src/index.js',
-    'node_modules/@modelcontextprotocol/sdk/package.json',
+    'node_modules/@modelcontextprotocol/server/package.json',
     'node_modules/zod/package.json',
   ]) {
     assert.ok(files.has(required), `missing ${required}`);

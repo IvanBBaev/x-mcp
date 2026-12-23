@@ -1,21 +1,12 @@
 // The MCP protocol adapter (T-130; docs/02 §5). Builds the stdio-served MCP server over
 // the tool registry. Deliberately the LOW-LEVEL SDK `Server`, not `McpServer`: the
-// high-level API validates tool input itself and rejects with a protocol-level `McpError`
+// high-level API validates tool input itself and rejects with a protocol-level `ProtocolError`
 // BEFORE the callback, which would bypass the registry choke point (ARCH-F2) and its typed
 // `validation` tool results. With raw `tools/list` / `tools/call` handlers, every call
 // enters `registry.call` untouched and every deterministic failure renders as a structured
 // tool result (`isError: true`), exactly as docs/02 §5 specifies.
 
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import {
-  CallToolRequestSchema,
-  ElicitResultSchema,
-  ErrorCode,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
-  ListToolsRequestSchema,
-  McpError,
-} from '@modelcontextprotocol/sdk/types.js';
+import { SdkError, SdkErrorCode, Server } from '@modelcontextprotocol/server';
 import type {
   CallToolResult,
   ClientCapabilities,
@@ -23,7 +14,7 @@ import type {
   GetPromptResult,
   ListPromptsResult,
   ListToolsResult,
-} from '@modelcontextprotocol/sdk/types.js';
+} from '@modelcontextprotocol/server';
 
 import { CONFIRM_TIMEOUT_MS } from '../core/confirm.js';
 import type { ConfirmChannel } from '../core/confirm.js';
@@ -112,7 +103,7 @@ function confirmChannel(
         if (result.action === 'accept' || result.action === 'decline') return result.action;
         return 'cancel';
       } catch (err) {
-        if (err instanceof McpError && err.code === Number(ErrorCode.RequestTimeout)) {
+        if (err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout) {
           if (signal?.aborted !== true) return 'timeout';
         }
         throw err;
@@ -148,7 +139,7 @@ function signInChannel(
         if (result.action === 'accept' || result.action === 'decline') return result.action;
         return 'cancel';
       } catch (err) {
-        if (err instanceof McpError && err.code === Number(ErrorCode.RequestTimeout)) {
+        if (err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout) {
           if (!signal.aborted) return 'timeout';
         }
         throw err;
@@ -184,7 +175,7 @@ export function buildMcpServer(deps: McpServerDeps): Server {
   // and the T-310 output schemas (REND-11). Advertising and rendering are wired in the
   // same change on purpose: the SDK client caches an advertised outputSchema and then
   // REQUIRES structuredContent on every non-error result for that tool.
-  server.setRequestHandler(ListToolsRequestSchema, (): ListToolsResult => {
+  server.setRequestHandler('tools/list', (): ListToolsResult => {
     return {
       tools: deps.registry.listForMcp().map((tool) => {
         const outputSchema = toolOutputSchema(tool.name);
@@ -208,7 +199,7 @@ export function buildMcpServer(deps: McpServerDeps): Server {
   // solely from its own arguments, and the only shared state is behind the process-scoped
   // atomic gates (budget CONC-2, rate-limit table CONC-3) the registry enforces through.
   //
-  // MCP-7: `extra.signal` is the SDK's per-request cancellation signal — it aborts when the
+  // MCP-7: `ctx.mcpReq.signal` is the SDK's per-request cancellation signal — it aborts when the
   // client sends notifications/cancelled for THIS request id (and when the connection
   // closes). Handing it to `registry.call` is the whole of the adapter's cancellation duty:
   // the registry binds it to the invoker, so it reaches every in-flight HTTP request the
@@ -221,68 +212,65 @@ export function buildMcpServer(deps: McpServerDeps): Server {
   // that carries `_meta.progressToken` is bound, and the binding is dropped in `finally`
   // before the result goes back — no notification can follow the response. A failed send
   // (closed transport) is advisory and never fails the call.
-  server.setRequestHandler(
-    CallToolRequestSchema,
-    async (request, extra): Promise<CallToolResult> => {
-      const name = request.params.name;
-      const args: unknown = request.params.arguments ?? {};
-      const progressToken = request.params._meta?.progressToken;
-      const unbind =
-        progressToken === undefined || deps.progress === undefined
-          ? undefined
-          : deps.progress.bind(extra.signal, (update) => {
-              extra
-                .sendNotification({
-                  method: 'notifications/progress',
-                  params: { progressToken, ...update },
-                })
-                .catch(() => undefined);
-            });
-      const confirm = supportsFormElicitation(server.getClientCapabilities())
-        ? confirmChannel((elicit, signal) =>
-            extra.sendRequest(elicit, ElicitResultSchema, {
-              timeout: CONFIRM_TIMEOUT_MS,
-              ...(signal === undefined ? {} : { signal }),
-            }),
-          )
-        : undefined;
-      const signIn = supportsUrlElicitation(server.getClientCapabilities())
-        ? signInChannel(server, (elicit, signal) =>
-            extra.sendRequest(elicit, ElicitResultSchema, { timeout: SIGN_IN_TIMEOUT_MS, signal }),
-          )
-        : undefined;
-      try {
-        const result = await deps.registry.call(name, args, {
-          ports: deps.ports,
-          http: deps.invokerFor(name),
-          signal: extra.signal,
-          ...(deps.resolveCache === undefined ? {} : { resolveCache: deps.resolveCache }),
-          ...(confirm === undefined ? {} : { confirm }),
-          ...(signIn === undefined ? {} : { signIn }),
-        });
-        // Text block and structuredContent are built from the SAME render object
-        // (REND-11 by construction); typed errors stay text-only (schemas cover success).
-        return renderStructuredResult(result);
-      } catch (error) {
-        // Every deterministic failure leaves the registry as a typed XError and renders as
-        // a tool result. Anything else is a wiring bug — let the SDK surface it as a
-        // JSON-RPC internal error rather than disguising it as a tool outcome.
-        if (XError.is(error)) return renderError(error);
-        throw error;
-      } finally {
-        unbind?.();
-      }
-    },
-  );
+  server.setRequestHandler('tools/call', async (request, ctx): Promise<CallToolResult> => {
+    const name = request.params.name;
+    const args: unknown = request.params.arguments ?? {};
+    const progressToken = request.params._meta?.progressToken;
+    const unbind =
+      progressToken === undefined || deps.progress === undefined
+        ? undefined
+        : deps.progress.bind(ctx.mcpReq.signal, (update) => {
+            ctx.mcpReq
+              .notify({
+                method: 'notifications/progress',
+                params: { progressToken, ...update },
+              })
+              .catch(() => undefined);
+          });
+    const confirm = supportsFormElicitation(server.getClientCapabilities())
+      ? confirmChannel((elicit, signal) =>
+          ctx.mcpReq.send(elicit, {
+            timeout: CONFIRM_TIMEOUT_MS,
+            ...(signal === undefined ? {} : { signal }),
+          }),
+        )
+      : undefined;
+    const signIn = supportsUrlElicitation(server.getClientCapabilities())
+      ? signInChannel(server, (elicit, signal) =>
+          ctx.mcpReq.send(elicit, { timeout: SIGN_IN_TIMEOUT_MS, signal }),
+        )
+      : undefined;
+    try {
+      const result = await deps.registry.call(name, args, {
+        ports: deps.ports,
+        http: deps.invokerFor(name),
+        signal: ctx.mcpReq.signal,
+        ...(deps.resolveCache === undefined ? {} : { resolveCache: deps.resolveCache }),
+        ...(confirm === undefined ? {} : { confirm }),
+        ...(signIn === undefined ? {} : { signIn }),
+      });
+      // Text block and structuredContent are built from the SAME render object
+      // (REND-11 by construction); typed errors stay text-only (schemas cover success).
+      return renderStructuredResult(result);
+    } catch (error) {
+      // Every deterministic failure leaves the registry as a typed XError and renders as
+      // a tool result. Anything else is a wiring bug — let the SDK surface it as a
+      // JSON-RPC internal error rather than disguising it as a tool outcome.
+      if (XError.is(error)) return renderError(error);
+      throw error;
+    } finally {
+      unbind?.();
+    }
+  });
 
   // prompts/list + prompts/get (queue Q02) — workflow templates over the tools above, filtered
   // by the same policy view `tools/list` uses. No `listChanged`: the policy is fixed at
   // startup, so the list cannot change within a session. Bad arguments are JSON-RPC
   // InvalidParams errors (prompts have no tool-result channel to carry a typed refusal).
-  server.setRequestHandler(ListPromptsRequestSchema, (): ListPromptsResult => ({
+  server.setRequestHandler('prompts/list', (): ListPromptsResult => ({
     prompts: promptListing(deps.registry),
   }));
-  server.setRequestHandler(GetPromptRequestSchema, (request): GetPromptResult =>
+  server.setRequestHandler('prompts/get', (request): GetPromptResult =>
     renderPrompt(deps.registry, request.params.name, request.params.arguments),
   );
 

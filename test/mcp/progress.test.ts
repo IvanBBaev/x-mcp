@@ -10,10 +10,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { JSONRPCMessage, Progress } from '@modelcontextprotocol/sdk/types.js';
-import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { JSONRPCMessage, Progress } from '@modelcontextprotocol/client';
 
 import { MEDIA_SEGMENT_BYTES } from '../../src/api/endpoints/media.js';
 import { parseConfig } from '../../src/core/config.js';
@@ -166,7 +164,6 @@ test('WP-3.3: an upload with a progressToken streams one notifications/progress 
     // The SDK client sets `_meta.progressToken` itself when `onprogress` is given.
     const result = await client.callTool(
       { name: 'x_media_upload', arguments: { path: VIDEO_PATH } },
-      CallToolResultSchema,
       { onprogress: (p) => updates.push(p) },
     );
     assert.notEqual(result.isError, true);

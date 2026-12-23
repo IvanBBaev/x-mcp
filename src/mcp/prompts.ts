@@ -16,8 +16,8 @@
 // length-capped; an over-long, missing-required or unknown argument is a JSON-RPC
 // `InvalidParams` error, never a silently trimmed or ignored value.
 
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import type { GetPromptResult, Prompt } from '@modelcontextprotocol/sdk/types.js';
+import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
+import type { GetPromptResult, Prompt } from '@modelcontextprotocol/server';
 
 import type { Registry } from '../core/registry.js';
 
@@ -203,7 +203,8 @@ export function promptListing(registry: Registry): Prompt[] {
   }));
 }
 
-const invalid = (message: string): McpError => new McpError(ErrorCode.InvalidParams, message);
+const invalid = (message: string): ProtocolError =>
+  new ProtocolError(ProtocolErrorCode.InvalidParams, message);
 
 /** Validate raw `prompts/get` arguments against the declaration (no trimming, no dropping). */
 function validateArguments(

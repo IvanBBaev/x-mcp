@@ -12,7 +12,7 @@ import { promises as fsp, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 
 import { tokenFileStartupWarnings } from './api/oauth2/filestore.js';
 import { createConfiguredTokenStore } from './api/oauth2/store.js';

@@ -7,17 +7,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import {
-  ElicitRequestSchema,
-  ElicitationCompleteNotificationSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import {} from '@modelcontextprotocol/client';
 import type {
   CallToolResult,
   ClientCapabilities,
   ElicitResult,
-} from '@modelcontextprotocol/sdk/types.js';
+} from '@modelcontextprotocol/client';
 
 import type { LoopbackListen, LoopbackRequest } from '../../src/api/oauth2/signin.js';
 import { parseConfig } from '../../src/core/config.js';
@@ -93,13 +89,13 @@ async function harness(
   const completed: string[] = [];
   if (options.human !== undefined) {
     const human = options.human;
-    client.setRequestHandler(ElicitRequestSchema, (request) => {
+    client.setRequestHandler('elicitation/create', (request) => {
       const params = request.params as Asked;
       asked.push(params);
       return human(params, redirect);
     });
   }
-  client.setNotificationHandler(ElicitationCompleteNotificationSchema, (note) => {
+  client.setNotificationHandler('notifications/elicitation/complete', (note) => {
     completed.push(note.params.elicitationId);
   });
   await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
@@ -123,10 +119,10 @@ async function harness(
 }
 
 async function call(client: Client, name: string, args: object): Promise<CallToolResult> {
-  return (await client.callTool({
+  return await client.callTool({
     name,
     arguments: args as Record<string, unknown>,
-  })) as CallToolResult;
+  });
 }
 
 function errorOf(result: CallToolResult): { kind: string; message: string; sign_in?: string } {

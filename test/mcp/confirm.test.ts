@@ -9,17 +9,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { ElicitRequestSchema, ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import type { TransportSendOptions } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { ProtocolErrorCode, ProtocolError } from '@modelcontextprotocol/client';
+import type { TransportSendOptions } from '@modelcontextprotocol/client';
 import type {
   CallToolResult,
   ClientCapabilities,
   ElicitRequest,
   ElicitResult,
   JSONRPCMessage,
-} from '@modelcontextprotocol/sdk/types.js';
+} from '@modelcontextprotocol/client';
 
 import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
@@ -83,7 +82,7 @@ async function harness(
   const client = new Client({ name: 'confirm-test', version: '0.0.0' }, { capabilities });
   const asked: ElicitRequest['params'][] = [];
   if (answer !== undefined) {
-    client.setRequestHandler(ElicitRequestSchema, (request) => {
+    client.setRequestHandler('elicitation/create', (request) => {
       asked.push(request.params);
       return answer();
     });
@@ -104,10 +103,10 @@ async function harness(
 }
 
 async function call(client: Client, name: string, args: object): Promise<CallToolResult> {
-  return (await client.callTool({
+  return await client.callTool({
     name,
     arguments: args as Record<string, unknown>,
-  })) as CallToolResult;
+  });
 }
 
 function text(result: CallToolResult): string {
@@ -163,7 +162,7 @@ for (const [label, answer, confirmation] of [
   [
     'a client error',
     (): ElicitResult => {
-      throw new McpError(ErrorCode.InternalError, 'the dialog crashed');
+      throw new ProtocolError(ProtocolErrorCode.InternalError, 'the dialog crashed');
     },
     'failed',
   ],
@@ -280,12 +279,29 @@ test('CONFIRM-2: the question is related to its tools/call; an accept is counted
   await h.close();
 });
 
-test('CONFIRM-3: an MCP RequestTimeout from the client maps to "timeout"; the wait is 5 minutes', async () => {
+test('CONFIRM-3: an unanswered dialog maps to "timeout"; the wait is 5 minutes', async (t) => {
   assert.equal(CONFIRM_TIMEOUT_MS, 5 * 60 * 1000);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let settled = false;
+  let settledEarly: boolean | undefined;
+  // The client never answers: the SDK's own request timer has to end the wait.
   const h = await harness(CONFIRM_DM, FORM, () => {
-    throw new McpError(ErrorCode.RequestTimeout, 'Request timed out');
+    setImmediate(() => {
+      t.mock.timers.tick(CONFIRM_TIMEOUT_MS - 1);
+      setImmediate(() => {
+        settledEarly = settled;
+        t.mock.timers.tick(1);
+      });
+    });
+    return new Promise<never>(() => undefined);
   });
-  const error = errorOf(await call(h.client, 'x_dm_send', DM)); // no interceptor: nothing sent
+  const result = await h.client.callTool(
+    { name: 'x_dm_send', arguments: DM },
+    { timeout: 2 * CONFIRM_TIMEOUT_MS }, // the outer call must outlive the dialog
+  );
+  settled = true;
+  assert.equal(settledEarly, false, 'the dialog must stay open until the full wait is over');
+  const error = errorOf(result); // no interceptor: nothing sent
   assert.equal(error.kind, 'policy');
   assert.equal(error.fix, 'agent');
   assert.equal(error.confirmation, 'timeout');

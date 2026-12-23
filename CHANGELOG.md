@@ -199,6 +199,12 @@ development chronology lives in `WORKLOG.md`.
 
 ### Changed
 
+- The server runs on the MCP TypeScript SDK v2 (`@modelcontextprotocol/server` ^2.6.0) instead
+  of `@modelcontextprotocol/sdk` v1. The protocol versions and `tools/list` are unchanged, and
+  the install is about 80 transitive packages smaller (express, hono, cors and jose are gone).
+  Two error replies changed: a `tools/call` with malformed params answers `-32602` (invalid
+  params) instead of `-32603`, and the message of a prompt error no longer starts with
+  `MCP error -32602:`.
 - `x_media_upload` measures a file against the size cap of the `media_category` it is sent
   with. Before, an explicit category was checked against the cap of the sniffed type, so a
   10 MiB GIF sent as `tweet_image` was uploaded although X caps images at 5 MB; it is now

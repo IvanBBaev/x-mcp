@@ -7,9 +7,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 
 import { USAGE_FIELDS } from '../../src/api/endpoints/usage.js';
 import { parseConfig } from '../../src/core/config.js';
@@ -73,10 +72,10 @@ async function harness(env: Record<string, string>, store?: LedgerStore): Promis
 }
 
 async function sendDm(client: Client, dryRun = false): Promise<CallToolResult> {
-  return (await client.callTool({
+  return await client.callTool({
     name: 'x_dm_send',
     arguments: { participant: '777', text: 'hello', ...(dryRun ? { dry_run: true } : {}) },
-  })) as CallToolResult;
+  });
 }
 
 function text(result: CallToolResult): string {
@@ -181,7 +180,7 @@ test('LEDGER-2: through the real composition x_usage_get reports spend_ledger an
     .intercept({ path: '/2/usage/tweets', method: 'GET', query: { 'usage.fields': USAGE_FIELDS } })
     .reply(200, loadFixture<Record<string, unknown>>('usage/usage-tweets.json'));
 
-  const result = (await client.callTool({ name: 'x_usage_get', arguments: {} })) as CallToolResult;
+  const result = await client.callTool({ name: 'x_usage_get', arguments: {} });
   assert.notEqual(result.isError, true, text(result));
   const out = JSON.parse(text(result)) as {
     data: {

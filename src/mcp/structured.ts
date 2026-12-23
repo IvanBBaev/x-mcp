@@ -26,7 +26,7 @@
 // NOT here (T-311 owns them): cancellation generalization (MCP-7) and the parallel-call
 // safety additions (MCP-8) — this module holds no state and adds no seams they need.
 
-import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult, Tool } from '@modelcontextprotocol/server';
 
 import type { ToolResult } from '../core/registry.js';
 

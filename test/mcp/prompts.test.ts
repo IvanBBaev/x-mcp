@@ -5,10 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import type { GetPromptResult } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { ProtocolErrorCode, ProtocolError } from '@modelcontextprotocol/client';
+import type { GetPromptResult } from '@modelcontextprotocol/client';
 
 import { parseConfig } from '../../src/core/config.js';
 import { composeServer } from '../../src/mcp/compose.js';
@@ -76,8 +75,8 @@ async function rejectsInvalid(
   await assert.rejects(
     client.getPrompt({ name, ...(args === undefined ? {} : { arguments: args }) }),
     (error: unknown) => {
-      assert.ok(error instanceof McpError, String(error));
-      assert.equal(error.code, ErrorCode.InvalidParams);
+      assert.ok(error instanceof ProtocolError, String(error));
+      assert.equal(error.code, ProtocolErrorCode.InvalidParams);
       assert.match(error.message, pattern);
       return true;
     },

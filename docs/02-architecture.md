@@ -25,8 +25,10 @@ Identical to the servicenow-mcp-ai family conventions:
 - TypeScript **strict**, ESM (`"type": "module"`), Node ≥ 22 (raised from the family's
   Node 20 floor — `engines` is `>=22`).
 - **Runtime dependencies — exactly two, and this is the authoritative statement for the
-  whole corpus:** `@modelcontextprotocol/sdk` (^1.x, stdio transport) and `zod` (config
-  validation + tool input schemas). Nothing else ships at runtime. **`undici` is *not* a
+  whole corpus:** `@modelcontextprotocol/server` (^2.x, stdio transport) and `zod` (config
+  validation + tool input schemas). Nothing else is declared at runtime; the SDK itself
+  brings `@modelcontextprotocol/core` and `@opentelemetry/api`. The matching
+  `@modelcontextprotocol/client` is a **dev** dependency (tests, context gate). **`undici` is *not* a
   runtime dependency** — Node ≥ 20 bundles it (the server uses the platform HTTP client),
   so `undici` is a **dev** dependency only, pinned for `MockAgent` in tests. Local `.env`
   files are loaded with Node's built-in **`--env-file`** flag (Node ≥ 20.6); **`dotenv`

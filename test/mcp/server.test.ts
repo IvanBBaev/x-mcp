@@ -7,9 +7,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 
 import { z } from 'zod';
 
@@ -77,10 +76,10 @@ async function connect(composition: Composition): Promise<Client> {
 }
 
 async function call(client: Client, name: string, args: object): Promise<CallToolResult> {
-  return (await client.callTool({
+  return await client.callTool({
     name,
     arguments: args as Record<string, unknown>,
-  })) as CallToolResult;
+  });
 }
 
 /** The Phase-1 rendered success payload (docs/02 §5). */
@@ -183,7 +182,10 @@ test('MCP-2: tools/list exposes the registered tools with object input schemas',
       assert.ok(!('$schema' in tool.outputSchema), `${tool.name} outputSchema carries $schema`);
       // Q09 (review 13 c1): `meta` is documented once, not declared per tool; the open root
       // keeps every result (which still carries meta) conforming.
-      assert.ok(!('meta' in (tool.outputSchema.properties ?? {})), `${tool.name} declares meta`);
+      assert.ok(
+        !Object.hasOwn(tool.outputSchema.properties ?? {}, 'meta'),
+        `${tool.name} declares meta`,
+      );
       assert.ok(!('additionalProperties' in tool.outputSchema), `${tool.name} closes the root`);
     }
   }
@@ -345,7 +347,7 @@ test('MCP-2: tools/call round-trips a read tool through the full composed pipeli
   assert.equal(composition.budget.total(), payload.meta.cost_usd);
   // Q09: structuredContent still carries meta, and the SDK client (which validates it against
   // the cached, meta-less outputSchema on every call) accepted it.
-  assert.deepEqual((result.structuredContent as unknown as Rendered).meta, payload.meta);
+  assert.deepEqual((result.structuredContent as Rendered).meta, payload.meta);
 
   mock.assertDone();
   await client.close();
@@ -859,7 +861,7 @@ test('MCP-2: unknown arguments surface as a typed validation tool result, not a 
   const client = await connect(composeFor(mock));
 
   // The low-level adapter must let the REGISTRY validate (ARCH-F2): a bad input renders as
-  // an isError tool result with the `validation` taxonomy, never an McpError -32602 throw.
+  // an isError tool result with the `validation` taxonomy, never a ProtocolError -32602 throw.
   const result = await call(client, 'x_post_get', { ids: ['111'], bogus: true });
   assert.equal(result.isError, true);
   assert.equal(textPayload<RenderedError>(result).error.kind, 'validation');

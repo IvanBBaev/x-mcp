@@ -7,7 +7,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto';
 
-import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import type { Server } from '@modelcontextprotocol/server';
 
 import { createFileAuditSink } from '../api/auditlog.js';
 import { mapHttpError } from '../api/errors.js';

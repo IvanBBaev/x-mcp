@@ -17,9 +17,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 
 import { parseConfig } from '../../src/core/config.js';
 import { composeServer } from '../../src/mcp/compose.js';
@@ -105,10 +104,10 @@ async function connect(composition: Composition): Promise<Client> {
 }
 
 async function call(client: Client, name: string, args: object): Promise<CallToolResult> {
-  return (await client.callTool({
+  return await client.callTool({
     name,
     arguments: args as Record<string, unknown>,
-  })) as CallToolResult;
+  });
 }
 
 /** The Phase-1 rendered success payload (docs/02 §5). */

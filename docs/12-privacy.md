@@ -34,7 +34,9 @@ model).
 | `<X_MCP_BASE_URL>/2/openapi.json` | Nothing. Unauthenticated reachability probe. | Only `doctor --connect`. | No |
 
 There are no other network call sites. The runtime dependency set is two packages —
-`@modelcontextprotocol/sdk` and `zod` — neither of which reports usage.
+`@modelcontextprotocol/server` and `zod` — neither of which reports usage. The SDK depends on
+`@opentelemetry/api`, which is an interface only: it records and sends nothing unless an
+OpenTelemetry provider is registered in the process, and this server never registers one.
 
 **Host-scoping.** The `Authorization` header is attached **only** when the request URL
 matches the configured API origin, and redirects are never followed on token-bearing

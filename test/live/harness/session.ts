@@ -28,9 +28,8 @@
 
 import { randomBytes, randomUUID } from 'node:crypto';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 
 import { createHttpClient } from '../../../src/api/http.js';
 import type { AuthorizationProvider, ErrorMapper } from '../../../src/api/http.js';
@@ -212,10 +211,10 @@ export async function openLiveSession(options: LiveSessionOptions = {}): Promise
   async function raw(tool: string, args: object, spend: LiveSpend): Promise<CallToolResult> {
     // Authorization happens BEFORE the call, and throws — nothing is sent when it refuses.
     guard.authorize({ tool, units: spend.units ?? 1, cost: spend.cost });
-    return (await client.callTool({
+    return await client.callTool({
       name: tool,
       arguments: args as Record<string, unknown>,
-    })) as CallToolResult;
+    });
   }
 
   async function call<T>(tool: string, args: object, spend: LiveSpend): Promise<Rendered<T>> {

@@ -4,7 +4,7 @@
 // (T-201) and the integration facade (T-203) sit on top of it unchanged.
 //
 // Why a subprocess and not a native binding: the runtime dependency set is FROZEN
-// (@modelcontextprotocol/sdk + zod), so `keytar`-style native modules are not available.
+// (@modelcontextprotocol/server + zod), so `keytar`-style native modules are not available.
 // The store therefore shells out to the platform's own secret tool through the injected
 // {@link KeychainRunner} seam — the same "every side effect is a port" stance the rest of
 // the codebase takes, and the reason the tests here never touch a real keychain.

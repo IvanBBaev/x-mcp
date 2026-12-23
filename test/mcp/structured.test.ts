@@ -9,9 +9,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 
 import { createRateLimitTracker } from '../../src/api/ratelimit.js';
 import { parseConfig } from '../../src/core/config.js';
@@ -231,7 +230,7 @@ test('REND-11/T-310: every tool the real composition registers has an outputSche
     assert.deepEqual(schema.required, ['data'], name);
     // Q09 (review 13 c1): `meta` is documented once (docs/03), not declared per tool, and the
     // root stays open so the `meta` every result carries still conforms.
-    assert.ok(!('meta' in (schema.properties ?? {})), `${name} declares meta`);
+    assert.ok(!Object.hasOwn(schema.properties ?? {}, 'meta'), `${name} declares meta`);
     assert.ok(!('additionalProperties' in schema), `${name}: the envelope root must stay open`);
   }
 });
@@ -269,7 +268,7 @@ test('T-310/T-313: schemas are deterministic, JSON-pure, deeply frozen, and budg
   assert.ok(postGet !== undefined);
   assert.ok(Object.isFrozen(TOOL_OUTPUT_SCHEMAS));
   assert.ok(Object.isFrozen(postGet));
-  assert.ok(Object.isFrozen(postGet.properties?.['data']));
+  assert.ok(Object.isFrozen((postGet.properties as Record<string, unknown> | undefined)?.['data']));
   assert.throws(() => {
     (postGet as { type: string }).type = 'array';
   }, TypeError);

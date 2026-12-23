@@ -57,7 +57,7 @@ and no credentials are needed to run the suite.
   `X (Twitter): …`. Toggles use `<noun>_set` with an `action` enum; collection reads use
   `<noun>_list`. A tool is data (a `ToolDef`), not a bespoke handler — see
   [`src/core/tooldef.ts`](src/core/tooldef.ts).
-- **Runtime dependencies stay minimal** — only `@modelcontextprotocol/sdk` and `zod`. Anything
+- **Runtime dependencies stay minimal** — only `@modelcontextprotocol/server` and `zod`. Anything
   else belongs in `devDependencies`.
 - **Cost and policy are load-bearing.** New tools must declare their policy cell, availability
   class, OAuth scopes and cost class, and keep the hand-written design catalog in

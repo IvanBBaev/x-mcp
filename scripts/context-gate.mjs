@@ -178,8 +178,8 @@ async function loadBuild() {
       config: await import(new URL('core/config.js', BUILD).href),
       compose: await import(new URL('mcp/compose.js', BUILD).href),
       policy: await import(new URL('core/policy.js', BUILD).href),
-      Client: (await import('@modelcontextprotocol/sdk/client/index.js')).Client,
-      InMemoryTransport: (await import('@modelcontextprotocol/sdk/inMemory.js')).InMemoryTransport,
+      Client: (await import('@modelcontextprotocol/client')).Client,
+      InMemoryTransport: (await import('@modelcontextprotocol/client')).InMemoryTransport,
     };
   } catch (error) {
     process.stderr.write(

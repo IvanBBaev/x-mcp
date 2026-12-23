@@ -1,10 +1,9 @@
-// zod → JSON-Schema conversion for `tools/list` (T-130). Uses the SDK's own compat
-// converter (zod v4's built-in `toJSONSchema` behind the SDK's version-dispatching
-// wrapper), so no new dependency is introduced and the emitted schemas match what the
-// SDK's high-level server would advertise.
+// zod → JSON-Schema conversion for `tools/list` (T-130), over zod v4's built-in
+// `toJSONSchema`. SDK v2 no longer exports a converter of its own; the two options below are
+// the ones the v1 wrapper passed, so the advertised schemas did not change with the SDK.
 
-import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool } from '@modelcontextprotocol/server';
+import { z } from 'zod';
 
 import type { AnyToolDef } from '../core/tooldef.js';
 
@@ -30,16 +29,15 @@ function stripSafeIntSentinels(node: unknown): void {
 /**
  * The `inputSchema` advertised for one tool. Every catalog tool declares a strict
  * `z.object(...)` input (the registry's parse contract), which is exactly the
- * object-schema shape MCP requires — the casts bridge the SDK's zod-version-erased
- * `AnyObjectSchema` alias, not any real shape difference.
+ * object-schema shape MCP requires — the cast narrows zod's general JSON-Schema type to it.
  */
 export function toolInputSchema(tool: AnyToolDef): Tool['inputSchema'] {
-  const schema = toJsonSchemaCompat(tool.input as Parameters<typeof toJsonSchemaCompat>[0]);
+  const schema = z.toJSONSchema(tool.input, { target: 'draft-7', io: 'input' });
   stripSafeIntSentinels(schema);
   // The converter stamps `"$schema": "http://json-schema.org/draft-07/schema#"` on every
   // input (2,184 B across the catalog). MCP 2025-11-25 makes `$schema` optional and defines
   // the dialect of a schema without one; nothing in these schemas depends on draft-07, and
   // the outputSchemas never carried it, so dropping it is free (review 13 H1).
-  delete (schema as Record<string, unknown>)['$schema'];
+  delete schema.$schema;
   return schema as Tool['inputSchema'];
 }

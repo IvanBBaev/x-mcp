@@ -362,6 +362,15 @@ error. Not verified against X or in any real client yet (H3 has the optional ste
 §7.2). docs/07 SIGNIN-1..7. `tools/list` +0 B (**77,712 B**); model-visible +0 B
 (**40,802 B** of 44,000 B).
 
+**MCP SDK v2 migration shipped 2026-12-24 (queue Q24):** the server moved from
+`@modelcontextprotocol/sdk` v1 to `@modelcontextprotocol/server` 2.6.0; tests and the context
+gate use `@modelcontextprotocol/client` 2.6.0. The protocol stays at 2025-11-25, and
+`tools/list` is byte-identical. Raw stdio traffic was compared between the two builds; two
+error replies differ: malformed `tools/call` params answer -32602 instead of -32603, and a
+prompt error no longer starts with "MCP error -32602:". express, hono, cors and jose left the
+install. Protocol 2026-07-28 is not adopted: a client that asks for it is still negotiated
+down to 2025-11-25.
+
 ---
 
 ## 1.0 acceptance checklist

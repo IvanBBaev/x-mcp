@@ -3,7 +3,7 @@
 // `tools/call` that asked for them.
 //
 // Correlation is by the call's AbortSignal: the SDK hands every request its own signal
-// (`extra.signal`), the registry threads that same object into `ToolContext.signal`, and
+// (`ctx.mcpReq.signal`), the registry threads that same object into `ToolContext.signal`, and
 // the media package echoes it on every progress event. So the adapter binds
 // `signal -> sink` for exactly the lifetime of one `tools/call` that carried a
 // `_meta.progressToken`, and the listener looks the event's signal up. A WeakMap keeps the
