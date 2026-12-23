@@ -30,6 +30,12 @@ import { createKeychainTokenStore } from './keychain.js';
  */
 export interface ConfiguredTokenStoreOptions {
   readonly permissionWarningAlreadyReported?: boolean;
+  /**
+   * The store's own notices (a too-wide token file, the keychain's in-process-only lock), so
+   * they obey `X_MCP_LOG_LEVEL` like every other line (docs/04 §6). Omitted, each backend
+   * falls back to its own single-line JSON stderr writer.
+   */
+  readonly warn?: (message: string) => void;
 }
 
 export function createConfiguredTokenStore(
@@ -40,9 +46,10 @@ export function createConfiguredTokenStore(
 ): ClearableTokenStore | undefined {
   if (config.authMode !== 'oauth2') return undefined;
   if (config.tokenKeychain) {
-    return createKeychainTokenStore(
-      config.profile !== undefined ? { account: config.profile.name } : {},
-    );
+    return createKeychainTokenStore({
+      ...(config.profile !== undefined ? { account: config.profile.name } : {}),
+      ...(options.warn !== undefined ? { warn: options.warn } : {}),
+    });
   }
   if (config.tokenFile !== undefined) {
     return createFileTokenStore({
@@ -52,6 +59,7 @@ export function createConfiguredTokenStore(
       ...(options.permissionWarningAlreadyReported !== undefined
         ? { permissionWarningAlreadyReported: options.permissionWarningAlreadyReported }
         : {}),
+      ...(options.warn !== undefined ? { warn: options.warn } : {}),
     });
   }
   return undefined;

@@ -25,6 +25,7 @@
 // the NEXT refresh attempt gets `invalid_grant` and takes the terminal re-authorize path,
 // so retrying can never double-spend a rotation.
 
+import type { Logger } from '../../core/log.js';
 import type { Clock, Dispatcher, TokenStore } from '../../core/ports.js';
 import { XError, authError, networkError } from '../../core/errors.js';
 import type { EndpointInvoker, XApiRequest } from '../../core/tooldef.js';
@@ -58,6 +59,11 @@ export interface FetchRefreshHttpOptions {
   readonly clientSecret?: string;
   /** Injectable like api/http's (undefined in production → default dispatcher, CFG-7). */
   readonly dispatcher?: Dispatcher;
+  /**
+   * One request line per refresh POST (docs/04 §6): method, `/2/oauth2/token`, status,
+   * latency and the sanitized OAuth error code — never the form, a header or a token.
+   */
+  readonly requestLog?: { readonly logger: Logger; readonly clock: Clock };
 }
 
 /**
@@ -101,10 +107,35 @@ export function createFetchRefreshHttp(options: FetchRefreshHttpOptions): Refres
     };
     if (options.dispatcher !== undefined) init.dispatcher = options.dispatcher;
 
+    const log = options.requestLog;
+    const startedAt = log?.clock.now() ?? 0;
+    const logLine = (
+      status: number | null,
+      outcome: 'ok' | 'http_error' | 'network' | 'timeout',
+      extra: { error?: unknown; oauthError?: string } = {},
+    ): void => {
+      if (log === undefined) return;
+      try {
+        log.logger.request({
+          method: 'POST',
+          path: TOKEN_ENDPOINT_PATH,
+          status,
+          ms: log.clock.now() - startedAt,
+          outcome,
+          ...extra,
+        });
+      } catch {
+        // Logging never fails a refresh.
+      }
+    };
+
     let response: Response;
+    let text: string;
     try {
       response = await fetch(url, init);
+      text = await response.text();
     } catch (err) {
+      logLine(null, isTimeout(err) ? 'timeout' : 'network', { error: err });
       if (isTimeout(err)) {
         // Ambiguous mid-flight timeout: X may or may not have rotated server-side. The
         // stored tokens are unchanged locally, so retrying is safe — a rotation we never
@@ -117,8 +148,9 @@ export function createFetchRefreshHttp(options: FetchRefreshHttpOptions): Refres
       throw err; // machine.ts wraps non-XError transport failures as retryable `network`
     }
 
-    const body = tryParseJson(await response.text());
+    const body = tryParseJson(text);
     if (response.status >= 200 && response.status < 300) {
+      logLine(response.status, 'ok');
       // Tolerant extraction (the machine validates and fails closed on a 200 without a
       // usable access token itself): unusable fields are simply absent from the result.
       const record =
@@ -141,6 +173,11 @@ export function createFetchRefreshHttp(options: FetchRefreshHttpOptions): Refres
     // (REND-7 discipline, same as authorize.ts); the description rides only in error DATA.
     const errorCode = readOAuthErrorCode(body);
     const description = readOAuthErrorDescription(body);
+    logLine(
+      response.status,
+      'http_error',
+      errorCode === undefined ? {} : { oauthError: errorCode },
+    );
     return {
       ok: false,
       status: response.status,

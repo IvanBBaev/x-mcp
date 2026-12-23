@@ -32,6 +32,7 @@ import { createInterface } from 'node:readline';
 
 import type { Clock, Dispatcher, Random, Sleep, TokenPair, TokenStore } from '../core/ports.js';
 import { XError, apiError, authError, networkError, validationError } from '../core/errors.js';
+import type { Logger } from '../core/log.js';
 
 // --- Constants -----------------------------------------------------------------------
 
@@ -684,12 +685,24 @@ async function persistAndReport(deps: AuthorizeDeps, exchanged: ExchangeResult):
 // `dispatcher` option (same derivation as core/ports and api/http; no undici import).
 type FetchInit = NonNullable<Parameters<typeof fetch>[1]>;
 
+/** The request-log seam of {@link createFetchTokenExchangeHttp} (docs/04 §6). */
+export interface TokenExchangeLog {
+  readonly logger: Logger;
+  readonly clock: Clock;
+}
+
 /**
  * Production {@link TokenExchangeHttp} over global `fetch`. The dispatcher stays
  * injectable exactly like api/http's (undefined in production → the default dispatcher,
- * which ignores proxy env vars, CFG-7); redirects are never followed.
+ * which ignores proxy env vars, CFG-7); redirects are never followed. With `requestLog`,
+ * each POST — the `authorize` code exchange and each `revoke` call alike — writes one line:
+ * method, the endpoint's path, status, latency and the sanitized OAuth error code. The form
+ * (code, verifier, tokens) and the headers (client credentials) never reach it.
  */
-export function createFetchTokenExchangeHttp(dispatcher?: Dispatcher): TokenExchangeHttp {
+export function createFetchTokenExchangeHttp(
+  dispatcher?: Dispatcher,
+  requestLog?: TokenExchangeLog,
+): TokenExchangeHttp {
   return async (url, form, headers) => {
     const init: FetchInit = {
       method: 'POST',
@@ -703,9 +716,43 @@ export function createFetchTokenExchangeHttp(dispatcher?: Dispatcher): TokenExch
       signal: AbortSignal.timeout(EXCHANGE_TIMEOUT_MS),
     };
     if (dispatcher !== undefined) init.dispatcher = dispatcher;
-    const response = await fetch(url, init);
-    const text = await response.text();
-    return { status: response.status, body: tryParseJson(text) };
+    const startedAt = requestLog?.clock.now() ?? 0;
+    const log = (status: number | null, error: unknown, body: unknown): void => {
+      if (requestLog === undefined) return;
+      try {
+        const ok = status !== null && status >= 200 && status < 300;
+        const oauthError = ok ? undefined : readOAuthErrorCode(body);
+        requestLog.logger.request({
+          method: 'POST',
+          path: new URL(url).pathname,
+          status,
+          ms: requestLog.clock.now() - startedAt,
+          outcome: ok
+            ? 'ok'
+            : status === null
+              ? isTimeout(error)
+                ? 'timeout'
+                : 'network'
+              : 'http_error',
+          ...(error !== undefined ? { error } : {}),
+          ...(oauthError !== undefined ? { oauthError } : {}),
+        });
+      } catch {
+        // Logging never fails the exchange.
+      }
+    };
+    let response: Response;
+    let text: string;
+    try {
+      response = await fetch(url, init);
+      text = await response.text();
+    } catch (err) {
+      log(null, err, undefined);
+      throw err;
+    }
+    const body = tryParseJson(text);
+    log(response.status, undefined, body);
+    return { status: response.status, body };
   };
 }
 
@@ -876,6 +923,15 @@ function browserCommand(
 
 function isSet(value: string | undefined): boolean {
   return value !== undefined && value !== '';
+}
+
+// AbortSignal.timeout aborts with a DOMException named 'TimeoutError'; fetch surfaces it
+// directly or as the `cause` of its own TypeError — same detection as api/http's.
+function isTimeout(err: unknown): boolean {
+  const name = (value: unknown): unknown =>
+    typeof value === 'object' && value !== null ? (value as { name?: unknown }).name : undefined;
+  if (name(err) === 'TimeoutError') return true;
+  return err instanceof Error && name(err.cause) === 'TimeoutError';
 }
 
 // Tolerant JSON parse for token-endpoint bodies (same discipline as api/http, NET-1):

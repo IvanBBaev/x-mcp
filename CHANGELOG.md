@@ -29,6 +29,20 @@ development chronology lives in `WORKLOG.md`.
   without `media_category` is unchanged. The upload stays in the `write:content` cell; the
   send still needs `write:dm`, which no preset grants. It costs +253 B of
   `tools/list`, which now stands at 77,712 of 80,000 B (model-visible 40,802 of 44,000 B).
+- The stderr log layer (docs/04 §6). **Default runs now print one JSON line per X HTTP
+  request on stderr**: at the default `X_MCP_LOG_LEVEL=info` each request (every attempt,
+  including the OAuth token-endpoint refresh and the `authorize`/`revoke` exchanges) writes
+  `{"ts","level":"info","msg":"X API request","method","path","status","ms"}`; set
+  `X_MCP_LOG_LEVEL=error` to keep only failed requests or `silent` for nothing. The level now
+  means what it says: `error` writes only error lines (failed requests, the write-audit
+  failure) and drops the startup warnings; `debug` adds the attempt number, rate-limit bucket,
+  X's `request_id` and the `x-rate-limit-*` numbers. Paths are route templates
+  (`/2/users/by/username/:username`, `/2/users/:id/likes/:id`); query strings, bodies,
+  headers, tokens, handles and post or DM text are never logged at any level, errors are
+  reduced to their kind and system code, and the §6 redaction pattern set plus the configured
+  bearer token and client secret are scrubbed from every line as defence in depth. The token
+  store's notices now obey the level too. stdout stays JSON-RPC only, and a failing log write
+  never fails a tool call. No tool or schema change (0 B `tools/list`).
 - CLI `revoke` and `spend`. `x-mcp-ai revoke` revokes the stored OAuth 2.0 refresh and access
   tokens at X (`POST /2/oauth2/revoke`, fact-checked against docs.x.com) and deletes them from
   the token file or OS keychain entry the server reads, all under the token store's refresh

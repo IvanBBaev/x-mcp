@@ -598,9 +598,10 @@ credits, not tiers, for post-2026-02-06 developers.)*
   — 10, the smallest X default and the largest per-endpoint minimum — because the API's
   own default is 100 on the social-graph, engagement and list endpoints and would breach
   the cap (`rawMaxResults`).
-  The cap is applied silently: there is **no log layer** in the shipped server (§6 of
-  docs/04), so "a warning is logged" — the original wording — described a sink that does
-  not exist, and a per-result note would have had to ride on `data`, breaking the
+  The cap is applied silently. The original wording, "a warning is logged", predates the log
+  layer and named a sink the operator rarely watches; the Q22 log layer (§6 of docs/04) records
+  requests, not tool arguments, so the cap writes no line either. A per-result note would
+  have had to ride on `data`, breaking the
   byte-for-byte guarantee this rule exists to give (T-320 F10). What a `raw` read *does*
   always carry is the REND-6 untrusted-content warning, on `summary` (see `rawSummary`).
 
@@ -1297,3 +1298,73 @@ read-only report over the Q15 ledger and the Q16 audit file; it never calls X.
   An unreadable audit file is reported by error code only (never the path) and exits 1.
   `--json` prints one object `{ledger, audit}` (`null` for a part that is off; `{note}` for an
   unreadable audit). Any other argument prints the usage line and exits 1.
+
+## 26. LOG — The stderr log layer *(Q22, Phase 4)*
+
+`[Q22]` = the Q22 item: the log layer [04-security.md](04-security.md) §6 specifies
+(`core/log.ts`, wired through the `LogSink` port). No MCP surface change (0 B `tools/list`).
+
+- **LOG-1 — The level matrix** `P3` `[Q22]`
+  `X_MCP_LOG_LEVEL` is a threshold over line severities: `silent` writes nothing, `error` only
+  `error` lines, `info` (the default) `error`, `warn` and `info` lines, `debug` every line. A
+  request line is `info` for a 2xx or a cancellation and `error` for every other outcome, so
+  `error` still shows each failed request. Startup and runtime notices are `warn`; the write
+  audit's append failure is `error`. The CFG-5 `fatal:` line is outside the layer and printed
+  at every level.
+
+- **LOG-2 — The line format** `P3` `[Q22]`
+  Every line is one JSON record `{"ts","level","msg", ...fields}` in that key order, ending in
+  one newline, with `ts` from the injected clock. A request line at `info` carries exactly
+  `method`, `path`, `status` (`null` without a response) and `ms`; a failure adds `outcome`,
+  the sanitized error fields and the token endpoint's sanitized `oauth_error`; `debug` adds
+  `attempt`, `max_attempts`, `bucket`, `request_id`, `rate_limit_limit`/`_remaining`/`_reset`
+  and, on a retried attempt, `retry` and `wait_ms`. Reserved or malformed field keys are
+  dropped; a string field is cut at 2,000 characters.
+
+- **LOG-3 — Paths are route templates** `P3` `[Q22]`
+  The logged `path` is the request path with its query and fragment removed, every segment
+  outside the route literals replaced by `:id`, and the segment after `username` replaced by
+  `:username` — even when the handle is all digits or equals a route literal. Every literal of
+  every endpoint path the server calls survives templating.
+
+- **LOG-4 — Redaction pattern set** `P3` `[Q22]`
+  `msg` and every string field are redacted: `Bearer`/`Basic` credentials (prose such as
+  "bearer token" survives); the §6 credential parameters as `key=value` in plain, `%3D` and
+  `%253D` forms and as JSON pairs (a key that merely ends in a credential name, such as
+  `barcode`, is not one); the X app-only bearer shape; and the configured bearer token and
+  client secret by exact value, plain and URL-encoded.
+
+- **LOG-5 — Errors are sanitized** `P3` `[Q22]`
+  An error on a line is reduced to its `XError` kind (or constructor name) and the first
+  well-formed system code on its cause chain. Messages, stacks, embedded request headers and
+  options are never logged.
+
+- **LOG-6 — Logging never fails a call** `P3` `[Q22]`
+  A sink or clock that throws is swallowed by the logger; the HTTP client, the token-endpoint
+  adapters and a whole tool call through the composition succeed regardless. The entrypoint
+  ignores asynchronous stderr `error` events.
+
+- **LOG-7 — One line per X request attempt** `P3` `[Q22]`
+  api/http writes one line per attempt: a retried GET writes two (the first with `retry`), a
+  write one. A refused redirect, a non-JSON success, an oversized body, a transport failure
+  and a timeout each get their own `outcome`. Handles, query parameters, display names, post
+  text, X error text and the Authorization token never appear. Without the seam nothing is
+  logged.
+
+- **LOG-8 — Sentinel: no secret or content reaches a line** `P3` `[Q22]`
+  Through the real composition at `debug`, with a distinct marker in the access and refresh
+  tokens, the client secret, the app-only bearer, a handle, a search query, post and DM text,
+  display names, bios, X error text and a transport error message, no log line contains any
+  marker or a query string — on 2xx, 4xx, 5xx and transport-failure paths, in user and
+  app-only modes.
+
+- **LOG-9 — The OAuth endpoints follow the same rules** `P3` `[Q22]`
+  The refresh POST to `/2/oauth2/token` (rotation and refusal), the `authorize` code exchange
+  and each `revoke` POST write one request line with the endpoint path, status and latency, and
+  on refusal the sanitized `oauth_error` code. The form (code, verifier, tokens), the client
+  credentials and the free-form `error_description` never appear.
+
+- **LOG-10 — stdout stays pure with request lines on** `P3` `[Q22]`
+  A spawned server at `debug` that makes a real (failing) X request writes only JSON-RPC
+  frames to stdout and only JSON records to stderr, with the route template and neither the
+  query nor the bearer token.

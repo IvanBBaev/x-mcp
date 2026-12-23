@@ -219,7 +219,7 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_ALLOW_INSECURE_BASE_URL` | `0` | | `1` → permit a non-`x.com` base URL (testing only). |
 | `X_MCP_ALLOW_PROXY` | `0` | | `1` → silence the startup warning when Node env proxying (`NODE_USE_ENV_PROXY=1` / `--use-env-proxy`) sends requests through a proxy var. |
 | `X_MCP_TIMEOUT_MS` | `30000` | | Per-request timeout, milliseconds. |
-| `X_MCP_LOG_LEVEL` | `info` | | `silent` \| `error` \| `info` \| `debug`. |
+| `X_MCP_LOG_LEVEL` | `info` | | `silent` \| `error` \| `info` \| `debug`. stderr only: `info` writes one JSON line per X request (method, route template, status, ms), `error` only failed requests, `debug` adds rate-limit detail. Never tokens, queries or content. |
 
 Any other `X_MCP_*` variable is ignored with a startup warning — that is the typo detector.
 Every fatal configuration error names the variable at fault.

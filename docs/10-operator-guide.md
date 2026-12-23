@@ -552,6 +552,15 @@ read [12-privacy.md](12-privacy.md) before enabling this.
 `X_MCP_HIDE_DENIED=1` drops policy-denied tools from `tools/list` entirely — smaller
 context, at the cost of the self-documenting "(disabled by policy …)" annotation.
 
+`X_MCP_LOG_LEVEL` sets what reaches stderr (the client's MCP log), as single-line JSON
+([04-security.md](04-security.md) §6). At the default `info` every X HTTP request writes one
+line — method, route template (`/2/users/by/username/:username`), status, milliseconds — plus
+the startup notices; `error` keeps only failed requests; `debug` adds the attempt number,
+rate-limit bucket, X's request id and the `x-rate-limit-*` numbers; `silent` writes nothing
+but the `fatal:` startup line. No level ever logs a query string, a body, a header, a token,
+a handle or any post or DM text. The `authorize` and `revoke` commands log their token-endpoint
+requests the same way.
+
 **Media uploads** are default-deny: `x_media_upload` refuses every file unless
 `X_MCP_MEDIA_DIR` is set and the file's `realpath` is inside it.
 

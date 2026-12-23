@@ -60,7 +60,9 @@ shown by `doctor`. If your API traffic is going somewhere unexpected, the server
 - **Masked in diagnostics.** `doctor` runs every line it prints through a redactor built
   from the current environment, so pasting its output into an issue is safe.
 - **Not in logs.** The server logs to stderr only; it opens no log file (the opt-in write
-  audit, §5, holds no credentials).
+  audit, §5, holds no credentials). Its request lines carry the method, a route template,
+  status and latency — never a token, a query string, a body, a handle or any post or DM text
+  ([04-security.md](04-security.md) §6).
 - **Your responsibility:** the token file is a live credential for the linked X account.
   Keep it out of cloud-synced folders (`doctor` warns), out of backups you would not trust
   with a password, and out of version control.

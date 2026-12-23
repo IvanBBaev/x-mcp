@@ -171,6 +171,60 @@ test('MCP-1: a round trip through the real CJS bin at the most verbose log level
   assert.equal(stderr(), '', `unexpected stderr at debug log level: ${stderr()}`);
 });
 
+test('LOG-10/MCP-1: an X request at debug writes JSON request lines to stderr and nothing to stdout', async () => {
+  // A real tools/call whose X request cannot connect (a closed local port behind the dev-only
+  // base-URL flag), so the request path runs end to end in a real process: every stdout line
+  // stays a JSON-RPC frame, and every stderr line is one JSON record that carries the route
+  // template but neither the query nor the configured bearer token.
+  const bearer = 'SENTINELspawnBEARER0201';
+  const query = 'SENTINELspawnQUERY0202';
+  const child = spawnServer(
+    ['serve'],
+    {
+      X_MCP_AUTH_MODE: 'app-only',
+      X_MCP_BEARER_TOKEN: bearer,
+      X_MCP_BASE_URL: 'https://127.0.0.1:1',
+      X_MCP_ALLOW_INSECURE_BASE_URL: '1',
+      X_MCP_LOG_LEVEL: 'debug',
+    },
+    BIN,
+  );
+  const stderr = collect(child.stderr);
+  const reader = lineReader(child.stdout);
+
+  child.stdin.write(frame(INITIALIZE));
+  await responseWithId(reader, 1);
+  child.stdin.write(frame({ jsonrpc: '2.0', method: 'notifications/initialized' }));
+  child.stdin.write(
+    frame({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'x_search_recent', arguments: { query } },
+    }),
+  );
+  await responseWithId(reader, 2);
+  child.stdin.end();
+  const [code] = (await once(child, 'exit')) as [number | null];
+  assert.equal(code, 0);
+
+  for (const line of reader.lines) {
+    const message = JSON.parse(line) as { jsonrpc?: string };
+    assert.equal(message.jsonrpc, '2.0', `non-protocol bytes on stdout: ${line}`);
+  }
+  const errLines = stderr().trim().split('\n');
+  const records = errLines.map((line) => JSON.parse(line) as Record<string, unknown>);
+  const requests = records.filter((record) => record.msg === 'X API request');
+  assert.ok(requests.length >= 1, `expected a request line, got: ${stderr()}`);
+  for (const request of requests) {
+    assert.equal(request.path, '/2/tweets/search/recent');
+    assert.equal(request.status, null);
+    assert.equal(request.level, 'error');
+  }
+  assert.ok(!stderr().includes(bearer), 'the bearer token reached stderr');
+  assert.ok(!stderr().includes(query), 'the search query reached stderr');
+});
+
 test('MCP-3: stdin EOF flushes a large buffered response instead of truncating it', async () => {
   // Regression (found by the T-316 compatibility probe). The test above reads each frame as
   // it arrives, which keeps stdout drained and so can never see this: the failure needs a

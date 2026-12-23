@@ -43,7 +43,7 @@ the section that specifies the control).
 | # | Threat | Vector | Mitigation |
 |---|---|---|---|
 | T1 | Token theft from disk | Token file readable by other users/processes | Token file created `0600`; the store warns if perms are wider and **refuses** a group/other-writable token dir (§4.2); `x-mcp-ai doctor` re-stats the path and mode on demand. `x_auth_status` reports the **backend** (`file` / `keychain` / `env`) and deliberately *not* the path or the mode — a tool result lands in the model's context, an absolute path carries the operator's home layout (docs/12), and a mode read once at startup would be reported as current long after it stopped being (T-320 F10). OS-keychain backend via `X_MCP_TOKEN_KEYCHAIN=1` keeps the token off the filesystem entirely (macOS `security`, Linux `secret-tool`) — the secret travels on the child's stdin, never in argv, so it is not exposed to `ps`, and the backend fails closed rather than degrading to a store that would forget a rotated refresh token |
-| T2 | Token leak via logs/output | Tokens echoed into MCP results or stderr | Tokens never enter tool results; `auth_status` shows scopes and user, never token material. **As shipped there is no log layer at all** (§6) — that absence, not redaction, is what closes the logging half; the redaction rules in §6 bind the first code that writes a log line |
+| T2 | Token leak via logs/output | Tokens echoed into MCP results or stderr | Tokens never enter tool results; `auth_status` shows scopes and user, never token material. The stderr log layer (§6, Q22) closes the logging half by construction: a request line is built only from the method, a route template, the status, latency and header-derived numbers, and an error only from its kind, name and system code — so no line is ever built from a token, a query, a body or a header. The §6 redaction pattern set (plus the configured bearer token and client secret by value) runs over every line as defence in depth, and the OAuth token and revoke endpoints follow the same rules; sentinel tests prove it on success and error paths (docs/07 LOG-8/9) |
 | T3 | Refresh-rotation race → account lockout | Two server processes sharing one `X_MCP_TOKEN_FILE`; crash between refresh and persist | Persist-before-use (atomic tmp+rename, `0600`); single-flight refresh; **reload the token file under the lock before refreshing and adopt an on-disk rotated pair** (AUTH-3/4); on 401-after-refresh **fail closed** with a re-authorize instruction — never loop. Stale lock is **never** broken into a second refresh (§4.1/§4.2). See finding F1 |
 | T4 | Prompt-injected agent posts/DMs on attacker's behalf | Malicious text in a fetched post/DM steers the model into `post_create`/`dm_send` | Two-axis policy (§3): default preset is read-only and excludes `read:dm`; DM writes require an explicit opt-in cell (never a preset); destructive class separated; least-privilege via per-cell overrides. **The policy model is the real control — content marking (§5) is not** |
 | T5 | Accidental mass actions / spam | Agent loops a write tool | One batch write only — `x_thread_create` (up to 25 posts per call, priced per post); every other write is single-target; policy classes make write bursts visible; opt-in `X_MCP_WRITE_LIMITS` caps writes per UTC hour/day and `X_MCP_CONFIRM_WRITES` asks the human before each covered write; Automation-Rules stance in catalog "Deliberate omissions" |
@@ -359,40 +359,61 @@ result — then states plainly what these controls do **not** do.
 
 ## 6. Logging & privacy rules
 
-> **Status as shipped (T-320 F5, 2026-08-07): there is no log layer.** This section
-> describes a design that 1.0 does not implement, and it is kept as the contract any future
-> logging must satisfy — not as a description of current behaviour. What actually exists:
-> the composition root writes startup and runtime **notices** to stderr as single-line JSON
-> `{"ts","level","msg"}` (`core/log.ts`; the `fatal:` startup line stays plain text), and `X_MCP_LOG_LEVEL` (`silent` | `error` | `info` |
-> `debug`) gates only that — `silent` suppresses them, and `error`/`info`/`debug` are today
-> indistinguishable from one another. No request line, no latency, and therefore no
-> redaction pass either. That is why T2 in §2 is rated *mitigated*: not
-> because secrets are redacted, but because **no code path constructs a log line from a
-> secret — there are no request logs at all**. The redaction pattern set, the undici
-> error-object stripping and the query-string rule below are all unimplemented, and every
-> one of them becomes mandatory the moment a log line is first written. Nothing in this
-> section may be cited as a control that exists today.
+> **Status (Q22, 2026-12-23): implemented.** `core/log.ts` is the log layer; the composition
+> root wires its sink to `process.stderr`. Before Q22 only startup notices existed and this
+> section was a contract with no code behind it (T-320 F5); every rule below is now enforced
+> and tested (docs/07 §26 LOG-1–LOG-10).
 
-- **stderr only** (stdout is the MCP wire), single-line JSON, levels via `X_MCP_LOG_LEVEL`.
-  `info` default logs lifecycle + method/path/status/latency.
-- **Never logged at any level**: request/response bodies, DM text, tokens, full post text,
-  bios, and display names (post *ids* are fine).
+- **stderr only** (stdout is the MCP wire at every level, MCP-1/LOG-10), single-line JSON
+  `{"ts","level","msg", ...fields}` in that key order. The CFG-5 `x-mcp-ai: fatal:` startup
+  line stays plain text.
+- **Levels via `X_MCP_LOG_LEVEL`** (`silent` | `error` | `info` | `debug`, default `info`) are a
+  threshold over line severities `error` > `warn` > `info` > `debug`: `silent` writes nothing,
+  `error` only `error` lines, `info` everything but `debug`, `debug` everything. Startup and
+  runtime notices (CFG-6/8/9, AUTH-12, PLAT-2, the keychain lock notice, the confirm fallback)
+  are `warn`; the write-audit append failure is `error`.
+- **One line per X HTTP request** — every attempt, so a retried GET writes two — from api/http,
+  the OAuth refresh POST (`/2/oauth2/token`) and the CLI `authorize`/`revoke` exchanges. `info`:
+  `method`, `path`, `status` (`null` when no response arrived), `ms`; a failure adds `outcome`
+  (`http_error`, `redirect`, `network`, `timeout`, `oversize`, `invalid_body`, `cancelled`), the
+  sanitized error (`error_kind` / `error_name` / `error_code`) and, from the token endpoint, the
+  sanitized `oauth_error` code. `debug` adds `attempt`, `max_attempts`, `bucket` (the rate-limit
+  key), `request_id` (X's 16-hex `x-request-id`), `rate_limit_limit` / `_remaining` / `_reset`,
+  and `retry` / `wait_ms` on an attempt that is retried. A 2xx and a cancellation are `info`
+  lines; every other outcome is an `error` line. The `doctor --connect` probe reports through
+  its own output, not the log layer.
+- **Paths are route templates.** Every segment outside the fixed set of route literals becomes
+  `:id`, and the segment after `username` becomes `:username` (a handle is third-party text and
+  can be any word): `/2/users/by/username/:username`, `/2/users/:id/likes/:id`. The query string
+  and fragment are never logged at any level — they carry search terms, handles and ids
+  (REND-7). A route added later degrades to `:id` segments rather than leaking.
+- **Never logged at any level**: request/response bodies, query strings, headers, tokens, DM
+  text, post text, bios, display names, handles and search terms (post *ids* would be allowed;
+  the template drops them anyway).
 - **Primary control: never construct log lines from secrets.** Redaction below is
   defense-in-depth, not the first line of defense.
-- **Redaction pattern set (expanded, F11).** Beyond `Bearer …`/`oauth_token=`, redact:
-  `refresh_token`, `access_token`, `code`, `code_verifier`, `client_secret`, raw
-  authorization codes, OAuth1 HMAC signatures (`oauth_signature`), and URL-encoded token
-  forms of all of the above.
+- **Redaction pattern set (expanded, F11)**, applied to `msg` and every string field:
+  `Bearer …`/`Basic …` credentials; `refresh_token`, `access_token`, `code`, `code_verifier`,
+  `client_secret`, `token` (the revoke form), `id_token`, `password`, the OAuth1 names
+  (`oauth_token`, `oauth_token_secret`, `oauth_signature`, `oauth_verifier`) and the
+  `X_MCP_BEARER_TOKEN` / `X_MCP_CLIENT_SECRET` env names as `key=value` — plain, `%3D` and
+  `%253D` (URL-encoded) forms and quoted values — and as JSON pairs; anything shaped like an X
+  app-only bearer token; and the configured bearer token and client secret by exact value
+  (plain and URL-encoded).
 - **Sanitize error objects before logging.** undici error objects frequently embed the
-  outbound request headers (including `Authorization`) — strip request headers from any
-  error before it is logged, so a verbatim error dump cannot leak the token.
-- **Strip the request query string** from `debug`-path logs — it can carry search terms
-  and ids (third-party content, REND-7).
+  outbound request headers (including `Authorization`), and an X error message can quote
+  third-party text. An error is therefore reduced to its `XError` kind or constructor name and
+  the first well-formed system code on its cause chain; messages, stacks, headers and request
+  options are never logged.
+- **A failing log write never fails a tool call**: the logger swallows sink and format errors,
+  and the entrypoint ignores asynchronous stderr `error` events (a closed pipe).
 - **The write audit is not a log layer.** `X_MCP_AUDIT_FILE` (Q16, opt-in) records one line
   per write-tool call in an operator-chosen file — never on stdout or stderr — and obeys the
   never-logged rule above by construction: only the tool, policy cell, outcome, error class,
   cost, `action` and digit-only ids pass its filter, never text, handles, URLs, names,
   paths or tokens ([07 §22](07-corner-cases.md) AUDIT-3).
+- **No MCP `logging` capability.** Log lines go to the operator's stderr only; nothing is sent
+  to the client as `notifications/message`, where it would enter the model's context.
 - No telemetry, no phone-home. The `npm audit` gate in `check` guards the supply chain; the
   runtime dependency surface is kept deliberately small (canonical list in
   [02-architecture.md](02-architecture.md)).
