@@ -923,6 +923,29 @@ test('x_post_create: paid_partnership true rides the body; false is omitted from
   assert.equal(xPostCreate.input.safeParse({ text: 'x', paid_partnership: 'yes' }).success, false);
 });
 
+test('POST-13: x_post_create made_with_ai true rides the body; false is omitted from the wire', async () => {
+  for (const [flag, expected] of [
+    [true, { text: 'post', media: { media_ids: ['900'] }, made_with_ai: true }],
+    [false, { text: 'post', media: { media_ids: ['900'] } }],
+  ] as const) {
+    const mock = mockHttp();
+    const body = captureBody();
+    mock.pool
+      .intercept({ path: '/2/tweets', method: 'POST', body: body.matcher })
+      .reply(201, { data: { id: '701', text: 'post' } });
+
+    const input = xPostCreate.input.parse({ text: 'post', media_ids: ['900'], made_with_ai: flag });
+    await xPostCreate.handler(input, contextFor(mock));
+    assert.deepEqual(JSON.parse(body.get()), expected);
+
+    mock.assertDone();
+    await mock.close();
+  }
+  // A boolean, never a string; and not refused without media — X documents no such rule.
+  assert.equal(xPostCreate.input.safeParse({ text: 'x', made_with_ai: 'yes' }).success, false);
+  assert.equal(xPostCreate.input.safeParse({ text: 'x', made_with_ai: true }).success, true);
+});
+
 test('x_post_create: a malformed reply_to_id or quote_id rejects before the budget charge or any HTTP', async () => {
   const { reg, budgetChecks } = chargeCountingRegistry(xPostCreate);
   await assert.rejects(
@@ -1506,6 +1529,151 @@ test('COST-4: the cost resolver prices the thread as the sum of each post’s ow
   // All-URL thread: every post prices at the URL rate.
   const allUrls = threadCostFor(['see https://a.example', 'see https://b.example']);
   assert.equal(allUrls.usd, 0.4);
+});
+
+test('POST-12: a thread mixes bare-text and {text, media_ids, made_with_ai} posts; bare text sends the old body', async () => {
+  const mock = mockHttp();
+  const bodies = [captureBody(), captureBody(), captureBody()];
+  for (const [i, body] of bodies.entries()) {
+    mock.pool
+      .intercept({ path: '/2/tweets', method: 'POST', body: body.matcher })
+      .reply(201, { data: { id: String(500 + i), text: 't' } });
+  }
+
+  const input = xThreadCreate.input.parse({
+    posts: [
+      { text: 'one', media_ids: ['900', '901'], made_with_ai: true },
+      'two',
+      { text: 'three', media_ids: ['902'], made_with_ai: false },
+    ],
+  });
+  const out = await xThreadCreate.handler(input, contextFor(mock));
+
+  assert.deepEqual(JSON.parse(bodies[0]!.get()), {
+    text: 'one',
+    media: { media_ids: ['900', '901'] },
+    made_with_ai: true,
+  });
+  // A bare string is byte-for-byte the pre-Q20 body: text plus the reply reference only.
+  assert.deepEqual(JSON.parse(bodies[1]!.get()), {
+    text: 'two',
+    reply: { in_reply_to_tweet_id: '500' },
+  });
+  // made_with_ai is per post: false (or absent) is omitted, it never spreads thread-wide.
+  assert.deepEqual(JSON.parse(bodies[2]!.get()), {
+    text: 'three',
+    reply: { in_reply_to_tweet_id: '501' },
+    media: { media_ids: ['902'] },
+  });
+  assert.equal((out.data as { ok: boolean }).ok, true);
+
+  mock.assertDone();
+  await mock.close();
+});
+
+test('POST-12: every thread post is validated before the first is sent — media, keys, text', async () => {
+  // Each refusal is matched as the registry renders it (`<path>: <message>`). zod reports a
+  // post that fails only inside the object form either at the post (the union message names
+  // the field) or at the field itself; both name the post index and the failing field.
+  const bad: [unknown[], RegExp][] = [
+    // Five media ids on the LAST post: refused although posts 1-2 are fine.
+    [
+      ['a', 'b', { text: 'c', media_ids: ['1', '2', '3', '4', '5'] }],
+      /^posts\.2\b.*media_ids.*Too big/,
+    ],
+    [['a', { text: 'b', media_ids: [] }], /^posts\.1\b.*media_ids.*Too small/],
+    [['a', { text: 'b', media_ids: [''] }], /^posts\.1\b.*media_ids\.0.*Too small/],
+    // x_post_create options that are not per-thread-post stay refused (strict object).
+    [
+      ['a', { text: 'b', poll: { options: ['x', 'y'], duration_minutes: 5 } }],
+      /^posts\.1\b.*"poll"/,
+    ],
+    [['a', { text: 'b', made_with_ai: 'yes' }], /^posts\.1\b.*made_with_ai.*boolean/],
+    [['a', { media_ids: ['1'] }], /^posts\.1\b.*text/],
+    [['a', { text: '' }], /^posts\.1\b.*text.*Too small/],
+    [
+      ['a', 42],
+      /^posts\.1: A thread post is a non-empty text or \{text, media_ids \(1-4\), made_with_ai\}\.$/,
+    ],
+  ];
+  for (const [posts, expected] of bad) {
+    const parsed = xThreadCreate.input.safeParse({ posts });
+    assert.equal(parsed.success, false, JSON.stringify(posts));
+    const issue = parsed.error?.issues[0];
+    const line = `${(issue?.path ?? []).join('.')}: ${issue?.message ?? ''}`;
+    assert.match(line, expected, JSON.stringify(posts));
+  }
+  // POST-1 on the object form names the text field.
+  const blank = xThreadCreate.input.safeParse({ posts: ['a', { text: ' \n ', media_ids: ['1'] }] });
+  assert.equal(blank.success, false);
+  assert.deepEqual(blank.error?.issues[0]?.path, ['posts', 1, 'text']);
+  assert.match(blank.error?.issues[0]?.message ?? '', /Post 2 of 2 is whitespace-only/);
+
+  // Refused in the schema, so the budget is never charged and nothing is sent.
+  const { reg, budgetChecks } = chargeCountingRegistry(xThreadCreate);
+  await assert.rejects(
+    () =>
+      reg.call(
+        'x_thread_create',
+        { posts: ['a', 'b', { text: 'c', media_ids: ['1', '2', '3', '4', '5'] }] },
+        noHttpCtx(),
+      ),
+    xErrorOf('validation', /posts\.2: A thread post is .*media_ids: Too big/),
+  );
+  assert.equal(budgetChecks(), 0);
+});
+
+test('POST-12 / COST-4: an object post is priced by its own text', () => {
+  const spec = xThreadCreate.cost;
+  assert.ok(typeof spec === 'function');
+  const result = spec({
+    posts: ['plain', { text: 'see https://example.com', media_ids: ['1'] }, { text: 'plain' }],
+  });
+  assert.equal(result.usd, 0.015 + 0.2 + 0.015);
+});
+
+test('POST-12 / POST-9: a failure on a media post stops the thread and names the resume index', async () => {
+  const mock = mockHttp();
+  mock.pool
+    .intercept({ path: '/2/tweets', method: 'POST' })
+    .reply(201, { data: { id: '600', text: 'one' } });
+  mock.pool.intercept({ path: '/2/tweets', method: 'POST' }).reply(400, {
+    title: 'Invalid Request',
+    detail: 'Your media IDs are invalid.',
+  });
+  const input = xThreadCreate.input.parse({
+    posts: ['one', { text: 'two', media_ids: ['999'] }, { text: 'three', media_ids: ['998'] }],
+  });
+  const out = await xThreadCreate.handler(input, contextFor(mock));
+  const data = out.data as { ok: boolean; failed_at: number; posts: { id: string }[] };
+  assert.equal(data.ok, false);
+  assert.equal(data.failed_at, 1);
+  assert.deepEqual(
+    data.posts.map((p) => p.id),
+    ['600'],
+  );
+  assert.match(
+    out.summary ?? '',
+    /To resume, call again with reply_to_id 600 and posts from index 1\.$/,
+  );
+  mock.assertDone(); // post 3 was never attempted
+  await mock.close();
+});
+
+test('POST-12: the dry-run preview carries each post’s media and made_with_ai', () => {
+  const preview = xThreadCreate.preview;
+  assert.ok(preview !== undefined);
+  const input = xThreadCreate.input.parse({
+    posts: [{ text: 'one', media_ids: ['900'], made_with_ai: true }, 'two'],
+  });
+  const out = preview(input, {});
+  assert.deepEqual(
+    out.requests.map((r) => r.body),
+    [
+      { text: 'one', media: { media_ids: ['900'] }, made_with_ai: true },
+      { text: 'two', reply: { in_reply_to_tweet_id: '<id of post 1>' } },
+    ],
+  );
 });
 
 test('COST-4: the cost resolver never throws on an empty/partial input (docs-gen costClass probe)', () => {

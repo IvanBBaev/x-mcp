@@ -68,7 +68,10 @@
 // `spend_ledger` block to x_usage_get's outputSchema (+611 B, model-visible +0 B):
 // **77,015 bytes** — ~2,985 B of headroom. The platform fact-check of 2026-12-22 then capped
 // x_user_search `query` at 50 characters (OpenAPI 2.175 `maxLength`, +15 B, model-visible
-// +15 B): **77,030 bytes** — ~2,970 B of headroom. The
+// +15 B): **77,030 bytes** — ~2,970 B of headroom. Q20 then let each x_thread_create post
+// carry media (`{text, media_ids?, made_with_ai?}` next to the bare-text form) and added the
+// optional `made_with_ai` disclosure to x_post_create (+429 B, model-visible +429 B):
+// **77,459 bytes** — ~2,541 B of headroom. The
 // nine remaining design-catalogue rows were already cut for the same reason (docs/decisions/
 // 0002); landing anything else means trimming descriptions first, or raising the cap as a
 // deliberate, reviewable act — state in the PR what grew and why the agent should pay for it.
@@ -82,7 +85,7 @@
 // `{"tools":[…]}` envelope (scripts/lib/context-budget.mjs `modelVisibleView`). It is taken
 // over the same configurations and enforced against its own worst case (again `read-only`,
 // whose " (disabled by policy …)" suffixes sit in the descriptions). Measured at the 49-tool
-// surface: **39,802 bytes**; Q14's three `dry_run` inputs then cost +303 B: **40,105 bytes**; the x_user_search `maxLength` (2026-12-22) +15 B: **40,120 bytes**. The cap was set at 40,000 B in Q13 (198 B of headroom, effectively a
+// surface: **39,802 bytes**; Q14's three `dry_run` inputs then cost +303 B: **40,105 bytes**; the x_user_search `maxLength` (2026-12-22) +15 B: **40,120 bytes**; Q20's thread-post media and `made_with_ai` +429 B: **40,549 bytes**. The cap was set at 40,000 B in Q13 (198 B of headroom, effectively a
 // freeze) and raised by the owner on 2026-11-24 to **44,000 bytes** — ~4,198 B (9.5%) of
 // headroom at the Q13 measure (3,895 B / 8.9% after Q14), enough for a few small additions while still catching silent growth. The wire cap stays
 // 80,000 B; the two caps are independent and both must hold.
@@ -112,13 +115,13 @@ const BUILD = new URL('build/src/', REPO);
 const BUDGET_BYTES = 80_000;
 
 /** The measurement this budget was set from — printed so drift against it is visible. */
-const BASELINE_BYTES = 77_030;
+const BASELINE_BYTES = 77_459;
 
 /** The enforced cap, in UTF-8 bytes, on the model-visible view (header, Q13 / e1). */
 const MODEL_VISIBLE_BUDGET_BYTES = 44_000;
 
 /** The model-visible measurement its cap was set from. */
-const MODEL_VISIBLE_BASELINE_BYTES = 40_120;
+const MODEL_VISIBLE_BASELINE_BYTES = 40_549;
 
 /** Listed tools in every configuration (hide-denied off). Changing it is deliberate (e3). */
 const TOOL_COUNT_BASELINE = 49;

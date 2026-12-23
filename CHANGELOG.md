@@ -10,6 +10,16 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- `x_thread_create` posts can carry media: each post is either a bare text, as before (it
+  sends exactly the body it always did), or `{text, media_ids?, made_with_ai?}`, with the
+  same 1-4 uploaded media ids as `x_post_create`. Every post is validated before the first
+  one is sent, so a fifth media id on the last post is refused with the post index and the
+  failing field, before anything is charged. The dry run shows each post's media, and the
+  audit log records a thread's media ids as `posts.media_ids` (ids only, never text).
+- `made_with_ai: true` on `x_post_create` and on each thread post discloses that the post
+  contains AI-generated media (X's `made_with_ai` field, OpenAPI 2.175); `false` is omitted
+  from the request. It is per post, not thread-wide. `tools/list` +429 B, to 77,459 of
+  80,000 B (model-visible +429 B, to 40,549 of 44,000 B).
 - CLI `revoke` and `spend`. `x-mcp-ai revoke` revokes the stored OAuth 2.0 refresh and access
   tokens at X (`POST /2/oauth2/revoke`, fact-checked against docs.x.com) and deletes them from
   the token file or OS keychain entry the server reads, all under the token store's refresh

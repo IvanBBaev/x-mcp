@@ -334,7 +334,7 @@ schemas, scopes, cost class, availability — is
 | posts | `x_post_create` | write:content |  | ✅ | Create a post — text, optional reply_to_id, quote_id, media_ids[], poll {options[], duration_minutes}, reply_settings. |
 | posts | `x_post_delete` | destructive:content |  | ✅ | Delete own post by id. |
 | posts | `x_post_hide_reply` | write:moderation |  | ✅ | Hide or unhide a reply to one of your own posts. |
-| posts | `x_thread_create` | write:content |  | ✅ | Post a thread — posts: string[] (2-25), each replying to the previous. |
+| posts | `x_thread_create` | write:content |  | ✅ | Post a thread — posts[] (2-25), each replying to the previous. |
 | posts | `x_article_draft_create` | write:content |  | ✅ | Create a private Article (long-form) draft — title, text blocks (paragraph, heading, list item, quote; 10,000 weighted chars max), optional cover image. |
 | posts | `x_article_publish` | write:content |  | ✅ | Publish an Article draft by article_id (from x_article_draft_create) — it becomes a public post. |
 | users | `x_user_get` | read:user | ✅ |  | Batch fetch of X (Twitter) user profiles by numeric id, @handle, bare handle, or the sentinel `me` (the authenticated user). |

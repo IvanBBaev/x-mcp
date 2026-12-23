@@ -108,6 +108,7 @@ Takes no input fields.
 | `poll.duration_minutes` | integer (5–10080) | ✅ | Poll duration in minutes: 5 to 10080 (7 days). |
 | `reply_settings` | `following` \| `mentionedUsers` \| `subscribers` |  | Who may reply. Omit to allow everyone. |
 | `paid_partnership` | boolean |  | true labels the post as a paid promotion (ad disclosure). |
+| `made_with_ai` | boolean |  | true: the post contains AI-generated media. |
 | `dry_run` | boolean |  | Preview the request and price; send and charge nothing. |
 
 ### `x_post_delete`
@@ -137,7 +138,7 @@ Takes no input fields.
 
 ### `x_thread_create`
 
-**Create thread** — Post a thread — posts: string[] (2-25), each replying to the previous.
+**Create thread** — Post a thread — posts[] (2-25), each replying to the previous.
 
 | Package | Cell | Availability | Cost | Phase | MCP hints | OAuth scopes |
 |---|---|---|---|---|---|---|
@@ -145,7 +146,7 @@ Takes no input fields.
 
 | Field | Type | Required | Description |
 |---|---|:--:|---|
-| `posts` | string[] (2–25 items) | ✅ | Thread texts, in order (2-25); each replies to the previous. |
+| `posts` | (string (non-empty) \| object)[] (2–25 items) | ✅ | Posts in order (2-25), each replying to the previous; the object form adds media. |
 | `reply_to_id` | string |  | Post the first one replies to (id or status URL); resumes a stopped thread. |
 | `dry_run` | boolean |  | Preview the request and price; send and charge nothing. |
 

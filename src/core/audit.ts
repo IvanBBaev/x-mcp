@@ -97,36 +97,45 @@ function toIds(map: Map<string, string[]>): AuditIds | undefined {
   return out;
 }
 
-/** The ids a validated input names: id-shaped keys plus the post/user reference keys. */
+/**
+ * The id-shaped keys one level below `key`: an object such as `dm`, or the object elements of
+ * an array such as a thread's `posts`, reported under `<key>.<inner>`. Deeper levels are not
+ * walked, so one event stays one short line.
+ */
+function collectChildren(into: Map<string, string[]>, key: string, value: unknown): void {
+  const children = Array.isArray(value) ? value : [value];
+  for (const child of children) {
+    if (!isRecord(child)) continue;
+    for (const [inner, innerValue] of Object.entries(child)) {
+      if (ID_KEY.test(inner)) collect(into, `${key}.${inner}`, idList(innerValue));
+    }
+  }
+}
+
+/**
+ * The ids a validated input names: id-shaped keys plus the post/user reference keys at the
+ * top level, and id-shaped keys one level down (a thread's `posts.media_ids`).
+ */
 export function targetIds(input: unknown): AuditIds | undefined {
   if (!isRecord(input)) return undefined;
   const map = new Map<string, string[]>();
   for (const [key, value] of Object.entries(input)) {
     if (ID_KEY.test(key) || TARGET_KEYS.has(key)) collect(map, key, idList(value));
+    else collectChildren(map, key, value);
   }
   return toIds(map);
 }
 
 /**
  * The ids a result's data carries: id-shaped keys at the top level, and one level down (an
- * object such as `dm` or the elements of an array such as a thread's `posts`), reported under
- * `<parent>.<key>`.
+ * object such as `dm` or the elements of an array such as a thread's `posts`).
  */
 export function resultIds(data: unknown): AuditIds | undefined {
   if (!isRecord(data)) return undefined;
   const map = new Map<string, string[]>();
   for (const [key, value] of Object.entries(data)) {
-    if (ID_KEY.test(key)) {
-      collect(map, key, idList(value));
-      continue;
-    }
-    const children = Array.isArray(value) ? value : [value];
-    for (const child of children) {
-      if (!isRecord(child)) continue;
-      for (const [inner, innerValue] of Object.entries(child)) {
-        if (ID_KEY.test(inner)) collect(map, `${key}.${inner}`, idList(innerValue));
-      }
-    }
+    if (ID_KEY.test(key)) collect(map, key, idList(value));
+    else collectChildren(map, key, value);
   }
   return toIds(map);
 }

@@ -82,6 +82,8 @@ export interface CreatePostParams {
   readonly replySettings?: ReplySetting;
   /** Paid-promotion disclosure (X changelog 2026-06-03); sent only when `true`. */
   readonly paidPartnership?: boolean;
+  /** AI-generated media disclosure (OpenAPI 2.175 `made_with_ai`); sent only when `true`. */
+  readonly madeWithAi?: boolean;
 }
 
 /** The `POST /2/tweets` success payload. Fields are read defensively (DRIFT-1). */
@@ -146,6 +148,7 @@ export function createPostRequest(params: CreatePostParams): XApiRequest {
       : {}),
     ...(params.replySettings !== undefined ? { reply_settings: params.replySettings } : {}),
     ...(params.paidPartnership === true ? { paid_partnership: true } : {}),
+    ...(params.madeWithAi === true ? { made_with_ai: true } : {}),
   };
   return { method: 'POST', path: '/2/tweets', body, scopes: POST_WRITE_SCOPES };
 }

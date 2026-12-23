@@ -171,6 +171,26 @@ test('DRY-1: x_thread_create dry run previews one request per post with parent p
   await h.close();
 });
 
+test('POST-12 / DRY-1: a thread dry run previews each post’s media through the real composition', async () => {
+  const h = await harness();
+  const out = payload<DryRunData>(
+    await call(h.client, 'x_thread_create', {
+      posts: [{ text: 'one', media_ids: ['900', '901'], made_with_ai: true }, 'two'],
+      dry_run: true,
+    }),
+  );
+  assert.deepEqual(
+    out.data.requests.map((r) => r.body),
+    [
+      { text: 'one', media: { media_ids: ['900', '901'] }, made_with_ai: true },
+      { text: 'two', reply: { in_reply_to_tweet_id: '<id of post 1>' } },
+    ],
+  );
+  assert.equal(out.data.cost_usd, 0.03);
+  assert.equal(h.composition.budget.total(), 0);
+  await h.close();
+});
+
 test('DRY-1: x_dm_send dry run previews the exact path for a conversation and a numeric id', async () => {
   const h = await harness();
   const conv = payload<DryRunData>(

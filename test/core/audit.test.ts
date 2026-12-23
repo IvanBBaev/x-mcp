@@ -42,6 +42,25 @@ test('AUDIT-3: targets keep digit ids and drop handles, URLs and free text', () 
   assert.equal(targetIds(null), undefined);
 });
 
+test('POST-14 / AUDIT-3: thread input media ids are read one level down; post text never is', () => {
+  assert.deepEqual(
+    targetIds({
+      posts: [
+        'see 1800000000000000000',
+        { text: '42', media_ids: ['11', 'abc'], made_with_ai: true },
+        { text: 'two', media_ids: ['12', '11'] },
+      ],
+      reply_to_id: '7',
+    }),
+    { 'posts.media_ids': ['11', '12'], reply_to_id: '7' },
+  );
+  // A poll or article blocks carry no id-shaped key, so nothing is added for them.
+  assert.equal(targetIds({ poll: { options: ['1', '2'], duration_minutes: 5 } }), undefined);
+  assert.equal(targetIds({ blocks: [{ text: '1', type: 'unstyled' }] }), undefined);
+  // Deeper nesting is not walked.
+  assert.equal(targetIds({ a: { b: { media_ids: ['1'] } } }), undefined);
+});
+
 test('AUDIT-3: result ids are read at the top level and one level down', () => {
   assert.deepEqual(resultIds({ id: '1', url: 'https://x.com/i/1' }), { id: '1' });
   assert.deepEqual(
