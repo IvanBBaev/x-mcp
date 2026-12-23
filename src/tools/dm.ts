@@ -22,6 +22,9 @@
 //         type is mapped to its class and exposed as `data.refusal` (api/errors); the ~1,440/24-h
 //         send cap is declared on the tool and tracked as a RATE-6-style window by the
 //         rate-limit layer.
+//   DM-5  `x_dm_send` takes ONE optional `media_id` (X supports one attachment per message),
+//         sent as `attachments: [{ media_id }]` on both send routes; `text` is then optional,
+//         but a send with neither is refused in the schema, before any charge (Q21).
 //
 // Policy note (POL-3/POL-4): `read:dm` and `write:dm` appear in NO preset, including
 // `full`. The ToolDefs below only DECLARE the cells; enforcement lives in core/policy.
@@ -47,7 +50,7 @@ import {
   sendDmToConversation,
   sendDmToParticipant,
 } from '../api/endpoints/dm.js';
-import type { RawDmSendResult } from '../api/endpoints/dm.js';
+import type { DmMessage, RawDmSendResult } from '../api/endpoints/dm.js';
 import type { RawSingleResponse } from '../core/render.js';
 import { DRY_RUN_DESC, PAGE_TOKEN_DESC, maxResultsDesc } from './params.js';
 
@@ -310,9 +313,22 @@ export const xDmParticipantEventsList = defineTool({
 
 // --- x_dm_send -------------------------------------------------------------------
 
+// A v2 media id (OpenAPI `CreateDirectMessagesBy*Attachments.media_id`: `^[0-9]{1,19}$`).
+// Checked in the refinement, not with `.regex()`, so the pattern costs no context bytes.
+const MEDIA_ID_RE = /^\d{1,19}$/;
+
 const sendInput = z
   .object({
-    text: z.string().min(1).max(10_000).describe('Message text to send (1-10,000 characters).'),
+    text: z
+      .string()
+      .min(1)
+      .max(10_000)
+      .optional()
+      .describe('Message text (1-10,000 characters); optional with media_id.'),
+    media_id: z
+      .string()
+      .optional()
+      .describe('One media id from x_media_upload (use a dm_* media_category) to attach.'),
     conversation_id: z
       .string()
       .min(1)
@@ -331,6 +347,21 @@ const sendInput = z
   // charge is step 4, so a locally refused send is never billed (delta audit 09 Finding 1
   // class). Refinements do not reach the JSON Schema, so this costs no context bytes.
   .superRefine((input, ctx) => {
+    // DM-5: X needs text, an attachment, or both (OpenAPI `anyOf`); the media id is numeric.
+    if (input.text === undefined && input.media_id === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['text'],
+        message: 'x_dm_send needs something to send: pass text, media_id, or both.',
+      });
+    }
+    if (input.media_id !== undefined && !MEDIA_ID_RE.test(input.media_id)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['media_id'],
+        message: 'media_id must be the numeric media id x_media_upload returned (1-19 digits).',
+      });
+    }
     if (input.conversation_id !== undefined && input.participant !== undefined) {
       ctx.addIssue({
         code: 'custom',
@@ -375,6 +406,14 @@ const sendInput = z
     }
   });
 
+/** The message part of a validated send input (DM-5): text and/or the one attachment. */
+function messageOf(input: z.infer<typeof sendInput>): DmMessage {
+  return {
+    ...(input.text !== undefined ? { text: input.text } : {}),
+    ...(input.media_id !== undefined ? { mediaId: input.media_id } : {}),
+  };
+}
+
 /** Path token swapped for the readable placeholder AFTER the endpoint builder encodes it. */
 const PARTICIPANT_TOKEN = 'PARTICIPANT_ID';
 
@@ -388,9 +427,10 @@ function previewDmSend(
   input: z.infer<typeof sendInput>,
   ctx: { readonly resolveCache?: ResolveCache },
 ): ToolPreview {
+  const message = messageOf(input);
   if (input.conversation_id !== undefined) {
     const conversationId = parseConversationId(input.conversation_id);
-    return { requests: [dmToConversationRequest({ conversationId, text: input.text })] };
+    return { requests: [dmToConversationRequest({ conversationId, ...message })] };
   }
   if (input.participant === undefined) {
     // Unreachable via the registry (the schema guarantees exactly one target).
@@ -398,7 +438,7 @@ function previewDmSend(
   }
   const ref = classifyUserRef(input.participant);
   if (ref.kind === 'id') {
-    return { requests: [dmToParticipantRequest({ participantId: ref.id, text: input.text })] };
+    return { requests: [dmToParticipantRequest({ participantId: ref.id, ...message })] };
   }
   if (ref.kind === 'me') {
     // Unreachable via the registry (the schema refuses "me" as a participant).
@@ -406,12 +446,9 @@ function previewDmSend(
   }
   const cached = ctx.resolveCache?.getIdByHandle(ref.handle);
   if (cached !== undefined) {
-    return { requests: [dmToParticipantRequest({ participantId: cached, text: input.text })] };
+    return { requests: [dmToParticipantRequest({ participantId: cached, ...message })] };
   }
-  const req: XApiRequest = dmToParticipantRequest({
-    participantId: PARTICIPANT_TOKEN,
-    text: input.text,
-  });
+  const req: XApiRequest = dmToParticipantRequest({ participantId: PARTICIPANT_TOKEN, ...message });
   return {
     requests: [{ ...req, path: req.path.replace(PARTICIPANT_TOKEN, `<id of @${ref.handle}>`) }],
     note:
@@ -426,6 +463,7 @@ export const xDmSend = defineTool({
   description:
     'Send an X (Twitter) direct message to exactly one target: an existing conversation ' +
     '(conversation_id) or a user (participant), creating the 1:1 conversation if needed. ' +
+    'Optional media_id attaches one uploaded media; text is then optional. ' +
     'Fails with a forbidden error when the recipient does not follow the sender, has DMs ' +
     'closed, or blocked them. Subject to the platform cap of ~1,440 DMs per 24 hours. ' +
     'Requires user-context auth; never enabled by any policy preset — an operator must ' +
@@ -450,13 +488,14 @@ export const xDmSend = defineTool({
     // validated by the schema; parseConversationId only normalizes (trims) and
     // resolveParticipantId only resolves a handle to its numeric id over the network (or
     // passes an id through) — neither can throw for those reasons here.
+    const message = messageOf(input);
     let res: RawSingleResponse<RawDmSendResult>;
     if (input.conversation_id !== undefined) {
       const conversationId = parseConversationId(input.conversation_id);
-      res = await sendDmToConversation(ctx.http, { conversationId, text: input.text });
+      res = await sendDmToConversation(ctx.http, { conversationId, ...message });
     } else if (input.participant !== undefined) {
       const participantId = await resolveParticipantId(input.participant, ctx);
-      res = await sendDmToParticipant(ctx.http, { participantId, text: input.text });
+      res = await sendDmToParticipant(ctx.http, { participantId, ...message });
     } else {
       // Unreachable via the registry (the schema guarantees exactly one target); kept as a
       // defensive fallback for direct handler calls that bypass schema validation (e.g. tests).

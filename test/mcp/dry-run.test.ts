@@ -294,3 +294,24 @@ test('DRY-2/DRY-5: a dry run under an EXPIRED token neither loads nor refreshes 
   assert.ok(expired.loadCount() > loadsBefore, 'a real call loads the token');
   await h.close();
 });
+
+test('DRY-1/DM-5: a media-only x_dm_send dry run previews the attachments body', async () => {
+  const h = await harness();
+  const out = payload<DryRunData>(
+    await call(h.client, 'x_dm_send', {
+      participant: '777',
+      media_id: '1880000000000000001',
+      dry_run: true,
+    }),
+  );
+  assert.deepEqual(out.data.requests, [
+    {
+      method: 'POST',
+      path: '/2/dm_conversations/with/777/messages',
+      body: { attachments: [{ media_id: '1880000000000000001' }] },
+    },
+  ]);
+  assert.equal(out.data.cost_usd, 0.015);
+  assert.equal(h.composition.budget.total(), 0);
+  await h.close();
+});

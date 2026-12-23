@@ -10,11 +10,21 @@ import type { RawSingleResponse } from '../../core/render.js';
 import type { EndpointInvoker, OAuthScope, XApiRequest } from '../../core/tooldef.js';
 
 /**
- * The closed `media_category` enum (MEDIA-1) — the category names the tweet composer
- * accepts on `POST /2/media/upload/initialize`. Single source of truth: the tool schema
- * (src/tools/media) builds its `z.enum` from this tuple.
+ * The closed `media_category` enum (MEDIA-1) — the Post and Direct Message categories
+ * `POST /2/media/upload/initialize` accepts (OpenAPI 2.175 `InitializeMediaUploadRequest`).
+ * `dm_*` media is for `x_dm_send` (MEDIA-8, Q21): docs.x.com names using the wrong category
+ * a common reason an upload succeeds and the attach then fails. `amplify_video` (Ads) and
+ * `subtitles` are not offered. Single source of truth: the tool schema (src/tools/media)
+ * builds its `z.enum` from this tuple.
  */
-export const MEDIA_CATEGORIES = ['tweet_image', 'tweet_gif', 'tweet_video'] as const;
+export const MEDIA_CATEGORIES = [
+  'tweet_image',
+  'tweet_gif',
+  'tweet_video',
+  'dm_image',
+  'dm_gif',
+  'dm_video',
+] as const;
 export type MediaCategory = (typeof MEDIA_CATEGORIES)[number];
 
 /**
@@ -34,11 +44,20 @@ export const MEDIA_SEGMENT_BYTES = 4 * 1024 * 1024;
  * decision (a multi-GB upload holds one tool call for its whole duration). The tool layer
  * refuses an over-cap file LOCALLY, before INIT, so a refused upload never spends a
  * single segment.
+ *
+ * The `dm_*` caps (MEDIA-8) are the Direct Message limits on docs.x.com (media introduction
+ * and best practices, 2026-12-23): image 5 MB, GIF 15 MB chunked, video 512 MB on a default
+ * account (1 GB and 10 min with X Premium; 140 s by default). Like `tweet_video`, the DM video
+ * cap is the default-account limit. The cap is taken from the category the upload is SENT
+ * with, so an explicit `media_category` is measured against its own limit.
  */
 export const MEDIA_SIZE_CAPS: Readonly<Record<MediaCategory, number>> = {
   tweet_image: 5 * 1024 * 1024,
   tweet_gif: 15 * 1024 * 1024,
   tweet_video: 512 * 1024 * 1024,
+  dm_image: 5 * 1024 * 1024,
+  dm_gif: 15 * 1024 * 1024,
+  dm_video: 512 * 1024 * 1024,
 };
 
 /** OAuth scope every media endpoint requires (docs/01 §2.1). */

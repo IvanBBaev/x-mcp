@@ -243,7 +243,7 @@ message bodies require `include_text: true` in the request (corner case DM-3).
 | `x_dm_events_list` | read:dm | user-only | r:dm | P3 | X (Twitter): all recent DM events for the authenticated user (`GET /2/dm_events`), newest first. `max_results` 1–100. ~30-day retention |
 | `x_dm_conversation_events_list` | read:dm | user-only | r:dm | P3 | X (Twitter): events in one conversation (`GET /2/dm_conversations/:dm_conversation_id/dm_events`). `max_results` 1–100. ~30-day retention |
 | `x_dm_participant_events_list` | read:dm | user-only | r:dm | P3 | X (Twitter): events in the 1:1 conversation with a participant (`GET /2/dm_conversations/with/:participant_id/dm_events`). `max_results` 1–100. ~30-day retention |
-| `x_dm_send` | write:dm | user-only | w:dm | P3 | X (Twitter): send a DM to a conversation or directly to a user id. Subject to the ~1,440/24h send cap (corner case DM-4). **Never enabled by any preset — including `full`; requires an explicit `X_MCP_POLICY_ALLOW="write:dm"` override**. `dry_run: true` returns the exact request (an unresolved `@handle` is a `<id of @handle>` placeholder) and the quoted price instead of sending — nothing is sent or charged (Q14, docs/07 DRY) |
+| `x_dm_send` | write:dm | user-only | w:dm | P3 | X (Twitter): send a DM to a conversation or directly to a user id. Optional `media_id` attaches one media uploaded with a `dm_*` `media_category` (X allows one attachment per message), sent as `attachments: [{media_id}]` on both routes; `text` is then optional, and a send with neither, or a non-numeric `media_id`, is refused at validation, before any charge (DM-5, Q21). Subject to the ~1,440/24h send cap (corner case DM-4). **Never enabled by any preset — including `full`; requires an explicit `X_MCP_POLICY_ALLOW="write:dm"` override**. `dry_run: true` returns the exact request (an unresolved `@handle` is a `<id of @handle>` placeholder) and the quoted price instead of sending — nothing is sent or charged (Q14, docs/07 DRY) |
 
 ## lists
 
@@ -267,7 +267,7 @@ Split into two tools (corner case MEDIA-3); `alt_text` is folded into upload (fo
 
 | Tool | Class | Availability | Cost | Phase | What it does |
 |---|---|---|---|---|---|
-| `x_media_upload` | write:content | user-only | w:action | P3 | X (Twitter): upload image/GIF/video from a local file path via the dedicated v2 chunked path (`POST /2/media/upload` INIT→APPEND→FINALIZE; platform review FINDING-6). Optional `alt_text` (accessibility). Returns `{media_id, processing_state}` for `x_post_create` |
+| `x_media_upload` | write:content | user-only | w:action | P3 | X (Twitter): upload image/GIF/video from a local file path via the dedicated v2 chunked path (`POST /2/media/upload` INIT→APPEND→FINALIZE; platform review FINDING-6). Optional `alt_text` (accessibility). Optional `media_category` overrides the category derived from the sniffed type; `dm_image` / `dm_gif` / `dm_video` upload media for `x_dm_send` (MEDIA-8, Q21). The local size cap is the one of the category sent: image 5 MiB, GIF 15 MiB, video 512 MiB, Post and DM alike. Returns `{media_id, processing_state}` for `x_post_create` or `x_dm_send` |
 | `x_media_status` | read:content | user-only | local | P3 | X (Twitter): poll async media processing STATUS by `media_id` until `succeeded`/`failed` (for video/large uploads) |
 
 ## Deliberate omissions

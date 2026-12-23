@@ -420,7 +420,11 @@ path is treated as adversarial. Controls, in order:
   `media_category` (MEDIA-6).
 - **Per-type size caps** are enforced locally with the cap stated in the error; the
   concrete per-type numbers are carried by the media package (see
-  [03-tool-catalog.md](03-tool-catalog.md) / MEDIA-2).
+  [03-tool-catalog.md](03-tool-catalog.md) / MEDIA-2). The cap is the one of the
+  `media_category` actually sent, including the `dm_*` categories (MEDIA-8).
+- **A DM upload is not a DM.** `media_upload` with a `dm_*` category stays in the
+  `write:content` cell: it sends nothing to anyone. Attaching the media to a message is
+  `dm_send`, which still needs the `write:dm` cell that no preset grants (DM-5).
 - On win32, `O_NOFOLLOW` degrades explicitly with a one-time warning (PLAT-2).
 
 ## 8. Operator checklist (ships in README)

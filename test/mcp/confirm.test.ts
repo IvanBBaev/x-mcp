@@ -319,3 +319,24 @@ test('CONFIRM-7: a concurrent spend that exhausts the hard cap while the dialog 
   assert.equal(h.composition.budget.total(), 0.015, 'only the concurrent post was charged');
   await h.close();
 });
+
+test('CONFIRM-2/DM-5: the question names the attached media_id of a DM', async () => {
+  const h = await harness(CONFIRM_DM, FORM, () => ({ action: 'accept', content: {} }));
+  h.mock.pool
+    .intercept({
+      path: '/2/dm_conversations/with/777/messages',
+      method: 'POST',
+      body: '{"attachments":[{"media_id":"1880000000000000001"}]}',
+    })
+    .reply(201, loadFixture<Record<string, unknown>>('dm/send-created.json'));
+  const ok = await call(h.client, 'x_dm_send', {
+    participant: '777',
+    media_id: '1880000000000000001',
+  });
+  assert.notEqual(ok.isError, true, text(ok));
+  const params = h.asked[0];
+  assert.ok(params !== undefined);
+  assert.match(params.message, /^media_id: "1880000000000000001"$/m);
+  assert.doesNotMatch(params.message, /^text:/m);
+  await h.close();
+});

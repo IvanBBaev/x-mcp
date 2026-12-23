@@ -143,7 +143,11 @@ export interface OpenedMediaFile {
   readonly size: number;
   /** The SNIFFED media type (MEDIA-6), not the one the extension claimed. */
   readonly mediaType: string;
-  /** Derived from the sniffed type (MEDIA-6: the sniffed type wins). */
+  /**
+   * The category the upload is sent with: the caller's explicit one when given, otherwise
+   * derived from the sniffed type (MEDIA-6: the sniffed type wins over the extension). The
+   * size cap was checked against THIS category (MEDIA-8).
+   */
   readonly category: MediaCategory;
   /** The contained, realpath-resolved absolute path the fd was opened from (diagnostics). */
   readonly resolvedPath: string;
@@ -331,6 +335,7 @@ function formatCap(bytes: number): string {
 export async function openMediaFile(
   rawPath: string,
   deps: MediaToolDeps = {},
+  requestedCategory?: MediaCategory,
 ): Promise<OpenedMediaFile> {
   // 1. Default-deny (MEDIA-5): without a configured directory nothing is openable.
   const mediaDir = deps.mediaDir;
@@ -386,8 +391,10 @@ export async function openMediaFile(
           'type you meant. Nothing was uploaded.',
       );
     }
-    const category = CATEGORY_BY_TYPE[sniffed] ?? 'tweet_image';
-    // MEDIA-2: per-type cap enforced locally, with the cap stated.
+    // MEDIA-6: the sniffed type picks the default; an explicit `media_category` still
+    // overrides, because the category is a posting decision (Post or DM), not a content claim.
+    const category = requestedCategory ?? CATEGORY_BY_TYPE[sniffed] ?? 'tweet_image';
+    // MEDIA-2/MEDIA-8: the cap of the category actually sent, enforced locally and stated.
     const cap = MEDIA_SIZE_CAPS[category];
     if (stat.size > cap) {
       throw validationError(
@@ -523,8 +530,9 @@ const uploadInput = z
       .enum(MEDIA_CATEGORIES)
       .optional()
       .describe(
-        'Upload category for the composer. Defaults to the one implied by the file’s ' +
-          'actual content (image -> tweet_image, GIF -> tweet_gif, video -> tweet_video).',
+        'Upload category. Defaults to the one implied by the file’s actual content ' +
+          '(image -> tweet_image, GIF -> tweet_gif, video -> tweet_video); for x_dm_send ' +
+          'use the matching dm_* one.',
       ),
     alt_text: z
       .string()
@@ -541,10 +549,12 @@ function buildUploadTool(deps: MediaToolDeps) {
     title: 'Upload media',
     description:
       'X (Twitter): upload a local image, GIF, or video via the chunked v2 flow and return a ' +
-      '`media_id` to attach with `x_post_create`. The file must live inside the ' +
+      '`media_id` to attach with `x_post_create` or `x_dm_send`. The file must live inside the ' +
       'operator-configured media directory. Videos and GIFs may keep processing after ' +
       'upload — poll `x_media_status` until `processing_state` is `succeeded` before posting. ' +
       'Optional `alt_text` adds an accessibility description.',
+    // A `dm_*` upload (MEDIA-8) stays in this cell: an upload sends nothing to anyone, and the
+    // DM that attaches it is `x_dm_send`, whose `write:dm` cell no preset grants (POL-3/POL-4).
     policy: 'write:content',
     availability: 'user-only',
     scopes: ['media.write'],
@@ -579,11 +589,11 @@ function buildUploadTool(deps: MediaToolDeps) {
       // Refuse locally BEFORE any network call: an unsupported extension, a path outside
       // the media directory, a symlink, an empty/oversized file, or content that does not
       // match its extension all throw a typed error here and no INIT is ever spent.
-      const file = await openMediaFile(input.path, deps);
+      const file = await openMediaFile(input.path, deps, input.media_category);
       try {
-        // MEDIA-6: the sniffed type wins — an explicit `media_category` still overrides,
-        // because the composer category is a posting decision, not a content claim.
-        const category = input.media_category ?? file.category;
+        // MEDIA-6/MEDIA-8: the explicit `media_category` or the sniffed default, already
+        // measured against its own size cap by openMediaFile.
+        const category = file.category;
         throwIfCancelled(
           ctx.signal,
           'No upload session had been opened yet — nothing was uploaded.',

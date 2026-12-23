@@ -463,6 +463,17 @@ credits, not tiers, for post-2026-02-06 developers.)*
   MCP cancellation aborts the in-flight APPEND via `AbortSignal`; no FINALIZE is
   sent; the error notes the partial upload will expire server-side.
 
+- **MEDIA-8 — Direct Message media categories** `P3` `[Q21]`
+  `media_category` also accepts `dm_image`, `dm_gif` and `dm_video` (OpenAPI 2.175
+  `InitializeMediaUploadRequest`), the categories docs.x.com prescribes for media sent in
+  a DM; `amplify_video` and `subtitles` stay refused by the enum. Without an explicit
+  category the default stays the Post one derived from the sniffed type, never a `dm_*`
+  one. The size cap is the one of the category actually sent (DM caps on docs.x.com:
+  image 5 MB, GIF 15 MB, video 512 MB on a default account), so an explicit category is
+  measured against its own limit and an over-cap file is refused before INIT. A `dm_*`
+  upload keeps the `write:content` cell: it sends nothing to anyone, and the DM that
+  attaches it still needs `write:dm`, which no preset grants.
+
 ## 10. DM — Direct messages *(Phase 3, redesigned)*
 
 - **DM-1 — No conversations-list pretense** `P3` `[X-F2]`
@@ -492,6 +503,15 @@ credits, not tiers, for post-2026-02-06 developers.)*
   refusals → `forbidden` "resending will not help". The slug check runs before the
   billing/scope keyword heuristics. An unexplained refusal keeps `about:blank`
   and the generic `forbidden` mapping, with no `refusal` key.
+
+- **DM-5 — One media attachment on `dm_send`** `P3` `[Q21]`
+  `x_dm_send` takes an optional `media_id`, sent as `attachments: [{"media_id": …}]` on
+  both send routes (conversation and participant) and in the dry-run preview. X supports
+  one attachment per message, so the field is a single id, not an array. `text` becomes
+  optional when `media_id` is set (X requires at least one of the two); a send with
+  neither, or a `media_id` that is not 1–19 digits, is a `validation` error in the
+  schema, before any budget charge. The confirmation question names the `media_id`; the
+  audit event records it as a target id and never the text.
 
 ## 11. REND — Rendering & partial results
 

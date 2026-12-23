@@ -590,7 +590,8 @@ test('input schemas: empty/oversized text, unknown keys, and bad shapes all reje
     xDmSend.input.safeParse({ participant: '777', text: 'x'.repeat(10_001) }).success,
     false,
   );
-  assert.equal(xDmSend.input.safeParse({ participant: '777' }).success, false); // text required
+  // Neither text nor media_id (DM-5): there is nothing to send.
+  assert.equal(xDmSend.input.safeParse({ participant: '777' }).success, false);
 
   // Required references.
   assert.equal(xDmConversationEventsList.input.safeParse({}).success, false);
@@ -651,4 +652,121 @@ test('x_dm_send schema: exactly-one-target, conversation_id shape, and "me" all 
 
   // A well-formed participant still parses.
   assert.equal(xDmSend.input.safeParse({ participant: '777', text: 'hi' }).success, true);
+});
+
+// --- DM-5: one media attachment (Q21) --------------------------------------------
+
+/** A hand-written numeric media id, shaped like the ones x_media_upload returns. */
+const MEDIA_ID = '1880000000000000001';
+
+test('DM-5: a participant send with text and media_id carries both in the documented body', async () => {
+  const mock = mockHttp();
+  mock.pool
+    .intercept({
+      path: '/2/dm_conversations/with/777/messages',
+      method: 'POST',
+      body: `{"text":"look","attachments":[{"media_id":"${MEDIA_ID}"}]}`,
+    })
+    .reply(201, loadFixture<Record<string, unknown>>('dm/send-created.json'));
+
+  const out = await xDmSend.handler(
+    { participant: '777', text: 'look', media_id: MEDIA_ID },
+    contextFor(mock),
+  );
+  assert.deepEqual(out.data, {
+    sent: true,
+    conversation_id: '9-777',
+    event_id: '1900000000000000009',
+  });
+  mock.assertDone();
+  await mock.close();
+});
+
+test('DM-5: a conversation send may carry media_id alone — text is optional with an attachment', async () => {
+  const mock = mockHttp();
+  mock.pool
+    .intercept({
+      path: '/2/dm_conversations/9-777/messages',
+      method: 'POST',
+      body: `{"attachments":[{"media_id":"${MEDIA_ID}"}]}`,
+    })
+    .reply(201, loadFixture<Record<string, unknown>>('dm/send-created.json'));
+
+  const out = await xDmSend.handler(
+    { conversation_id: '9-777', media_id: MEDIA_ID },
+    contextFor(mock),
+  );
+  assert.equal((out.data as { sent: boolean }).sent, true);
+  mock.assertDone();
+  await mock.close();
+});
+
+test('DM-5: a send with neither text nor media_id rejects before the budget charge or any HTTP', async () => {
+  const { reg, budgetChecks } = chargeCountingRegistry(xDmSend);
+  await assert.rejects(
+    () => reg.call('x_dm_send', { participant: '777' }, noHttpCtx()),
+    (err: unknown) => {
+      assert.ok(XError.is(err));
+      assert.equal(err.kind, 'validation');
+      assert.match(err.message, /pass text, media_id, or both/);
+      return true;
+    },
+  );
+  assert.equal(budgetChecks(), 0);
+});
+
+test('DM-5: a malformed media_id rejects before the budget charge or any HTTP', async () => {
+  for (const media_id of ['', 'abc', ' 123', '12345678901234567890', '1e9', '-5']) {
+    const { reg, budgetChecks } = chargeCountingRegistry(xDmSend);
+    await assert.rejects(
+      () => reg.call('x_dm_send', { participant: '777', text: 'hi', media_id }, noHttpCtx()),
+      (err: unknown) => {
+        assert.ok(XError.is(err));
+        assert.equal(err.kind, 'validation');
+        assert.match(err.message, /media_id must be the numeric media id/);
+        return true;
+      },
+      `media_id ${JSON.stringify(media_id)} must be refused`,
+    );
+    assert.equal(budgetChecks(), 0);
+  }
+  // One attachment per message: an array is not a media_id.
+  assert.equal(
+    xDmSend.input.safeParse({ participant: '777', media_id: [MEDIA_ID, MEDIA_ID] }).success,
+    false,
+  );
+  // The boundary: a 19-digit id parses, alone or with text.
+  assert.equal(
+    xDmSend.input.safeParse({ participant: '777', media_id: '1234567890123456789' }).success,
+    true,
+  );
+  assert.equal(
+    xDmSend.input.safeParse({ conversation_id: '9-777', text: 'hi', media_id: MEDIA_ID }).success,
+    true,
+  );
+});
+
+test('DM-5: the dry-run preview shows the attachment on both routes', () => {
+  const preview = xDmSend.preview;
+  assert.ok(preview !== undefined);
+  const conv = preview({ conversation_id: '9-777', media_id: MEDIA_ID }, {});
+  assert.deepEqual(
+    conv.requests.map((r) => ({ path: r.path, body: r.body })),
+    [
+      {
+        path: '/2/dm_conversations/9-777/messages',
+        body: { attachments: [{ media_id: MEDIA_ID }] },
+      },
+    ],
+  );
+  const handle = preview({ participant: '@alice', text: 'hi', media_id: MEDIA_ID }, {});
+  assert.deepEqual(
+    handle.requests.map((r) => ({ path: r.path, body: r.body })),
+    [
+      {
+        path: '/2/dm_conversations/with/<id of @alice>/messages',
+        body: { text: 'hi', attachments: [{ media_id: MEDIA_ID }] },
+      },
+    ],
+  );
 });

@@ -1610,11 +1610,23 @@ test('input schemas: missing path, bad category, long alt_text, and extra keys a
   // Upload: missing / empty path.
   assert.equal(xMediaUpload.input.safeParse({}).success, false);
   assert.equal(xMediaUpload.input.safeParse({ path: '' }).success, false);
-  // The closed media_category enum (MEDIA-1) refuses unknown categories.
-  assert.equal(
-    xMediaUpload.input.safeParse({ path: 'a.png', media_category: 'dm_image' }).success,
-    false,
-  );
+  // The closed media_category enum (MEDIA-1) refuses unknown categories — including the
+  // documented ones this server does not offer (Ads video, subtitles).
+  for (const media_category of ['amplify_video', 'subtitles', 'dm', 'DM_IMAGE']) {
+    assert.equal(
+      xMediaUpload.input.safeParse({ path: 'a.png', media_category }).success,
+      false,
+      media_category,
+    );
+  }
+  // MEDIA-8: the three Direct Message categories parse.
+  for (const media_category of ['dm_image', 'dm_gif', 'dm_video']) {
+    assert.equal(
+      xMediaUpload.input.safeParse({ path: 'a.png', media_category }).success,
+      true,
+      media_category,
+    );
+  }
   // alt_text bounds: 1..1000 chars.
   assert.equal(xMediaUpload.input.safeParse({ path: 'a.png', alt_text: '' }).success, false);
   assert.equal(
@@ -1954,4 +1966,101 @@ test('COST-3: an alt_text upload that reached X stays charged even when X refuse
   assert.equal(budget.total(), MEDIA_METADATA_USD);
   mock.assertDone();
   await mock.close();
+});
+
+// --- MEDIA-8: Direct Message categories (Q21) ---------------------------------------
+
+test('MEDIA-8: the dm_* categories carry the documented DM caps (image 5, GIF 15, video 512 MiB)', () => {
+  assert.equal(MEDIA_SIZE_CAPS.dm_image, 5 * 1024 * 1024);
+  assert.equal(MEDIA_SIZE_CAPS.dm_gif, 15 * 1024 * 1024);
+  assert.equal(MEDIA_SIZE_CAPS.dm_video, 512 * 1024 * 1024);
+});
+
+test('MEDIA-8: media_category dm_image is sent on INIT and echoed, so the media_id fits x_dm_send', async () => {
+  const content = mediaBytes('png', 12);
+  const path = tempFile('dm-one.png', content);
+  const mock = mockHttp();
+  mock.pool
+    .intercept({
+      path: '/2/media/upload/initialize',
+      method: 'POST',
+      body: '{"media_category":"dm_image","media_type":"image/png","total_bytes":12}',
+    })
+    .reply(200, loadFixture<Record<string, unknown>>('media/initialize.json'));
+  mock.pool
+    .intercept({
+      path: '/2/media/upload/7100/append',
+      method: 'POST',
+      body: `{"segment_index":0,"media":"${b64(content)}"}`,
+    })
+    .reply(204);
+  mock.pool
+    .intercept({ path: '/2/media/upload/7100/finalize', method: 'POST' })
+    .reply(200, loadFixture<Record<string, unknown>>('media/finalize-image.json'));
+
+  const out = await upload.handler({ path, media_category: 'dm_image' }, contextFor(mock));
+  const data = out.data as { media_id: string; media_category: string; media_type: string };
+  assert.equal(data.media_id, '7100');
+  assert.equal(data.media_category, 'dm_image');
+  assert.equal(data.media_type, 'image/png'); // the sniffed type still rides as media_type
+  assert.equal(out.summary, 'Media 7100 uploaded (dm_image).');
+  mock.assertDone();
+  await mock.close();
+  rmSync(path, { force: true });
+});
+
+test('MEDIA-8: without media_category the default stays the Post category — never a dm_* one', async () => {
+  const path = sparseFile('default-video.mp4', 'mp4', 64);
+  const file = await openMediaFile(path, { mediaDir: tmpRoot });
+  try {
+    assert.equal(file.category, 'tweet_video');
+  } finally {
+    await file.handle.close();
+  }
+  rmSync(path, { force: true });
+});
+
+test('MEDIA-8: the size cap is the one of the category SENT — a dm_gif over 15 MiB is refused before INIT', async () => {
+  const atCap = sparseFile('dm-at-cap.gif', 'gif', MEDIA_SIZE_CAPS.dm_gif);
+  const file = await openMediaFile(atCap, { mediaDir: tmpRoot }, 'dm_gif');
+  try {
+    assert.equal(file.category, 'dm_gif');
+    assert.equal(file.size, MEDIA_SIZE_CAPS.dm_gif);
+  } finally {
+    await file.handle.close();
+  }
+  rmSync(atCap, { force: true });
+
+  const over = sparseFile('dm-huge.gif', 'gif', MEDIA_SIZE_CAPS.dm_gif + 1);
+  await assert.rejects(
+    () => upload.handler({ path: over, media_category: 'dm_gif' }, noHttpCtx()),
+    (err: unknown) => {
+      assert.ok(XError.is(err));
+      assert.equal(err.kind, 'validation');
+      assert.match(err.message, /15 MiB \(15728640 bytes\) cap for dm_gif uploads/);
+      assert.match(err.message, /Nothing was uploaded/);
+      return true;
+    },
+  );
+  rmSync(over, { force: true });
+});
+
+test('MEDIA-8: an explicit image category measures a GIF against the 5 MiB image cap, not the GIF one', async () => {
+  // Over the image cap, under the GIF cap: sent as dm_image it would fail on X, so it is
+  // refused locally with the image cap stated.
+  const path = sparseFile('dm-image-gif.gif', 'gif', MEDIA_SIZE_CAPS.dm_image + 1);
+  await assert.rejects(
+    () => upload.handler({ path, media_category: 'dm_image' }, noHttpCtx()),
+    (err: unknown) => {
+      assert.ok(XError.is(err));
+      assert.equal(err.kind, 'validation');
+      assert.match(err.message, /5 MiB \(5242880 bytes\) cap for dm_image uploads/);
+      return true;
+    },
+  );
+  rmSync(path, { force: true });
+});
+
+test('MEDIA-8: a dm_* upload keeps the write:content cell — only x_dm_send needs write:dm', () => {
+  assert.equal(xMediaUpload.policy, 'write:content');
 });

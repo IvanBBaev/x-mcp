@@ -642,7 +642,7 @@ Takes no input fields.
 
 ### `x_media_upload`
 
-**Upload media** — Upload a local image, GIF, or video via the chunked v2 flow and return a `media_id` to attach with `x_post_create`.
+**Upload media** — Upload a local image, GIF, or video via the chunked v2 flow and return a `media_id` to attach with `x_post_create` or `x_dm_send`.
 
 | Package | Cell | Availability | Cost | Phase | MCP hints | OAuth scopes |
 |---|---|---|---|---|---|---|
@@ -651,7 +651,7 @@ Takes no input fields.
 | Field | Type | Required | Description |
 |---|---|:--:|---|
 | `path` | string (non-empty) | ✅ | Path of the media file to upload (image, GIF, or video). Must be inside the operator-configured media directory; relative paths resolve against it. |
-| `media_category` | `tweet_image` \| `tweet_gif` \| `tweet_video` |  | Upload category for the composer. Defaults to the one implied by the file’s actual content (image -> tweet_image, GIF -> tweet_gif, video -> tweet_video). |
+| `media_category` | `tweet_image` \| `tweet_gif` \| `tweet_video` \| `dm_image` \| `dm_gif` \| `dm_video` |  | Upload category. Defaults to the one implied by the file’s actual content (image -> tweet_image, GIF -> tweet_gif, video -> tweet_video); for x_dm_send use the matching dm_* one. |
 | `alt_text` | string (1–1000 chars) |  | Accessibility description attached to the media after upload (max 1000 chars). |
 
 ### `x_media_status`
@@ -722,7 +722,8 @@ Takes no input fields.
 
 | Field | Type | Required | Description |
 |---|---|:--:|---|
-| `text` | string (1–10000 chars) | ✅ | Message text to send (1-10,000 characters). |
+| `text` | string (1–10000 chars) |  | Message text (1-10,000 characters); optional with media_id. |
+| `media_id` | string |  | One media id from x_media_upload (use a dm_* media_category) to attach. |
 | `conversation_id` | string (non-empty) |  | Target conversation id (numeric, or two numeric ids joined by "-"). |
 | `participant` | string (non-empty) |  | Target user for a 1:1 DM: numeric id, handle, or @handle. |
 | `dry_run` | boolean |  | Preview the request and price; send and charge nothing. |

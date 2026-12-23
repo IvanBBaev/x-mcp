@@ -121,52 +121,70 @@ export interface RawDmSendResult {
 }
 
 /**
- * `POST /2/dm_conversations/:dm_conversation_id/messages` — send a text DM into an existing
+ * The message a send carries: text, one media attachment, or both (Q21). X requires at least
+ * one of `text` and `attachments` (OpenAPI `anyOf`, docs.x.com "Message requirements") and
+ * supports ONE attachment per message ("Only one attachment per message is supported"); the
+ * tool schema enforces both before anything is charged.
+ */
+export interface DmMessage {
+  readonly text?: string;
+  /** A numeric media id from `POST /2/media/upload` (sent as `attachments[0].media_id`). */
+  readonly mediaId?: string;
+}
+
+/** The documented send body: `text` and/or `attachments: [{ media_id }]`, omitted when absent. */
+function dmBody(message: DmMessage): Record<string, unknown> {
+  return {
+    ...(message.text !== undefined ? { text: message.text } : {}),
+    ...(message.mediaId !== undefined ? { attachments: [{ media_id: message.mediaId }] } : {}),
+  };
+}
+
+/**
+ * `POST /2/dm_conversations/:dm_conversation_id/messages` — send a DM into an existing
  * conversation (docs/03 `x_dm_send`, conversation target). A refusal — recipient does not
  * follow the sender, has DMs closed, or blocked them — comes back as a 403 the error layer
  * maps to `forbidden` with the platform reason (DM-4).
  */
 export async function sendDmToConversation(
   http: EndpointInvoker,
-  params: { readonly conversationId: string; readonly text: string },
+  params: DmMessage & { readonly conversationId: string },
 ): Promise<RawSingleResponse<RawDmSendResult>> {
   return http.send<RawSingleResponse<RawDmSendResult>>(dmToConversationRequest(params));
 }
 
 /** The exact request {@link sendDmToConversation} sends — shared with the Q14 dry run. */
-export function dmToConversationRequest(params: {
-  readonly conversationId: string;
-  readonly text: string;
-}): XApiRequest {
+export function dmToConversationRequest(
+  params: DmMessage & { readonly conversationId: string },
+): XApiRequest {
   return {
     method: 'POST',
     path: `/2/dm_conversations/${encodeURIComponent(params.conversationId)}/messages`,
-    body: { text: params.text },
+    body: dmBody(params),
     scopes: DM_WRITE_SCOPES,
   };
 }
 
 /**
- * `POST /2/dm_conversations/with/:participant_id/messages` — send a text DM directly to a
- * user id, creating the 1:1 conversation when none exists (docs/03 `x_dm_send`, participant
- * target). Same DM-4 forbidden semantics as the conversation route.
+ * `POST /2/dm_conversations/with/:participant_id/messages` — send a DM directly to a user id,
+ * creating the 1:1 conversation when none exists (docs/03 `x_dm_send`, participant target).
+ * Same DM-4 forbidden semantics as the conversation route.
  */
 export async function sendDmToParticipant(
   http: EndpointInvoker,
-  params: { readonly participantId: string; readonly text: string },
+  params: DmMessage & { readonly participantId: string },
 ): Promise<RawSingleResponse<RawDmSendResult>> {
   return http.send<RawSingleResponse<RawDmSendResult>>(dmToParticipantRequest(params));
 }
 
 /** The exact request {@link sendDmToParticipant} sends — shared with the Q14 dry run. */
-export function dmToParticipantRequest(params: {
-  readonly participantId: string;
-  readonly text: string;
-}): XApiRequest {
+export function dmToParticipantRequest(
+  params: DmMessage & { readonly participantId: string },
+): XApiRequest {
   return {
     method: 'POST',
     path: `/2/dm_conversations/with/${encodeURIComponent(params.participantId)}/messages`,
-    body: { text: params.text },
+    body: dmBody(params),
     scopes: DM_WRITE_SCOPES,
   };
 }

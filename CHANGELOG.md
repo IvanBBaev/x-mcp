@@ -10,6 +10,16 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- Media in Direct Messages. `x_dm_send` takes an optional `media_id`, sent as the documented
+  `attachments: [{"media_id": …}]` body on both send routes and shown in the dry-run preview;
+  X allows one attachment per message, so it is a single id. `text` is optional when
+  `media_id` is set; a send with neither, or a `media_id` that is not 1–19 digits, is refused
+  in the schema before any charge. `x_media_upload` accepts the `dm_image`, `dm_gif` and
+  `dm_video` categories (docs.x.com: use the DM category for media sent in a DM); the default
+  without `media_category` is unchanged. The upload stays in the `write:content` cell; the
+  send still needs `write:dm`, which no preset grants. `tools/list` grows by +253 B to
+  77,283 B (model-visible +253 B to 40,373 B).
+
 - CLI `revoke` and `spend`. `x-mcp-ai revoke` revokes the stored OAuth 2.0 refresh and access
   tokens at X (`POST /2/oauth2/revoke`, fact-checked against docs.x.com) and deletes them from
   the token file or OS keychain entry the server reads, all under the token store's refresh
@@ -155,6 +165,10 @@ development chronology lives in `WORKLOG.md`.
 
 ### Changed
 
+- `x_media_upload` measures a file against the size cap of the `media_category` it is sent
+  with. Before, an explicit category was checked against the cap of the sniffed type, so a
+  10 MiB GIF sent as `tweet_image` was uploaded although X caps images at 5 MB; it is now
+  refused before INIT with the 5 MiB image cap stated.
 - Errors carry more of what X now sends in structured form (X API changelog 2026-12-01 and
   2026-12-02), each field only when it is well-formed: `missing_scopes` on a scope error (all
   of them are named in the message), `provided_auth_type` / `supported_auth_types` on an

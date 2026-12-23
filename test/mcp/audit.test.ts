@@ -302,3 +302,26 @@ test('AUDIT-4: a hard ledger-cap refusal is audited refused / budget at zero cos
   assert.equal(lines.length, 1, 'nothing appended');
   await h.close();
 });
+
+test('AUDIT-3/DM-5: a DM with a media attachment records the media_id as a target, never the text', async () => {
+  const h = await harness(AUDIT_ON);
+  h.mock.pool
+    .intercept({
+      path: '/2/dm_conversations/with/777/messages',
+      method: 'POST',
+      body: '{"text":"secret words","attachments":[{"media_id":"1880000000000000001"}]}',
+    })
+    .reply(201, loadFixture<Record<string, unknown>>('dm/send-created.json'));
+  const result = await call(h.client, 'x_dm_send', {
+    participant: '777',
+    text: 'secret words',
+    media_id: '1880000000000000001',
+  });
+  assert.notEqual(result.isError, true, text(result));
+  const [event] = h.events;
+  assert.ok(event !== undefined);
+  assert.deepEqual(event.target, { participant: '777', media_id: '1880000000000000001' });
+  const line = formatAuditLine(event, '2026-12-23T10:00:00.000Z', 'work', 1);
+  assert.doesNotMatch(line, /secret words/);
+  await h.close();
+});
