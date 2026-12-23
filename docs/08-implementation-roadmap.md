@@ -200,6 +200,15 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > `x_user_search` `query` capped at 50 characters (2026-12-22, OpenAPI 2.175 `maxLength`):
 > +15 B (**77,030 B**); model-visible +15 B (**40,120 B** of 44,000 B).
+>
+> Thread-post media and `made_with_ai` (2026-12-23, Q20, 79d072b): no new tool, +429 B
+> (**77,459 B**); model-visible +429 B (**40,549 B**).
+>
+> DM media, `x_dm_send` `media_id` and the `dm_*` upload categories (2026-12-23, Q21, d28ad04):
+> no new tool, +253 B (**77,712 B**); model-visible +253 B (**40,802 B** of 44,000 B).
+>
+> stderr log layer (2026-12-23, Q22, d8930d4): no tool, parameter or schema change, +0 B
+> (**77,712 B**).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -382,9 +391,10 @@ above; this is the single list to walk before tagging:
       (**77,005 B**), and `since_id` on the search/timeline reads 464 B more
       (**77,469 B**, 3.2% headroom). The Q08/Q09 trims and the Q10–Q15
       additions (see the Phase 4 note) put it at **77,015 B** after Q15; Q16–Q19 added +0 B,
-      and the `x_user_search` `query` cap (2026-12-22) +15 B: **77,030 B** (3.7% headroom).
+      and the `x_user_search` `query` cap (2026-12-22) +15 B (77,030 B); Q20 then
+      added 429 B and Q21 253 B: **77,712 B** (2.9% headroom).
       From Q13 (2026-11-21) the same gate also caps the model-visible sub-measure at
-      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, now **40,120 B / 44,000 B** after the `x_user_search` cap; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
+      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, now **40,802 B / 44,000 B** after Q20 and Q21; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
       baseline (49); see the Phase 4 note.*
 - [x] Security re-audit of the **implementation** against T1–T17 + kill-chains A–D.
       *T-320, 2026-08-07 — [reviews/07-implementation-audit.md](reviews/07-implementation-audit.md).
