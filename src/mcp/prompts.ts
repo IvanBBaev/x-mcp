@@ -123,8 +123,8 @@ export const PROMPTS: readonly PromptDef[] = [
     steps: ({ args }) => [
       "Draft a thread from the notes argument: 2 to 25 posts, each at most 280 characters (a URL counts as 23), the first post a hook that stands on its own. Keep the notes' facts; do not invent claims, numbers or links.",
       "Show the numbered draft with each post's character count and ask the user to approve or edit it. Post nothing before an explicit approval of the final text.",
-      `After approval, call x_thread_create once with posts = the approved texts in order${args['reply_to_id'] === undefined ? '' : ' and reply_to_id = the reply_to_id argument'}.`,
-      'If the thread stops partway (ok: false, failed_at), the summary names the reply_to_id and the index to resume from: offer to call x_thread_create again with exactly those — never repost the ones already up.',
+      `After approval, call x_thread_create once with posts = the approved texts in order (a post the user gave already-uploaded media ids for is {text, media_ids} instead; never invent media ids)${args['reply_to_id'] === undefined ? '' : ' and reply_to_id = the reply_to_id argument'}.`,
+      'If the thread stops partway (ok: false, failed_at), the summary names the reply_to_id and the index to resume from: offer to call x_thread_create again with exactly those, each post keeping its media_ids — never repost the ones already up.',
       COST_STEP,
     ],
   },

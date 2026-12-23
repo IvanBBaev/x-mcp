@@ -426,6 +426,29 @@ credits, not tiers, for post-2026-02-06 developers.)*
   2026-09-01). The 403 "not allowed to post a video longer than N minutes" maps to
   `forbidden` saying the attached video exceeds the account's allowed duration.
 
+- **POST-12 — Thread posts with media** `P2` `[Q20]`
+  A thread post is a bare text (the original form; it sends exactly the body it always did)
+  or `{text, media_ids?, made_with_ai?}`. `media_ids` follows `x_post_create`: 1-4 uploaded
+  ids, the platform enforcing "4 images or 1 video/GIF". Other `x_post_create` options
+  (poll, quote, reply settings) are not thread-post keys and are refused. The schema checks
+  every post before the first one is sent, so a bad seventh post is a `validation` error
+  naming `posts.6` and the failing field, before any charge or request. The dry run shows each
+  post's media; after a mid-thread stop, resuming passes the remaining posts unchanged,
+  media included.
+
+- **POST-13 — `made_with_ai` disclosure** `P2` `[Q20]`
+  `made_with_ai` (OpenAPI 2.175 `CreatePostsRequest`, "Disclose that the tweet contains
+  AI-generated media") is an optional boolean on `x_post_create` and on each thread post. It
+  is sent only when `true` (`false` is omitted, like `paid_partnership`). It is per post, not
+  thread-wide: it describes the media of the post it is set on. X documents no rule tying it
+  to `media_ids`, so it is not refused without media; the platform decides.
+
+- **POST-14 — Thread media in the audit and the confirmation** `P2` `[Q20]`
+  The audit `target` of a thread records its media ids one level down as `posts.media_ids`
+  (ids only; post text is never recorded, AUDIT-3). The confirmation question (CONFIRM-8)
+  shows an object post as its JSON, with invisible code points escaped like any other
+  argument.
+
 ## 9. MEDIA — Media upload *(Phase 3)*
 
 - **MEDIA-1 — v2 dedicated paths only** `P3` `[X-F6]`
@@ -1002,7 +1025,7 @@ no tool, no parameter and no output field (0 B `tools/list`).
   yields exactly one event when its call ends. A line is
   `{"ts","tool","cell","outcome","error"?,"cost_usd","action"?,"target"?,"result"?,"profile"?,"pid"}`:
   `target` holds the ids the validated input named (`participant`, `reply_to_id`,
-  `media_ids`, a `post`/`user` given as an id…), `result` the ids the result carried (the
+  `media_ids`, a thread's `posts.media_ids`, a `post`/`user` given as an id…), `result` the ids the result carried (the
   created post's `id`, a thread's `posts.id`, a DM's `conversation_id` and `event_id`, a new
   `list_id`…), `action` the enum of a `*_set` tool. Reads and unknown tool names are never
   recorded. A thread that stops part-way returns normally, so it is `ok`, and `result`
@@ -1015,7 +1038,7 @@ no tool, no parameter and no output field (0 B `tools/list`).
   an id-shaped key (`id`, `ids`, `*_id`, `*_ids`, or `post`/`user`/`participant`), so a
   handle or URL given as a target is dropped, and a field a future tool adds cannot leak.
   An error is reduced to its class (`policy`, `budget`, `forbidden`…), never its message.
-  At most 25 ids per key and 12 keys, one level of nesting.
+  At most 25 ids per key and 12 keys, one level of nesting (input and result alike).
 
 - **AUDIT-4 — Refusals and dry runs are recorded at zero cost** `P3` `[Q16]`
   A call refused before anything was sent — schema, policy, credential mode, rate-limit

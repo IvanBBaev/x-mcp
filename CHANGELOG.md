@@ -10,6 +10,16 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- `x_thread_create` posts can carry media: each post is either a bare text, as before (it
+  sends exactly the body it always did), or `{text, media_ids?, made_with_ai?}`, with the
+  same 1-4 uploaded media ids as `x_post_create`. Every post is validated before the first
+  one is sent, so a fifth media id on the last post is refused with the post index and the
+  failing field, before anything is charged. The dry run shows each post's media, and the
+  audit log records a thread's media ids as `posts.media_ids` (ids only, never text).
+- `made_with_ai: true` on `x_post_create` and on each thread post discloses that the post
+  contains AI-generated media (X's `made_with_ai` field, OpenAPI 2.175); `false` is omitted
+  from the request. It is per post, not thread-wide. With the thread media above it costs
+  +429 B of `tools/list`.
 - Media in Direct Messages. `x_dm_send` takes an optional `media_id`, sent as the documented
   `attachments: [{"media_id": …}]` body on both send routes and shown in the dry-run preview;
   X allows one attachment per message, so it is a single id. `text` is optional when
@@ -17,9 +27,8 @@ development chronology lives in `WORKLOG.md`.
   in the schema before any charge. `x_media_upload` accepts the `dm_image`, `dm_gif` and
   `dm_video` categories (docs.x.com: use the DM category for media sent in a DM); the default
   without `media_category` is unchanged. The upload stays in the `write:content` cell; the
-  send still needs `write:dm`, which no preset grants. `tools/list` grows by +253 B to
-  77,283 B (model-visible +253 B to 40,373 B).
-
+  send still needs `write:dm`, which no preset grants. It costs +253 B of
+  `tools/list`, which now stands at 77,712 of 80,000 B (model-visible 40,802 of 44,000 B).
 - CLI `revoke` and `spend`. `x-mcp-ai revoke` revokes the stored OAuth 2.0 refresh and access
   tokens at X (`POST /2/oauth2/revoke`, fact-checked against docs.x.com) and deletes them from
   the token file or OS keychain entry the server reads, all under the token store's refresh

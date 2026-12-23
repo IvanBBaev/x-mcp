@@ -86,6 +86,18 @@ test('CONFIRM-8: the message names tool, cell, price and every argument; skips d
   assert.match(confirmMessage(tool, { media: [] }), /^media: \[\]$/m);
 });
 
+test('POST-14 / CONFIRM-8: a thread post with media is shown whole, invisible code points escaped', () => {
+  const message = confirmMessage(tool, {
+    posts: ['one', { text: 'two\u200B', media_ids: ['900'], made_with_ai: true }],
+  });
+  const lines = message.split('\n');
+  assert.ok(lines.includes('posts[1]: "one"'), message);
+  assert.ok(
+    lines.includes('posts[2]: {"text":"two\\u{200B}","media_ids":["900"],"made_with_ai":true}'),
+    message,
+  );
+});
+
 test('CONFIRM-8: invisible and control code points are written out, never shown', () => {
   // RLO, zero-width space, BOM, line separator — the classic dialog-spoofing set.
   const message = confirmMessage(tool, { text: 'a\u202Eb\u200Bc\uFEFFd\u2028e' }, undefined);

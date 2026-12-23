@@ -338,6 +338,20 @@ function mapCreateFailure(err: XError, hasReplyTo: boolean, text: string): XErro
 
 const CREATE_TITLE = 'Create post';
 
+/** Uploaded media ids on one post: 1-4, shared by x_post_create and each thread post. */
+const mediaIdsSchema = z.array(z.string().min(1)).min(1).max(4);
+
+/**
+ * AI-generated media disclosure (`made_with_ai`, OpenAPI 2.175 `CreatePostsRequest`:
+ * "Disclose that the tweet contains AI-generated media"). Per post, like `paid_partnership`;
+ * sent only when `true`. X documents no rule tying it to attached media, so it is not
+ * refused locally without `media_ids` (POST-13).
+ */
+const madeWithAiSchema = z
+  .boolean()
+  .optional()
+  .describe('true: the post contains AI-generated media.');
+
 const createInput = z
   .object({
     text: z
@@ -355,10 +369,7 @@ const createInput = z
       .string()
       .optional()
       .describe('Post this quotes: a numeric post id or a full status URL.'),
-    media_ids: z
-      .array(z.string().min(1))
-      .min(1)
-      .max(4)
+    media_ids: mediaIdsSchema
       .optional()
       .describe(
         'Previously uploaded media ids, max 4. X allows up to 4 images OR a single ' +
@@ -390,6 +401,7 @@ const createInput = z
       .boolean()
       .optional()
       .describe('true labels the post as a paid promotion (ad disclosure).'),
+    made_with_ai: madeWithAiSchema,
     dry_run: z.boolean().optional().describe(DRY_RUN_DESC),
   })
   .strict()
@@ -457,6 +469,7 @@ function createParams(input: z.infer<typeof createInput>): CreatePostParams {
       : {}),
     ...(input.reply_settings !== undefined ? { replySettings: input.reply_settings } : {}),
     ...(input.paid_partnership === true ? { paidPartnership: true } : {}),
+    ...(input.made_with_ai === true ? { madeWithAi: true } : {}),
   };
 }
 
@@ -679,21 +692,84 @@ export const xPostHideReply = defineTool({
 
 const THREAD_TITLE = 'Create thread';
 
+/**
+ * The message for a thread post that matches neither form. zod's own union message is a bare
+ * "Invalid input"; for an object post this names the field that failed (a fifth media id, a
+ * missing `text`, an unknown key), so the model can fix exactly that post (POST-12).
+ */
+function threadPostError(issue: z.core.$ZodRawIssue): string {
+  const base = 'A thread post is a non-empty text or {text, media_ids (1-4), made_with_ai}';
+  const input = issue.input;
+  if (issue.code !== 'invalid_union' || typeof input !== 'object' || input === null) {
+    return `${base}.`;
+  }
+  const detail = (issue.errors[1] ?? [])
+    .map((inner) => (inner.path.length > 0 ? `${inner.path.join('.')}: ` : '') + inner.message)
+    .join('; ');
+  return detail === '' ? `${base}.` : `${base}; ${detail}.`;
+}
+
+/**
+ * One thread post (Q20): a bare text, as before, or `{text, media_ids?, made_with_ai?}` when
+ * the post carries media. The bare-string form keeps every existing call valid; the object
+ * form takes exactly the per-post options of `x_post_create` that make sense inside a thread.
+ * `made_with_ai` is per post, not thread-wide: X defines it as "the post contains
+ * AI-generated media", so it belongs to the post whose media it describes (POST-13).
+ */
+const threadPostSchema = z.union(
+  [
+    z.string().min(1),
+    z
+      .object({
+        text: z.string().min(1),
+        media_ids: mediaIdsSchema.optional(),
+        made_with_ai: madeWithAiSchema,
+      })
+      .strict(),
+  ],
+  { error: threadPostError },
+);
+
+type ThreadPost = z.infer<typeof threadPostSchema>;
+
+/** The text of one thread post, whichever form it was given in. */
+function threadPostText(post: ThreadPost): string {
+  return typeof post === 'string' ? post : post.text;
+}
+
+/**
+ * Map one validated thread post to the endpoint params — shared by the handler and the
+ * dry-run preview, so both describe the same request. A bare string sends exactly the body
+ * it always did (`text` plus the reply reference).
+ */
+function threadPostParams(post: ThreadPost, replyToId: string | undefined): CreatePostParams {
+  const reply = replyToId !== undefined ? { replyToId } : {};
+  if (typeof post === 'string') return { text: post, ...reply };
+  return {
+    text: post.text,
+    ...reply,
+    ...(post.media_ids !== undefined ? { mediaIds: post.media_ids } : {}),
+    ...(post.made_with_ai === true ? { madeWithAi: true } : {}),
+  };
+}
+
 const threadInput = z
   .object({
     posts: z
-      .array(z.string().min(1))
+      .array(threadPostSchema)
       .min(2)
       .max(25)
       // POST-1 per post, in the schema rather than the handler: schema validation is
       // pipeline step 1, the budget charge is step 4, so a rejected thread is never billed
-      // (delta audit 09 F1). Refinements do not reach the JSON Schema, so this costs no bytes.
+      // (delta audit 09 F1). Every post is checked before the first one is sent (POST-12).
+      // Refinements do not reach the JSON Schema, so this costs no bytes.
       .superRefine((posts, ctx) => {
-        for (const [index, text] of posts.entries()) {
+        for (const [index, post] of posts.entries()) {
+          const text = threadPostText(post);
           if (text !== '' && text.trim() === '') {
             ctx.addIssue({
               code: 'custom',
-              path: [index],
+              path: typeof post === 'string' ? [index] : [index, 'text'],
               message:
                 `Post ${index + 1} of ${posts.length} is whitespace-only. Provide ` +
                 'non-whitespace text for every post (POST-1); nothing was sent or charged.',
@@ -701,7 +777,9 @@ const threadInput = z
           }
         }
       })
-      .describe('Thread texts, in order (2-25); each replies to the previous.'),
+      .describe(
+        'Posts in order (2-25), each replying to the previous; the object form adds media.',
+      ),
     reply_to_id: z
       .string()
       .optional()
@@ -739,7 +817,7 @@ export const xThreadCreate = defineTool({
   name: 'x_thread_create',
   title: THREAD_TITLE,
   description:
-    'X (Twitter): post a thread — posts: string[] (2-25), each replying to the previous. ' +
+    'X (Twitter): post a thread — posts[] (2-25), each replying to the previous. ' +
     'Same per-post checks as x_post_create. On failure: returns posts published so far ' +
     'plus the failed index; resume with reply_to_id = the last id. Never auto-deletes.',
   policy: 'write:content',
@@ -748,7 +826,7 @@ export const xThreadCreate = defineTool({
   cost: (input) => {
     const posts = input.posts ?? [];
     const usd = posts.reduce(
-      (sum, text) => sum + (containsUrl(text) ? URL_POST_USD : BASE_POST_USD),
+      (sum, post) => sum + (containsUrl(threadPostText(post)) ? URL_POST_USD : BASE_POST_USD),
       0,
     );
     return { class: 'w:post', usd, note: THREAD_COST_NOTE };
@@ -767,10 +845,9 @@ export const xThreadCreate = defineTool({
     const first = input.reply_to_id !== undefined ? parsePostId(input.reply_to_id) : undefined;
     // The schema guarantees at least two posts, so there is always a placeholder to explain.
     return {
-      requests: input.posts.map((text, index) => {
-        const replyToId = index === 0 ? first : `<id of post ${index}>`;
-        return createPostRequest({ text, ...(replyToId !== undefined ? { replyToId } : {}) });
-      }),
+      requests: input.posts.map((post, index) =>
+        createPostRequest(threadPostParams(post, index === 0 ? first : `<id of post ${index}>`)),
+      ),
       note: 'Each later post replies to the id X assigns the previous one; shown as <id of post k>.',
     };
   },
@@ -778,13 +855,11 @@ export const xThreadCreate = defineTool({
     const posts: { id: string; url: string }[] = [];
     // Validated by the schema; parsePostId only normalizes a status URL to its id here.
     let replyToId = input.reply_to_id !== undefined ? parsePostId(input.reply_to_id) : undefined;
-    for (const [index, text] of input.posts.entries()) {
+    for (const [index, post] of input.posts.entries()) {
+      const text = threadPostText(post);
       let res: RawSingleResponse<RawCreatedPost>;
       try {
-        res = await createPost(ctx.http, {
-          text,
-          ...(replyToId !== undefined ? { replyToId } : {}),
-        });
+        res = await createPost(ctx.http, threadPostParams(post, replyToId));
       } catch (err) {
         if (!XError.is(err)) throw err;
         // Reuses x_post_create's own failure mapping (POST-2/3/4/7/9/10/11, NET-4) unchanged:

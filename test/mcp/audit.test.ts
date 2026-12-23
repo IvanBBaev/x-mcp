@@ -243,6 +243,38 @@ test('AUDIT-2: a thread that stops part-way is audited ok, with the posts it cre
   await h.close();
 });
 
+test('POST-14 / AUDIT-3: a thread with media records its media ids, never the post text', async () => {
+  const h = await harness(AUDIT_ON);
+  h.mock.pool
+    .intercept({
+      path: '/2/tweets',
+      method: 'POST',
+      body: '{"text":"secret one","media":{"media_ids":["900"]},"made_with_ai":true}',
+    })
+    .reply(201, { data: { id: '1900000000000000301', text: 'secret one' } });
+  h.mock.pool
+    .intercept({ path: '/2/tweets', method: 'POST' })
+    .reply(201, { data: { id: '1900000000000000302', text: 'secret two' } });
+  const result = await call(h.client, 'x_thread_create', {
+    posts: [{ text: 'secret one', media_ids: ['900'], made_with_ai: true }, 'secret two'],
+  });
+  assert.notEqual(result.isError, true, text(result));
+  assert.deepEqual(h.events, [
+    {
+      tool: 'x_thread_create',
+      cell: 'write:content',
+      outcome: 'ok',
+      cost_usd: 0.03,
+      target: { 'posts.media_ids': '900' },
+      result: { 'posts.id': ['1900000000000000301', '1900000000000000302'] },
+    },
+  ]);
+  const [event] = h.events;
+  assert.ok(event !== undefined);
+  assert.doesNotMatch(formatAuditLine(event, '2026-12-23T10:00:00.000Z', 'work', 1), /secret/);
+  await h.close();
+});
+
 test('AUDIT-4: an AUTH-17 credential refusal is audited refused / auth at zero cost', async () => {
   const h = await harness(AUDIT_ON, { appOnly: true });
   const result = await call(h.client, 'x_dm_send', { participant: '777', text: 'hello' });
