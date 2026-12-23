@@ -572,9 +572,17 @@ guess invalid combinations and bloats every schema; two presets cover ~all agent
 
 ## 9. Observability
 
-- All logging to **stderr** (stdout is the MCP wire), single-line JSON, levels via
-  `X_MCP_LOG_LEVEL` (`silent|error|info|debug`).
-- `debug` logs method+path+status+ms, **never** bodies, tokens, or DM content
+- All logging to **stderr** (stdout is the MCP wire), single-line JSON
+  `{"ts","level","msg", ...fields}`, through `core/log.ts` and an injected `LogSink` port
+  (`core/ports.ts`); the composition root (`src/index.ts`, `mcp/compose.ts`) wires the sink to
+  `process.stderr`. `X_MCP_LOG_LEVEL` (`silent|error|info|debug`, default `info`) is a
+  threshold: `silent` nothing, `error` only error lines, `info` adds notices (`warn`) and
+  request lines, `debug` adds the debug detail.
+- `info` logs one line per X HTTP request (each attempt; also the OAuth token and revoke
+  endpoints): method, route **template** (`/2/users/:id/tweets`,
+  `/2/users/by/username/:username`), status, ms. `debug` adds attempt, rate-limit bucket,
+  X's request id and the window's `x-rate-limit-*` numbers. Failed requests are `error`
+  lines. **Never** query strings, bodies, headers, tokens, or post/DM content
   ([04-security.md](04-security.md) §6).
-- Startup banner logs resolved policy matrix, auth mode, active profile — the operator
-  can audit what the agent is allowed to do from the first line.
+- Not implemented: a startup banner with the resolved policy matrix, auth mode and active
+  profile. `x-mcp-ai doctor` prints that report on demand instead.

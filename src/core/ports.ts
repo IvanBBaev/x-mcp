@@ -90,6 +90,13 @@ export interface ClearableTokenStore extends TokenStore {
 }
 
 /**
+ * Where finished log lines go (core/log, docs/04 §6). Receives one single-line JSON record
+ * without a trailing newline. The composition root wires it to `process.stderr` — never to
+ * stdout, which is the MCP wire; tests capture it. It may throw: the logger swallows it.
+ */
+export type LogSink = (line: string) => void;
+
+/**
  * The full set of ambient capabilities threaded through the request pipeline. The
  * composition root (T-130) builds this once from real adapters; tests build it from
  * fakes. Bundling them keeps handler signatures stable as new seams are added.

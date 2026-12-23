@@ -20,9 +20,12 @@
 // `rateLimitRetryDelay` query is its counterpart: after a 429 it asks that same table how
 // far away the reset is, so a GET can wait out a window about to renew (RATE-5).
 // Every error derived from a response carries X's `x-request-id` as `data.request_id`
-// (changelog 2026-12-01) when the header is a well-formed 16-hex-character id.
+// (changelog 2026-12-01) when the header is a well-formed 16-hex-character id. The optional
+// `requestLog` seam writes one stderr line per attempt through core/log (docs/04 §6): the
+// route template, status and latency, never the query, a body, a header or a token.
 
-import type { Dispatcher, Random, Sleep } from '../core/ports.js';
+import type { Logger, RequestOutcome, RetryReason } from '../core/log.js';
+import type { Clock, Dispatcher, Random, Sleep } from '../core/ports.js';
 import type { EndpointInvoker, XApiRequest } from '../core/tooldef.js';
 import { isCredentialEgressHost } from '../core/egress.js';
 import { XError, apiError, networkError } from '../core/errors.js';
@@ -99,6 +102,19 @@ export type ResponseObserver = (status: number, headers: Headers) => void;
  */
 export type RateLimitRetryDelay = () => number | null;
 
+/**
+ * The request-log seam (docs/04 §6, docs/07 LOG-*): every attempt — a retried GET logs two
+ * lines — ends in one {@link Logger.request} call with the method, the raw path (the logger
+ * reduces it to a route template), the status, the latency measured on `clock`, and at
+ * `debug` the attempt number, the bucket, X's request id and the window's rate-limit state.
+ */
+export interface RequestLogConfig {
+  readonly logger: Logger;
+  readonly clock: Clock;
+  /** The rate-limit tracker key this client records under, for the `debug` detail. */
+  readonly bucket?: string;
+}
+
 /** Configuration for {@link createHttpClient}. The composition root (T-130) wires it. */
 export interface HttpClientConfig {
   /** Backoff delay port — injected so the GET retry never really waits in tests. */
@@ -131,6 +147,8 @@ export interface HttpClientConfig {
   readonly rateLimitRetryDelay?: RateLimitRetryDelay;
   /** Max buffered response bytes. Defaults to {@link DEFAULT_MAX_RESPONSE_BYTES}. */
   readonly maxResponseBytes?: number;
+  /** One stderr line per attempt (docs/04 §6). Omit to log nothing. */
+  readonly requestLog?: RequestLogConfig;
 }
 
 // The exact shape of `fetch`'s second argument, which structurally includes the
@@ -338,6 +356,59 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
     return networkError(`${message}${WRITE_AMBIGUITY}`, { cause: err, retryable: false });
   }
 
+  /** What one attempt's log line needs beyond the request itself. */
+  interface AttemptEnd {
+    readonly status: number | null;
+    readonly outcome: RequestOutcome;
+    readonly headers?: Headers;
+    readonly error?: unknown;
+    readonly retry?: RetryReason;
+    readonly waitMs?: number;
+  }
+
+  /**
+   * docs/04 §6: one line per attempt, built from the method, the path (templated by the
+   * logger), status, latency and — at debug — header-derived numbers. Never the query, a
+   * body or a header value beyond those numbers; a logging failure never reaches the caller.
+   */
+  function logAttempt(
+    req: XApiRequest,
+    attempt: number,
+    maxAttempts: number,
+    startedAt: number,
+    end: AttemptEnd,
+  ): void {
+    const log = config.requestLog;
+    if (log === undefined) return;
+    try {
+      const headers = end.headers;
+      log.logger.request({
+        method: req.method,
+        path: req.path,
+        status: end.status,
+        ms: log.clock.now() - startedAt,
+        outcome: end.outcome,
+        ...(end.error !== undefined ? { error: end.error } : {}),
+        attempt,
+        maxAttempts,
+        ...(log.bucket !== undefined ? { bucket: log.bucket } : {}),
+        ...(headers !== undefined ? rateLimitDetail(headers) : {}),
+        ...(end.retry !== undefined ? { retry: end.retry } : {}),
+        ...(end.waitMs !== undefined ? { waitMs: end.waitMs } : {}),
+      });
+    } catch {
+      // Logging never fails a request.
+    }
+  }
+
+  function attemptStart(): number {
+    try {
+      return config.requestLog?.clock.now() ?? 0;
+    } catch {
+      return 0;
+    }
+  }
+
   async function send<T>(req: XApiRequest): Promise<T> {
     const signals = cancellers(req);
     // MCP-7: a call cancelled before we start does NO work at all — in particular it never
@@ -351,19 +422,26 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
     const maxAttempts = isRetryable ? 2 : 1;
 
     for (let attempt = 1; ; attempt += 1) {
+      const startedAt = attemptStart();
+      const logEnd = (end: AttemptEnd): void =>
+        logAttempt(req, attempt, maxAttempts, startedAt, end);
       let response: Response;
       try {
         response = await doFetch(url, req.method, headers, bodyText, signals);
       } catch (err) {
         // Cancellation is never retried and is reported as such, not as a bare timeout.
         if (isCancelled(signals)) {
+          logEnd({ status: null, outcome: 'cancelled', error: err });
           throw toCancelledError(req.method, 'request', err);
         }
+        const outcome = isTimeout(err) ? 'timeout' : 'network';
         // NET-3: a GET retries once on a transport failure; a write surfaces it immediately.
         if (isRetryable && attempt < maxAttempts) {
+          logEnd({ status: null, outcome, error: err, retry: 'network' });
           await backoff();
           continue;
         }
+        logEnd({ status: null, outcome, error: err });
         throw toNetworkError(req.method, err);
       }
 
@@ -372,11 +450,14 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
       // rate-limit headers the origin attached, and every one of them is a fact about the
       // window that the tracker should not miss.
       config.onResponse?.(response.status, response.headers);
+      const status = response.status;
+      const responseHeaders = response.headers;
 
       // AUTH-14: redirects are refused. With redirect: 'manual', Node's fetch (undici) yields
       // the raw 3xx; a spec-strict fetch yields an opaque redirect (status 0). Both are refused.
       if (isRedirect(response)) {
         await discardBody(response);
+        logEnd({ status, outcome: 'redirect', headers: responseHeaders });
         throw withRequestId(
           apiError(
             'X API returned a redirect; redirects are not followed for authenticated requests.',
@@ -390,6 +471,7 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
       // landed while the 5xx was arriving stops the retry — nothing is re-sent after abort.
       if (response.status >= 500 && isRetryable && attempt < maxAttempts) {
         await discardBody(response);
+        logEnd({ status, outcome: 'http_error', headers: responseHeaders, retry: '5xx' });
         if (isCancelled(signals)) throw toCancelledError(req.method, 'request', undefined);
         await backoff();
         continue;
@@ -404,6 +486,13 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
         const waitMs = rateLimitWaitMs();
         if (waitMs !== null) {
           await discardBody(response);
+          logEnd({
+            status,
+            outcome: 'http_error',
+            headers: responseHeaders,
+            retry: 'rate-limit',
+            waitMs,
+          });
           if (isCancelled(signals)) throw toCancelledError(req.method, 'request', undefined);
           await config.sleep(waitMs);
           continue;
@@ -415,24 +504,41 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
         bodyText2 = await readBody(response);
       } catch (err) {
         // The terminal oversize `api` error — never retried.
-        if (XError.is(err)) throw withRequestId(err, response.headers);
+        if (XError.is(err)) {
+          logEnd({ status, outcome: 'oversize', headers: responseHeaders, error: err });
+          throw withRequestId(err, response.headers);
+        }
         if (isCancelled(signals)) {
+          logEnd({ status, outcome: 'cancelled', headers: responseHeaders, error: err });
           throw toCancelledError(req.method, 'response', err);
         }
         // NET-2/NET-3: a mid-stream failure (e.g. ECONNRESET) is a network error; GET retries once.
         if (isRetryable && attempt < maxAttempts) {
+          logEnd({
+            status,
+            outcome: 'network',
+            headers: responseHeaders,
+            error: err,
+            retry: 'network',
+          });
           await backoff();
           continue;
         }
+        logEnd({ status, outcome: 'network', headers: responseHeaders, error: err });
         throw toNetworkError(req.method, err);
       }
 
       if (response.status < 200 || response.status >= 300) {
-        throw toError(req.method, response, bodyText2);
+        const mapped = toError(req.method, response, bodyText2);
+        logEnd({ status, outcome: 'http_error', headers: responseHeaders, error: mapped });
+        throw mapped;
       }
       try {
-        return parseSuccess<T>(response.status, bodyText2);
+        const parsed = parseSuccess<T>(response.status, bodyText2);
+        logEnd({ status, outcome: 'ok', headers: responseHeaders });
+        return parsed;
       } catch (err) {
+        logEnd({ status, outcome: 'invalid_body', headers: responseHeaders, error: err });
         throw XError.is(err) ? withRequestId(err, response.headers) : err;
       }
     }
@@ -461,6 +567,34 @@ function withRequestId(err: XError, headers: Headers): XError {
     data: { ...err.data, request_id: id },
     cause: err.cause,
   });
+}
+
+/** A header that must be a plain non-negative integer, or `undefined`. */
+function headerInt(headers: Headers, name: string): number | undefined {
+  const raw = headers.get(name)?.trim();
+  return raw !== undefined && /^\d{1,15}$/.test(raw) ? Number(raw) : undefined;
+}
+
+/**
+ * The `debug` detail a response contributes to its log line: X's request id (16 hex only)
+ * and the window's `x-rate-limit-*` numbers. Nothing else from the headers is read.
+ */
+function rateLimitDetail(headers: Headers): {
+  requestId?: string;
+  rateLimitLimit?: number;
+  rateLimitRemaining?: number;
+  rateLimitReset?: number;
+} {
+  const id = headers.get('x-request-id')?.trim();
+  const limit = headerInt(headers, 'x-rate-limit-limit');
+  const remaining = headerInt(headers, 'x-rate-limit-remaining');
+  const reset = headerInt(headers, 'x-rate-limit-reset');
+  return {
+    ...(id !== undefined && REQUEST_ID.test(id) ? { requestId: id } : {}),
+    ...(limit !== undefined ? { rateLimitLimit: limit } : {}),
+    ...(remaining !== undefined ? { rateLimitRemaining: remaining } : {}),
+    ...(reset !== undefined ? { rateLimitReset: reset } : {}),
+  };
 }
 
 function isRedirect(response: Response): boolean {

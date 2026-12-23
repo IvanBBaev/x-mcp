@@ -4,7 +4,8 @@
 // profiles file + validate the environment (core/config) → compose the object graph
 // (mcp/compose) → serve MCP over stdio. Startup failure prints a single
 // `x-mcp-ai: fatal: <reason>` line to STDERR and exits non-zero (CFG-5); stdout carries
-// nothing but JSON-RPC frames (MCP-1).
+// nothing but JSON-RPC frames (MCP-1). Every other stderr line goes through the core/log
+// layer (docs/04 §6), gated by X_MCP_LOG_LEVEL.
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import { promises as fsp, readFileSync, statSync } from 'node:fs';
@@ -33,8 +34,9 @@ import { parseConfig } from './core/config.js';
 import type { Config } from './core/config.js';
 import { XError } from './core/errors.js';
 import { createSpendLedger } from './core/ledger.js';
-import { formatLogLine } from './core/log.js';
-import type { Clock, Random, Sleep } from './core/ports.js';
+import { createLogger } from './core/log.js';
+import type { Logger } from './core/log.js';
+import type { Clock, LogSink, Random, Sleep } from './core/ports.js';
 import { composeServer } from './mcp/compose.js';
 
 /**
@@ -51,9 +53,23 @@ function oneLine(text: string): string {
   return text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
 }
 
-/** Every non-fatal notice (CFG-6/CFG-8/CFG-9, AUTH-12): single-line JSON on stderr (CFG-5). */
-function warn(message: string): void {
-  process.stderr.write(`${formatLogLine('warn', message, new Date().toISOString())}\n`);
+/** The one place log lines leave the process: stderr, one line each (docs/04 §6, MCP-1). */
+const stderrSink: LogSink = (line) => {
+  process.stderr.write(`${line}\n`);
+};
+
+/**
+ * The logger for one run, at the configured X_MCP_LOG_LEVEL. Every non-fatal notice
+ * (CFG-6/CFG-8/CFG-9, AUTH-12) and every X request line goes through it; the configured
+ * secrets are redacted by value on top of the §6 pattern set.
+ */
+function loggerFor(config: Config): Logger {
+  return createLogger({
+    level: config.logLevel,
+    sink: stderrSink,
+    clock: { now: () => Date.now() },
+    secrets: [config.bearerToken, config.oauth2.clientSecret],
+  });
 }
 
 function errorMessage(error: unknown): string {
@@ -155,16 +171,15 @@ function tokenFileWarnings(config: Config): string[] {
 
 async function serve(): Promise<void> {
   const { config, warnings } = loadConfig();
-  const silent = config.logLevel === 'silent';
+  const logger = loggerFor(config);
   const permissionWarnings = tokenFileWarnings(config);
 
-  // Non-fatal startup notices (CFG-6/CFG-7/CFG-8, AUTH-12) go to stderr ONLY, so stdout
-  // stays protocol-pure (MCP-1) at every log level. The file-permission findings come
-  // first: "your credentials file is world-readable" outranks "unknown X_MCP_* variable".
-  if (!silent) {
-    for (const warning of [...warnings, ...permissionWarnings, ...config.warnings]) {
-      warn(warning);
-    }
+  // Non-fatal startup notices (CFG-6/CFG-7/CFG-8, AUTH-12) are `warn` lines on stderr ONLY,
+  // so stdout stays protocol-pure (MCP-1) at every log level; `silent` and `error` drop them.
+  // The file-permission findings come first: "your credentials file is world-readable"
+  // outranks "unknown X_MCP_* variable".
+  for (const warning of [...warnings, ...permissionWarnings, ...config.warnings]) {
+    logger.warn(warning);
   }
 
   // AUTH-12 — when the check above actually printed a too-wide/ACL-unenforced token-file
@@ -174,7 +189,8 @@ async function serve(): Promise<void> {
   // is in play, so a file that only becomes too-wide AFTER startup is still caught by the
   // store's own check.
   const { server } = composeServer(config, {
-    tokenFilePermissionAlreadyReported: !silent && permissionWarnings.length > 0,
+    tokenFilePermissionAlreadyReported: logger.enabled('warn') && permissionWarnings.length > 0,
+    logSink: stderrSink,
   });
 
   // MCP-3 — graceful shutdown: a host that is done closes our stdin (EOF) or signals us;
@@ -249,11 +265,14 @@ const writeLine =
 
 async function runAuthorize(rest: readonly string[]): Promise<number> {
   const { config, warnings } = loadConfig();
-  for (const warning of warnings) warn(warning);
+  const logger = loggerFor(config);
+  for (const warning of warnings) logger.warn(warning);
   // Whichever backend the server will READ from is the one authorize must WRITE to — the
   // selector is shared with mcp/compose precisely so the two cannot disagree. app-only
   // mode resolves nothing, and minting a user token there would be meaningless.
-  const tokenStore = createConfiguredTokenStore(config, cliClock, cliSleep);
+  const tokenStore = createConfiguredTokenStore(config, cliClock, cliSleep, {
+    warn: (message) => logger.warn(message),
+  });
   if (tokenStore === undefined) {
     fatal('authorize needs an OAuth2 token store (X_MCP_AUTH_MODE=oauth2)');
   }
@@ -266,7 +285,7 @@ async function runAuthorize(rest: readonly string[]): Promise<number> {
       tokenUrl: new URL('/2/oauth2/token', config.baseUrl).toString(),
     },
     tokenStore,
-    http: createFetchTokenExchangeHttp(),
+    http: createFetchTokenExchangeHttp(undefined, { logger, clock: cliClock }),
     random: cliRandom,
     clock: cliClock,
     sleep: cliSleep,
@@ -313,8 +332,11 @@ async function runDoctor(rest: readonly string[]): Promise<number> {
  */
 async function runRevoke(rest: readonly string[]): Promise<number> {
   const { config, warnings } = loadConfig();
-  for (const warning of warnings) warn(warning);
-  const tokenStore = createConfiguredTokenStore(config, cliClock, cliSleep);
+  const logger = loggerFor(config);
+  for (const warning of warnings) logger.warn(warning);
+  const tokenStore = createConfiguredTokenStore(config, cliClock, cliSleep, {
+    warn: (message) => logger.warn(message),
+  });
   if (tokenStore === undefined) {
     fatal('revoke needs an OAuth2 token store (X_MCP_AUTH_MODE=oauth2)');
   }
@@ -327,7 +349,7 @@ async function runRevoke(rest: readonly string[]): Promise<number> {
       revokeUrl: new URL(REVOKE_ENDPOINT_PATH, config.baseUrl).toString(),
     },
     tokenStore,
-    http: createFetchTokenExchangeHttp(),
+    http: createFetchTokenExchangeHttp(undefined, { logger, clock: cliClock }),
     stdout: writeLine(process.stdout),
     stderr: writeLine(process.stderr),
   });
@@ -337,7 +359,8 @@ async function runRevoke(rest: readonly string[]): Promise<number> {
 /** Q17 — `spend`: read-only over the Q15 ledger and the Q16 audit file; no X call. */
 async function runSpend(rest: readonly string[]): Promise<number> {
   const { config, warnings } = loadConfig();
-  for (const warning of warnings) warn(warning);
+  const logger = loggerFor(config);
+  for (const warning of warnings) logger.warn(warning);
   const { ledgerFile, mode, dailyUsd, monthlyUsd } = config.budget;
   const auditFile = config.auditFile;
   const run = createSpendCli({
@@ -375,6 +398,11 @@ const CLI_COMMANDS: Partial<Record<Subcommand, (rest: readonly string[]) => Prom
   revoke: runRevoke,
   spend: runSpend,
 };
+
+// docs/04 §6 — a failing log write must never fail (or crash) the process: a closed stderr
+// pipe surfaces as an asynchronous 'error' event, which would otherwise be thrown as an
+// uncaught exception. stdout keeps its own handler (MCP-3, in `serve`).
+process.stderr.on('error', () => undefined);
 
 const { command, rest } = parseSubcommand(process.argv.slice(2));
 const run = CLI_COMMANDS[command];

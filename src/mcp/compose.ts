@@ -27,10 +27,19 @@ import { createConfirmGate } from '../core/confirm.js';
 import type { SessionBudget } from '../core/budget.js';
 import type { Config } from '../core/config.js';
 import { createSpendLedger } from '../core/ledger.js';
-import { formatLogLine } from '../core/log.js';
+import { createLogger } from '../core/log.js';
+import type { Logger } from '../core/log.js';
 import type { LedgerStore, SpendLedger } from '../core/ledger.js';
 import { resolvePolicy } from '../core/policy.js';
-import type { Clock, Dispatcher, Ports, Random, Sleep, TokenStore } from '../core/ports.js';
+import type {
+  Clock,
+  Dispatcher,
+  LogSink,
+  Ports,
+  Random,
+  Sleep,
+  TokenStore,
+} from '../core/ports.js';
 import { createRegistry } from '../core/registry.js';
 import { createWriteRateGuard } from '../core/writerate.js';
 import type { WriteCountStore, WriteRateGuard } from '../core/writerate.js';
@@ -165,9 +174,14 @@ export interface ComposeOverrides {
   readonly writeCounterStore?: WriteCountStore;
   /**
    * Runtime stderr notices (the audit's one failure warning, the Q18 `proceed` fallback's one
-   * unconfirmed-writes notice); default: a CFG-5 JSON line.
+   * unconfirmed-writes notice); default: a line through the composed logger.
    */
   readonly warn?: (message: string) => void;
+  /**
+   * Where log lines go (docs/04 §6): every request line and every notice the composed logger
+   * writes. Default: `process.stderr`, one line each. Tests capture it here.
+   */
+  readonly logSink?: LogSink;
 }
 
 /** Everything the entrypoint (and the integrator) needs a handle on. */
@@ -176,6 +190,8 @@ export interface Composition {
   readonly registry: Registry;
   readonly tracker: RateLimitTracker;
   readonly budget: SessionBudget;
+  /** The stderr log layer every request line and notice goes through (docs/04 §6). */
+  readonly logger: Logger;
   /**
    * The session-scoped user resolver seam (core/resolve): the memo cache plus the
    * `@handle` → id lookup over the users-bucket client. The cache is handed to every call
@@ -186,6 +202,11 @@ export interface Composition {
 }
 
 const defaultSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Production log sink: stderr only — stdout is the MCP wire (MCP-1). */
+const stderrSink: LogSink = (line) => {
+  process.stderr.write(`${line}\n`);
+};
 
 function defaultRandom(): Random {
   return {
@@ -236,6 +257,7 @@ function composeOAuth2(
   clock: Clock,
   sleep: Sleep,
   dispatcher: Dispatcher | undefined,
+  logger: Logger,
 ): OAuth2Auth | undefined {
   const store =
     overrides.tokens ??
@@ -243,6 +265,7 @@ function composeOAuth2(
       ...(overrides.tokenFilePermissionAlreadyReported !== undefined
         ? { permissionWarningAlreadyReported: overrides.tokenFilePermissionAlreadyReported }
         : {}),
+      warn: (message) => logger.warn(message),
     });
   if (store === undefined || config.authMode !== 'oauth2') return undefined;
   return createOAuth2Auth({
@@ -255,6 +278,7 @@ function composeOAuth2(
         ? { clientSecret: config.oauth2.clientSecret }
         : {}),
       ...(dispatcher !== undefined ? { dispatcher } : {}),
+      requestLog: { logger, clock },
     }),
   });
 }
@@ -265,7 +289,16 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
   const sleep = overrides.sleep ?? defaultSleep;
   const random = overrides.random ?? defaultRandom();
   const dispatcher = overrides.dispatcher; // production: undefined → default dispatcher (CFG-7)
-  const oauth2 = composeOAuth2(config, overrides, clock, sleep, dispatcher);
+  // docs/04 §6: one logger for the whole serve path. The configured secrets are redacted by
+  // value wherever they might appear, on top of the pattern set — defence in depth, since no
+  // line is ever built from them.
+  const logger = createLogger({
+    level: config.logLevel,
+    sink: overrides.logSink ?? stderrSink,
+    clock,
+    secrets: [config.bearerToken, config.oauth2.clientSecret],
+  });
+  const oauth2 = composeOAuth2(config, overrides, clock, sleep, dispatcher, logger);
   // The oauth2 facade and `ports.tokens` must share ONE store instance (single-flight
   // locking, AUTH-2); other modes keep the inert stub unless a test injected its own.
   const tokens = oauth2?.store ?? overrides.tokens ?? stubTokenStore();
@@ -296,6 +329,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
       baseUrl: config.baseUrl,
       timeoutMs: config.timeoutMs,
       mapError,
+      requestLog: { logger, clock, ...(key !== undefined ? { bucket: key } : {}) },
       ...(key !== undefined
         ? {
             onResponse: (status: number, headers: Headers) => tracker.record(key, headers, status),
@@ -355,22 +389,18 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
         });
 
   // Q16 — the write audit, only when the operator configured a file (AUDIT-1). Its one failure
-  // notice goes to stderr like every other runtime warning, and not at all under `silent`.
-  const warn =
-    overrides.warn ??
-    ((message: string): void => {
-      if (config.logLevel === 'silent') return;
-      process.stderr.write(
-        `${formatLogLine('warn', message, new Date(clock.now()).toISOString())}\n`,
-      );
-    });
+  // notice is an `error` line (a lost audit record is a real failure, so `X_MCP_LOG_LEVEL=error`
+  // still shows it); the confirm fallback's notice below is a `warn` line. Neither is written
+  // under `silent`.
+  const warn = overrides.warn ?? ((message: string): void => logger.warn(message));
+  const auditFailure = overrides.warn ?? ((message: string): void => logger.error(message));
   const audit: AuditSink | undefined =
     config.auditFile === undefined
       ? undefined
       : (overrides.auditSink ??
         createFileAuditSink(config.auditFile, {
           now: () => clock.now(),
-          warn,
+          warn: auditFailure,
           ...(config.profile !== undefined ? { profile: config.profile.name } : {}),
         }));
 
@@ -407,6 +437,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     ...createMediaTools({
       ...(config.mediaDir !== undefined ? { mediaDir: config.mediaDir } : {}),
       onProgress: mediaProgressListener(progress),
+      warn: (message) => logger.warn(message),
     }),
     ...dmTools,
     ...archiveTools,
@@ -469,5 +500,5 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     progress,
   });
 
-  return { server, registry, tracker, budget, resolver };
+  return { server, registry, tracker, budget, logger, resolver };
 }

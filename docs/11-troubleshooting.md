@@ -12,10 +12,22 @@ There are exactly two failure surfaces, and they need different responses.
 | **Startup** | One line on **stderr**: `x-mcp-ai: fatal: <reason>`, then exit code 1. The client shows the server as failed/disconnected. | The operator, in the env. |
 | **A tool call** | A structured tool error (`isError: true`) carrying `kind`, `message`, `retryable`, `fix`. The server stays up. | `fix: "agent"` → the model retries or corrects arguments. `fix: "operator"` → you change config or credentials. |
 
-Non-fatal startup notices (CFG-5) appear on stderr as single-line JSON, one object per
-line, in the fixed key order `{"ts": "<ISO-8601>", "level": "warn", "msg": "<text>"}` — for
-example `{"ts":"2026-09-24T12:00:00.000Z","level":"warn","msg":"profiles file ... is
-readable by group or other ..."}`. They are suppressed at `X_MCP_LOG_LEVEL=silent`.
+Everything else the server writes goes to stderr as single-line JSON, one object per line,
+in the fixed key order `{"ts": "<ISO-8601>", "level": "…", "msg": "<text>", …}`
+([04-security.md](04-security.md) §6):
+
+- **Notices** (`level: "warn"`) — for example `{"ts":"2026-09-24T12:00:00.000Z","level":"warn",
+  "msg":"profiles file ... is readable by group or other ..."}`.
+- **Request lines** (`msg: "X API request"`) — one per X HTTP request, retries included:
+  `{"ts":"…","level":"info","msg":"X API request","method":"GET","path":"/2/users/:id/tweets","status":200,"ms":182}`.
+  A failed request is a `level: "error"` line with an `outcome` (`http_error`, `network`,
+  `timeout`, …) and `status: null` when no response arrived. Paths are route templates —
+  handles become `:username`, ids `:id` — and no query, body, header or token is ever logged.
+
+`X_MCP_LOG_LEVEL` filters them: `silent` nothing, `error` only failed requests (and the
+write-audit failure), `info` (default) adds notices and successful requests, `debug` adds the
+attempt number, rate-limit bucket, X's `request_id` and the `x-rate-limit-*` numbers to each
+request line — the first thing to turn on when a call is slow or rate-limited.
 **stdout is JSON-RPC only** — if you see anything else there, something in your wrapper is
 polluting it and the client will fail to parse the stream.
 
