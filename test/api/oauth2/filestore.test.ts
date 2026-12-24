@@ -8,7 +8,14 @@
 
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { constants as FSC, promises as fsp, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  constants as FSC,
+  mkdtempSync,
+  promises as fsp,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 
@@ -96,8 +103,9 @@ const noFollowSkip = process.platform === 'win32' ? 'win32 has no O_NOFOLLOW' : 
  * the symlink axes skip with a reason instead of failing for the wrong cause.
  */
 const symlinkSkip = ((): string | false => {
-  const target = join(os.tmpdir(), 'x-mcp-filestore-symlink-probe');
-  const link = `${target}-link`;
+  const dir = mkdtempSync(join(os.tmpdir(), 'x-mcp-filestore-symlink-probe-'));
+  const target = join(dir, 'target');
+  const link = join(dir, 'link');
   try {
     writeFileSync(target, 'x');
     symlinkSync(target, link);
@@ -105,8 +113,7 @@ const symlinkSkip = ((): string | false => {
   } catch {
     return 'this platform/account cannot create symlinks';
   } finally {
-    rmSync(link, { force: true });
-    rmSync(target, { force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 })();
 

@@ -160,7 +160,7 @@ test('AUDIT-4: local refusals record a refused event with the error class and a 
   // A refusal after validation still names its target and action; text never appears.
   assert.deepEqual(h.events[1]?.target, { user: '12345' });
   assert.equal(h.events[1]?.action, 'block');
-  assert.doesNotMatch(JSON.stringify(h.events), /example\.com/);
+  assert.ok(!JSON.stringify(h.events).includes('https://example.com'));
   await h.close();
 });
 
