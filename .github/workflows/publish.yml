@@ -7,19 +7,25 @@ on:
   push:
     tags: ['v*']
 
+# Actions here are pinned to a commit: a moved tag must not change what a release runs.
+# Each job asks for its own extra permissions, so nothing below inherits a write token.
 permissions:
   contents: read
-  id-token: write # npm --provenance needs an OIDC token to attest the build
 
 jobs:
   publish:
     name: publish to npm
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm --provenance needs an OIDC token to attest the build
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node 22
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -45,19 +51,21 @@ jobs:
 
   # Claude Desktop bundle (docs/08 Phase 4). Built only after the npm publish succeeded, from
   # the same tag, by the reproducible `npm run bundle` (manifest guard + deterministic zip).
-  # It is always kept as a workflow artifact, and attached to the tag's GitHub release when
-  # that release exists. This job never creates a release and publishes nothing anywhere else.
+  # It installs and runs third-party packages, so it gets a read-only token; the job below
+  # holds the write token and runs none of that code.
   bundle:
     name: build the .mcpb bundle
     needs: publish
     runs-on: ubuntu-latest
     permissions:
-      contents: write # gh release upload onto the existing release
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node 22
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -67,19 +75,54 @@ jobs:
       - name: Build the bundle
         run: npm run bundle
 
+      - name: Write the checksum next to it
+        working-directory: build/mcpb
+        run: |
+          for file in *.mcpb; do sha256sum "$file" > "$file.sha256"; done
+          cat ./*.sha256
+
       - name: Keep the bundle as a workflow artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: x-mcp-ai-mcpb
-          path: build/mcpb/*.mcpb
+          path: |
+            build/mcpb/*.mcpb
+            build/mcpb/*.sha256
           if-no-files-found: error
+
+  # Attests the bundle and attaches it to the tag's GitHub release when that release exists.
+  # No checkout and no `npm ci`: it only moves the artifact built above. It never creates a
+  # release and publishes nothing anywhere else.
+  attach:
+    name: attest and attach the bundle
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # gh release upload onto the existing release
+      id-token: write # signs the attestation
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: x-mcp-ai-mcpb
+          path: bundle
+
+      - name: Checksum still matches after the transfer
+        working-directory: bundle
+        run: sha256sum -c ./*.sha256
+
+      - name: Attest the bundle's provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: bundle/*.mcpb
 
       - name: Attach to the GitHub release, if it exists
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" build/mcpb/*.mcpb --clobber
+            gh release upload "$GITHUB_REF_NAME" bundle/*.mcpb bundle/*.sha256 --clobber
           else
             echo "::notice::no GitHub release for $GITHUB_REF_NAME yet; the bundle is in the workflow artifacts"
           fi

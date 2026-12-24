@@ -179,7 +179,8 @@ production dependencies, so nothing is fetched at spawn time.
 1. Get `x-mcp-ai-<version>.mcpb` — attached to the GitHub release of each tag from the next
    release on, or built from a checkout with `npm ci && npm run bundle`
    (`build/mcpb/x-mcp-ai-<version>.mcpb`; the build is reproducible, the same tree gives
-   the same SHA-256).
+   the same SHA-256). A bundle from a release comes with a `.sha256` file and a provenance
+   attestation: `gh attestation verify <file> --repo IvanBBaev/x-mcp`.
 2. Open it with Claude Desktop (double-click, or Settings → Extensions → install from file)
    and fill in the settings. Every setting maps to one `X_MCP_*` variable of the env table
    (docs/02 §4); a field left empty is passed as an empty variable, which the server

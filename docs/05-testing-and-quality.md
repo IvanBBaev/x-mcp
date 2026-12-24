@@ -322,6 +322,11 @@ attestations).
    Prefer npm **Trusted Publishing** (registry-side OIDC bound to repo+workflow)
    over a stored `NPM_TOKEN`; if a token is unavoidable, scope a granular automation
    token to this one package. `prepublishOnly: npm run check` remains the backstop.
+   Afterwards one job builds the `.mcpb` bundle and its `.sha256` with a read-only
+   token, and a second one, which runs no package code, attests the bundle and
+   attaches both files to the release. Check a downloaded bundle with
+   `gh attestation verify <file> --repo IvanBBaev/x-mcp`. Actions in the release
+   workflows are pinned to commits.
 3. `publish-mcp.yml` chained via `workflow_run` → `mcp-publisher login github-oidc`
    → `publish`, marking secret env vars `isSecret: true` so registry UIs mask them
    *(built: runs only on a successful "Publish" so a listing can never precede the
