@@ -10,7 +10,7 @@ import { createHttpClient } from '../../src/api/http.js';
 import { COST_TABLE, createSessionBudget } from '../../src/core/budget.js';
 import { XError } from '../../src/core/errors.js';
 import { PAGE_BOUNDS } from '../../src/core/paginate.js';
-import { batchCost, pageCost, pageSize } from '../../src/core/pagecost.js';
+import { PAGE_DEFAULTS, batchCost, pageCost, pageSize } from '../../src/core/pagecost.js';
 import { createRegistry } from '../../src/core/registry.js';
 import type { CallContext, Registry } from '../../src/core/registry.js';
 import type { EndpointInvoker, XApiRequest } from '../../src/core/tooldef.js';
@@ -28,6 +28,22 @@ test('COST-3: the reserved page is the page that is sent — default, clamp and 
   assert.equal(pageSize({ max_results: 1000, raw: true }, PAGE), 25);
   assert.equal(pageSize({ max_results: 3, raw: true }, PAGE), 3);
   assert.equal(pageSize({ raw: true }, PAGE), 10);
+});
+
+test('COST-3: the page size priced for an omitted max_results, per endpoint family', () => {
+  // The first four are X's documented defaults and are not sent (bar user search), so a
+  // wrong value here would under-reserve without any request changing.
+  assert.deepEqual(PAGE_DEFAULTS, {
+    search: 10,
+    dm: 100,
+    list: 100,
+    userSearch: 100,
+    homeTimeline: 100,
+    userPosts: 10,
+    socialGraph: 100,
+    bookmarks: 100,
+    bookmarkFolders: 20,
+  });
 });
 
 test('COST-3: a page and a batch reserve every resource they can return, and say so', () => {

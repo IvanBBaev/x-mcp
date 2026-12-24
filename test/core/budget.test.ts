@@ -9,7 +9,12 @@ import assert from 'node:assert/strict';
 
 import { XError } from '../../src/core/errors.js';
 import {
+  BLOCK_CREATE_USD,
+  CONTENT_MANAGE_USD,
   COST_TABLE,
+  INTERACTION_DELETE_USD,
+  MUTE_DELETE_USD,
+  POST_DELETE_USD,
   USER_INTERACTION_CREATE_USD,
   createSessionBudget,
   createSpendByTool,
@@ -46,6 +51,15 @@ test('COST_TABLE prices each class at the verified pay-per-use rate (docs/01 App
     // defensive fallback, never a live price.
     'w:action': 0,
   });
+});
+
+test('the per-operation w:action prices match the verified rates (docs/01 App. B)', () => {
+  assert.equal(USER_INTERACTION_CREATE_USD, 0.015);
+  assert.equal(INTERACTION_DELETE_USD, 0.01);
+  assert.equal(MUTE_DELETE_USD, 0.005);
+  assert.equal(BLOCK_CREATE_USD, 0.015);
+  assert.equal(CONTENT_MANAGE_USD, 0.005);
+  assert.equal(POST_DELETE_USD, 0.01);
 });
 
 test('priceOf resolves a bare class from the table', () => {

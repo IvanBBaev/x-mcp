@@ -336,6 +336,14 @@ test('LEDGER-8: a $0 call never reads, writes or is refused by the ledger', () =
   assert.equal(store.appends, 0);
 });
 
+test('LEDGER-8: a $0 call stays silent when a paid call already brought the ledger to its cap', () => {
+  const { ledger } = ledgerOn(memFile([{ at: NOON, usd: 0.95 }]), { dailyUsd: 1 });
+  assert.match(ledger.reserve(0.04).warning ?? '', /~99%/);
+  const { reservation, warning } = ledger.reserve(0);
+  assert.equal(warning, undefined);
+  assert.deepEqual(ledger.settle(reservation, 0), {});
+});
+
 test('LEDGER-9: quote checks the caps exactly like reserve but writes nothing', () => {
   const file = memFile([{ at: NOON, usd: 0.95 }]);
   const hard = ledgerOn(file, { mode: 'hard', dailyUsd: 1 });

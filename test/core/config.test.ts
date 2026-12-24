@@ -294,6 +294,11 @@ test('CFG-5: an invalid enum is fatal and the message lists the valid options', 
   assertFatal(() => parseConfig({ X_MCP_BUDGET_MODE: 'soft' }), /warn.*hard/s);
 });
 
+test('CFG-5: a repeated availability class is kept once, in the order given', () => {
+  const cfg = parseConfig({ X_MCP_AVAILABILITY: 'enterprise,premium-user,enterprise' });
+  assert.deepEqual(cfg.availability, ['enterprise', 'premium-user']);
+});
+
 test('CFG-5: invalid policy cell / availability / numbers are fatal with valid sets listed', () => {
   assertFatal(
     () => parseConfig({ X_MCP_POLICY_ALLOW: 'read:content,bogus:cell' }),

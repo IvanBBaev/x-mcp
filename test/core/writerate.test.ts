@@ -350,6 +350,27 @@ test('WRATE-7: with caps, an unreadable counter fails closed (no path in the mes
   }
 });
 
+test('WRATE-7: a store that throws something other than an Error is still a typed refusal', () => {
+  for (const thrown of [null, 'boom', {}]) {
+    const store: WriteCountStore = {
+      ...memStore(memFile()),
+      readNew: () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- the case under test
+        throw thrown;
+      },
+    };
+    const guard = createWriteRateGuard({
+      store,
+      clock: fakeClock(HALF_PAST_NOON),
+      limits: limits('total=5/h'),
+    });
+    assert.match(
+      refusal(() => guard.reserve('write:content')).message,
+      /counter is unavailable \(I\/O error\)/,
+    );
+  }
+});
+
 test('WRATE-7: with caps, an unwritable counter fails closed', () => {
   const file = memFile();
   const { guard } = guardOn(file, limits('total=5/h'));

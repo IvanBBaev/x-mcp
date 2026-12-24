@@ -143,6 +143,7 @@ test('CONFIRM-10: a value exactly at the cap is whole, and nothing is reported m
     ids: Array.from({ length: 25 }, () => '1'),
   });
   assert.equal(notShown(message), '');
+  assert.doesNotMatch(message, /^ids: … /m);
   assert.ok(message.includes(`text: "${'z'.repeat(1000)}"`));
 });
 
