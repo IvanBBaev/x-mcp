@@ -354,6 +354,15 @@ const madeWithAiSchema = z
   .optional()
   .describe('true: the post contains AI-generated media.');
 
+/**
+ * Paid-promotion disclosure (`paid_partnership`), shared by x_post_create and each thread
+ * post (POST-15). Sent only when `true`.
+ */
+const paidPartnershipSchema = z
+  .boolean()
+  .optional()
+  .describe('true labels the post as a paid promotion (ad disclosure).');
+
 const createInput = z
   .object({
     text: z
@@ -399,10 +408,7 @@ const createInput = z
       .enum(REPLY_SETTINGS)
       .optional()
       .describe('Who may reply. Omit to allow everyone.'),
-    paid_partnership: z
-      .boolean()
-      .optional()
-      .describe('true labels the post as a paid promotion (ad disclosure).'),
+    paid_partnership: paidPartnershipSchema,
     made_with_ai: madeWithAiSchema,
     dry_run: z.boolean().optional().describe(DRY_RUN_DESC),
   })
@@ -700,7 +706,8 @@ const THREAD_TITLE = 'Create thread';
  * missing `text`, an unknown key), so the model can fix exactly that post (POST-12).
  */
 function threadPostError(issue: z.core.$ZodRawIssue): string {
-  const base = 'A thread post is a non-empty text or {text, media_ids (1-4), made_with_ai}';
+  const base =
+    'A thread post is a non-empty text or {text, media_ids (1-4), paid_partnership, made_with_ai}';
   const input = issue.input;
   if (issue.code !== 'invalid_union' || typeof input !== 'object' || input === null) {
     return `${base}.`;
@@ -712,11 +719,14 @@ function threadPostError(issue: z.core.$ZodRawIssue): string {
 }
 
 /**
- * One thread post (Q20): a bare text, as before, or `{text, media_ids?, made_with_ai?}` when
- * the post carries media. The bare-string form keeps every existing call valid; the object
- * form takes exactly the per-post options of `x_post_create` that make sense inside a thread.
+ * One thread post (Q20, Q39): a bare text, as before, or `{text, media_ids?,
+ * paid_partnership?, made_with_ai?}` when the post carries media or a disclosure. The
+ * bare-string form keeps every existing call valid; the object form takes exactly the
+ * per-post options of `x_post_create` that make sense inside a thread.
  * `made_with_ai` is per post, not thread-wide: X defines it as "the post contains
  * AI-generated media", so it belongs to the post whose media it describes (POST-13).
+ * `paid_partnership` is a field of one post at X as well, so it labels only the post it is set
+ * on (POST-15).
  */
 const threadPostSchema = z.union(
   [
@@ -725,6 +735,7 @@ const threadPostSchema = z.union(
       .object({
         text: z.string().min(1),
         media_ids: mediaIdsSchema.optional(),
+        paid_partnership: paidPartnershipSchema,
         made_with_ai: madeWithAiSchema,
       })
       .strict(),
@@ -751,6 +762,7 @@ function threadPostParams(post: ThreadPost, replyToId: string | undefined): Crea
     text: post.text,
     ...reply,
     ...(post.media_ids !== undefined ? { mediaIds: post.media_ids } : {}),
+    ...(post.paid_partnership === true ? { paidPartnership: true } : {}),
     ...(post.made_with_ai === true ? { madeWithAi: true } : {}),
   };
 }
@@ -780,7 +792,7 @@ const threadInput = z
         }
       })
       .describe(
-        'Posts in order (2-25), each replying to the previous; the object form adds media.',
+        'Posts in order (2-25), each replying to the previous; the object form adds media and disclosures.',
       ),
     reply_to_id: z
       .string()

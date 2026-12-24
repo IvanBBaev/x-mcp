@@ -118,13 +118,13 @@ const BUILD = new URL('build/src/', REPO);
 const BUDGET_BYTES = 80_000;
 
 /** The measurement this budget was set from — printed so drift against it is visible. */
-const BASELINE_BYTES = 77_712;
+const BASELINE_BYTES = 77_840;
 
 /** The enforced cap, in UTF-8 bytes, on the model-visible view (header, Q13 / e1). */
 const MODEL_VISIBLE_BUDGET_BYTES = 44_000;
 
 /** The model-visible measurement its cap was set from. */
-const MODEL_VISIBLE_BASELINE_BYTES = 40_802;
+const MODEL_VISIBLE_BASELINE_BYTES = 40_930;
 
 /** Listed tools in every configuration (hide-denied off). Changing it is deliberate (e3). */
 const TOOL_COUNT_BASELINE = 49;

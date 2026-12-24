@@ -146,7 +146,7 @@ Takes no input fields.
 
 | Field | Type | Required | Description |
 |---|---|:--:|---|
-| `posts` | (string (non-empty) \| object)[] (2–25 items) | ✅ | Posts in order (2-25), each replying to the previous; the object form adds media. |
+| `posts` | (string (non-empty) \| object)[] (2–25 items) | ✅ | Posts in order (2-25), each replying to the previous; the object form adds media and disclosures. |
 | `reply_to_id` | string |  | Post the first one replies to (id or status URL); resumes a stopped thread. |
 | `dry_run` | boolean |  | Preview the request and price; send and charge nothing. |
 

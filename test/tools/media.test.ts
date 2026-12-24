@@ -2125,7 +2125,7 @@ test('MEDIA-8: a dm_* upload keeps the write:content cell — only x_dm_send nee
   assert.equal(xMediaUpload.policy, 'write:content');
 });
 
-// --- MEDIA-9: a category that does not fit the file (Q31) ---------------------------
+// --- MEDIA-9: a category that does not fit the file (Q38) ---------------------------
 
 const FITTING = [
   ['png', ['tweet_image', 'dm_image']],

@@ -462,7 +462,7 @@ credits, not tiers, for post-2026-02-06 developers.)*
 
 - **POST-12 — Thread posts with media** `P2` `[Q20]`
   A thread post is a bare text (the original form; it sends exactly the body it always did)
-  or `{text, media_ids?, made_with_ai?}`. `media_ids` follows `x_post_create`: 1-4 uploaded
+  or `{text, media_ids?, paid_partnership?, made_with_ai?}`. `media_ids` follows `x_post_create`: 1-4 uploaded
   ids, the platform enforcing "4 images or 1 video/GIF". Other `x_post_create` options
   (poll, quote, reply settings) are not thread-post keys and are refused. The schema checks
   every post before the first one is sent, so a bad seventh post is a `validation` error
@@ -482,6 +482,12 @@ credits, not tiers, for post-2026-02-06 developers.)*
   (ids only; post text is never recorded, AUDIT-3). The confirmation question (CONFIRM-8)
   shows an object post as its JSON, with invisible code points escaped like any other
   argument.
+
+- **POST-15 — `paid_partnership` disclosure in a thread** `P2` `[Q39]`
+  `paid_partnership` is an optional boolean on each thread post, as on `x_post_create`, and
+  is sent only when `true`. It labels only the post it is set on: the server neither spreads
+  it to the rest of the thread nor warns about the unlabelled posts, so a caller that wants
+  the whole thread labelled sets it on every post. The dry run and the confirmation show it.
 
 ## 9. MEDIA — Media upload *(Phase 3)*
 
@@ -533,7 +539,7 @@ credits, not tiers, for post-2026-02-06 developers.)*
   upload keeps the `write:content` cell: it sends nothing to anyone, and the DM that
   attaches it still needs `write:dm`, which no preset grants.
 
-- **MEDIA-9 — Category that does not fit the file** `P3` `[Q31]`
+- **MEDIA-9 — Category that does not fit the file** `P3` `[Q38]`
   An explicit `media_category` the sniffed type cannot be sent as is refused before INIT
   (`validation`, naming the type, the category and the ones that fit), and the call costs
   nothing. PNG, JPEG and WebP fit only `*_image`; a GIF fits `*_gif` and `*_image`; a video

@@ -47,6 +47,10 @@ What an existing setup will notice without changing any setting:
   contains AI-generated media (X's `made_with_ai` field, OpenAPI 2.175); `false` is omitted
   from the request. It is per post, not thread-wide. With the thread media above it costs
   +429 B of `tools/list`.
+- `paid_partnership: true` on a thread post labels that post as a paid promotion, as on
+  `x_post_create`. It is per post, so set it on every post that needs the label. It costs
+  +128 B of `tools/list`, which now stands at 77,840 of 80,000 B (model-visible 40,930 of
+  44,000 B).
 - Media in Direct Messages. `x_dm_send` takes an optional `media_id`, sent as the documented
   `attachments: [{"media_id": …}]` body on both send routes and shown in the dry-run preview;
   X allows one attachment per message, so it is a single id. `text` is optional when
@@ -55,7 +59,7 @@ What an existing setup will notice without changing any setting:
   `dm_video` categories (docs.x.com: use the DM category for media sent in a DM); the default
   without `media_category` is unchanged. The upload stays in the `write:content` cell; the
   send still needs `write:dm`, which no preset grants. It costs +253 B of
-  `tools/list`, which now stands at 77,712 of 80,000 B (model-visible 40,802 of 44,000 B).
+  `tools/list`.
 - The stderr log layer (docs/04 §6). **Default runs now print one JSON line per X HTTP
   request on stderr**: at the default `X_MCP_LOG_LEVEL=info` each request (every attempt,
   including the OAuth token-endpoint refresh and the `authorize`/`revoke` exchanges) writes

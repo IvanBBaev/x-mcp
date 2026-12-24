@@ -1595,7 +1595,7 @@ test('POST-12: every thread post is validated before the first is sent — media
     [['a', { text: '' }], /^posts\.1\b.*text.*Too small/],
     [
       ['a', 42],
-      /^posts\.1: A thread post is a non-empty text or \{text, media_ids \(1-4\), made_with_ai\}\.$/,
+      /^posts\.1: A thread post is a non-empty text or \{text, media_ids \(1-4\), paid_partnership, made_with_ai\}\.$/,
     ],
   ];
   for (const [posts, expected] of bad) {
@@ -1676,6 +1676,48 @@ test('POST-12: the dry-run preview carries each post’s media and made_with_ai'
       { text: 'two', reply: { in_reply_to_tweet_id: '<id of post 1>' } },
     ],
   );
+});
+
+test('POST-15: paid_partnership labels only the thread post it is set on; false is omitted', async () => {
+  const mock = mockHttp();
+  const bodies = [captureBody(), captureBody(), captureBody()];
+  for (const [i, body] of bodies.entries()) {
+    mock.pool
+      .intercept({ path: '/2/tweets', method: 'POST', body: body.matcher })
+      .reply(201, { data: { id: String(500 + i), text: 't' } });
+  }
+  const input = xThreadCreate.input.parse({
+    posts: [
+      { text: 'one', paid_partnership: true },
+      { text: 'two', paid_partnership: false },
+      'three',
+    ],
+  });
+  const expected = (parent: (k: number) => string) => [
+    { text: 'one', paid_partnership: true },
+    { text: 'two', reply: { in_reply_to_tweet_id: parent(1) } },
+    { text: 'three', reply: { in_reply_to_tweet_id: parent(2) } },
+  ];
+
+  await xThreadCreate.handler(input, contextFor(mock));
+  assert.deepEqual(
+    bodies.map((body) => JSON.parse(body.get()) as unknown),
+    expected((k) => String(499 + k)),
+  );
+  // The dry run describes the same requests.
+  assert.deepEqual(
+    xThreadCreate.preview?.(input, {}).requests.map((r) => r.body),
+    expected((k) => `<id of post ${k}>`),
+  );
+  mock.assertDone();
+  await mock.close();
+
+  // A non-boolean is refused in the schema, before any post is sent or charged.
+  const bad = xThreadCreate.input.safeParse({
+    posts: ['one', { text: 'two', paid_partnership: 'yes' }],
+  });
+  assert.equal(bad.success, false);
+  assert.match(bad.error?.issues[0]?.message ?? '', /paid_partnership/);
 });
 
 test('COST-4: the cost resolver never throws on an empty/partial input (docs-gen costClass probe)', () => {
