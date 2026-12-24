@@ -40,9 +40,10 @@
 //
 // SCOPE, stated plainly because it is easy to misread: `node --test` runs each test FILE in
 // its own process, so the cap is per live test file, not per `npm run test:live` invocation.
-// Each of the live files is individually far under 20 units (the read spot-checks use 4, the
-// write e2e 5, the capture 1), so the whole live tier costs well under one file's allowance
-// — but a new live file gets its own fresh 20, and that is the number to keep an eye on.
+// The read spot-checks use 4 units, the write e2e 5 and the capture 1. The probe files are
+// bigger: at most 5, 16 and 10 units for the read, write and peer probes, pinned in
+// probes.test.ts. A new live file gets its own fresh 20, and that is the number to keep an
+// eye on.
 // docs/14-live-testing.md §2 carries the same warning for operators.
 
 import { COST_TABLE, createSessionBudget, priceOf } from '../../../src/core/budget.js';

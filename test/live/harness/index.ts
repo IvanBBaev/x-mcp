@@ -7,5 +7,6 @@ export * from './capture.js';
 export * from './cleanup.js';
 export * from './drift.js';
 export * from './gate.js';
+export * from './probes.js';
 export * from './session.js';
 export * from './spend.js';

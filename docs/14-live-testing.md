@@ -26,7 +26,7 @@ the write tier refuses unless the two match. Comparison is case-insensitive and
 `@`-insensitive; nothing else is normalized. Every ambiguous case — no declared handle, no
 reported handle, a blank handle, a mismatch — refuses. There is no "assume it is fine" branch.
 
-The suite is split into three tiers, ordered by blast radius (`LiveTier` in
+The suite is split into tiers (`LiveTier` in
 `test/live/harness/gate.ts`):
 
 | Tier | File | What it does | Extra opt-in |
@@ -34,11 +34,14 @@ The suite is split into three tiers, ordered by blast radius (`LiveTier` in
 | `read` | `test/live/reads.live.test.ts` | Up to four cheap GETs, compared against recorded fixture shapes. Costs credit, changes nothing. | — |
 | `write` | `test/live/write-e2e.live.test.ts` | Creates and deletes one real **public** post. | `X_MCP_LIVE_ACCOUNT` + user-context auth + a policy granting `write:content` and `destructive:content` |
 | `capture` | `test/live/billing-capture.live.test.ts` | Provokes a billing rejection and records its raw body (COST-6). | `X_MCP_LIVE_CAPTURE=1` |
+| `probe` | `test/live/probe-read.live.test.ts` | Asks X a few one-off questions with reads (§7). | `X_MCP_LIVE_PROBE=1` |
+| `probe-write` | `test/live/probe-write.live.test.ts` | Uploads an image, creates up to three **public** posts and a like, and removes them. | the `probe` and `write` opt-ins, plus `write:engagement` |
+| `probe-peer` | `test/live/probe-peer.live.test.ts` | Follows and unfollows a **second account** and sends it one direct message. | the `probe` opt-in, `X_MCP_LIVE_ACCOUNT`, `X_MCP_LIVE_PEER`, user-context auth, and a policy granting `write:content`, `destructive:content`, `write:social-graph` and `write:dm` |
 
-`test/live/preflight.live.test.ts` sits in front of all three (§3). The `test/live/*.test.ts`
+`test/live/preflight.live.test.ts` sits in front of all of them (§3). The `test/live/*.test.ts`
 files without `.live.` in the name — one per harness module, `gate.test.ts` among them — are
 **not** live tests at all: they drive the harness from injected env snapshots and in-memory
-doubles and run in the normal suite, in CI, on every commit (§7).
+doubles and run in the normal suite, in CI, on every commit (§8).
 
 Every live call is priced before it is issued. A live test opens a `LiveSession`
 (`test/live/harness/session.ts`) and reaches the X API one of two ways, both metered by the
@@ -46,7 +49,8 @@ same spend guard (§2): `session.call()` / `session.raw()` go through the compos
 and authorize the call internally, and the drift and capture probes — which need **raw**
 response envelopes rather than tool output, so they build a production HTTP client of their
 own — call `session.guard.authorize(...)` on the line above each request. Same config, same
-auth, same error mapper the server would use; only the caller differs.
+auth, same error mapper the server would use; only the caller differs. The one-off probes
+(§7) work the second way too.
 
 ## 2. Spend rules and the caps the harness enforces
 
@@ -84,7 +88,7 @@ composed registry, so renaming a tool cannot silently un-ban the expensive reads
 ### The number to watch: the cap is per file, not per run
 
 `node --test` runs each test **file** in its own process, so the 20-unit cap is a per-file
-allowance. Each live file today is far inside it — and a new live file gets its own fresh 20.
+allowance, and a new live file gets its own fresh 20. The write probes come closest to it.
 `test/live/harness/spend.ts` carries the same warning for maintainers.
 
 What the current files spend on a clean run, priced from `COST_TABLE` (the harness's own
@@ -95,6 +99,9 @@ accounting, not an invoice from X):
 | `reads.live.test.ts` | `r:user`, `r:post`, `r:post`, `owned` (+ the closing `x_usage_get`) | ≤ 5 | at most $0.072: one user, a search page of 10 posts, 2 posts by id, and two `owned` reads |
 | `write-e2e.live.test.ts` | `r:user`, `w:post`, `r:post`, `w:action` ×2 (+ the closing `x_usage_get`) | 6 | ≈ $0.051 |
 | `billing-capture.live.test.ts` | one `owned` probe (+ the closing `x_usage_get`) | 2 | ≈ $0.002, and $0 when the account is already out of credit |
+| `probe-read.live.test.ts` | two `r:post`, `r:user` when app-only, one `owned` | ≤ 5 | about $0.022 |
+| `probe-write.live.test.ts` | `r:user`, two `owned`, up to four `w:post` requests, a like, the upload steps, and the removals | ≤ 16 | about $0.13 |
+| `probe-peer.live.test.ts` | two `r:user`, a follow and its undo, the upload steps, one `w:dm` and its delete | ≤ 10 | about $0.07 |
 
 Two more §6 rules the harness implements rather than documents:
 
@@ -109,7 +116,7 @@ Two more §6 rules the harness implements rather than documents:
 
 ## 3. The environment: what each tier needs, and the preflight
 
-### 3.1 The three harness variables
+### 3.1 The harness variables
 
 These belong to the test harness, not to the server, and are stripped from the snapshot before
 `parseConfig` sees them — otherwise CFG-8's unknown-`X_MCP_*` typo detection would warn on
@@ -118,12 +125,14 @@ every live run.
 | Variable | Value | Unlocks |
 |---|---|---|
 | `X_MCP_LIVE_TEST` | exactly `1` | The master switch. Every tier. |
-| `X_MCP_LIVE_ACCOUNT` | the handle the run may touch (`@` optional, case-insensitive) | The `write` tier. |
+| `X_MCP_LIVE_ACCOUNT` | the handle the run may touch (`@` optional, case-insensitive) | The `write` tier, and with the probe switch `probe-write` and `probe-peer`. |
 | `X_MCP_LIVE_CAPTURE` | exactly `1` | The `capture` tier. |
+| `X_MCP_LIVE_PROBE` | exactly `1` | The `probe` tier, and the first condition of the two probe tiers that write. |
+| `X_MCP_LIVE_PEER` | the handle of a second account you control | The `probe-peer` tier. It must differ from `X_MCP_LIVE_ACCOUNT`. |
 
-`X_MCP_LIVE_TEST` and `X_MCP_LIVE_CAPTURE` must be **exactly** the string `1`. Unset, empty,
+`X_MCP_LIVE_TEST`, `X_MCP_LIVE_CAPTURE` and `X_MCP_LIVE_PROBE` must be **exactly** the string `1`. Unset, empty,
 `0`, `true`, `yes`, `on`, `TRUE`, `2`, ` 1`, `1 ` — anything else leaves the switch shut. A
-blank or `@`-only `X_MCP_LIVE_ACCOUNT` counts as unset.
+blank or `@`-only `X_MCP_LIVE_ACCOUNT` or `X_MCP_LIVE_PEER` counts as unset.
 
 ### 3.2 The server variables the gate checks
 
@@ -155,7 +164,9 @@ an invalid one is reported as a preflight problem rather than thrown at import t
    (…) — see the 'live preflight' test"*, and the preflight test itself **fails** with the full
    list (§3.5).
 3. **The tier's own opt-in.** For `write`: the declared account, then user-context auth, then
-   the policy cells, in that order. For `capture`: `X_MCP_LIVE_CAPTURE=1`.
+   the policy cells, in that order. For `capture`: `X_MCP_LIVE_CAPTURE=1`. For the probe
+   tiers: `X_MCP_LIVE_PROBE=1` first, then for the two that write the same checks as `write`
+   with their own cells, and for `probe-peer` last the peer account.
 
 A tier opt-in never overrides the master switch — `X_MCP_LIVE_CAPTURE=1` with
 `X_MCP_LIVE_TEST=0` opens nothing, and says so by naming `X_MCP_LIVE_TEST=1`.
@@ -164,8 +175,8 @@ A tier opt-in never overrides the master switch — `X_MCP_LIVE_CAPTURE=1` with
 
 Run from the repository root: the fixture loader and the capture writer both anchor on
 `process.cwd()`. `npm run test:live` builds and then runs `build/test/live/*.live.test.js` —
-the four live files and nothing else. The script does **not** set `X_MCP_LIVE_TEST`; that
-stays with you, so an absent-minded `npm run test:live` prints four skips and spends nothing.
+the live files and nothing else. The script does **not** set `X_MCP_LIVE_TEST`; that
+stays with you, so an absent-minded `npm run test:live` prints only skips and spends nothing.
 
 Reads only (app-only is enough):
 
@@ -187,7 +198,7 @@ X_MCP_POLICY=manage \
 npm run test:live
 ```
 
-The COST-6 capture adds `X_MCP_LIVE_CAPTURE=1` (§6). To run a single tier, bypass the script
+The COST-6 capture adds `X_MCP_LIVE_CAPTURE=1` (§6); the probes are in §7. To run a single tier, bypass the script
 and name the file — `npm run build && X_MCP_LIVE_TEST=1 … node --test
 build/test/live/write-e2e.live.test.js`; each file carries its own 20-unit allowance either
 way (§2). The script's glob deliberately excludes the harness's own offline tests
@@ -404,7 +415,70 @@ someone walks the checklist, a capture is a recording, not a fixture. docs/08 H2
 *"the fixture's `_provenance` header records a real capture date instead of `PROVISIONAL`"* —
 that is step 3 plus step 5, not step 1.
 
-## 7. Never in CI, and why
+## 7. The one-off probes
+
+A probe asks X a question the documentation does not settle. Its result is the printed answer,
+not a pass or a fail: a refusal by X is logged as `REFUSED` with the status and the body, and
+the run stays green. The run fails when a request got no usable answer (a network error or a
+5xx), when the spend guard refused, or when a cleanup did not go through.
+
+| File | Questions |
+|---|---|
+| `probe-read` | Does the post lookup honour `post.fields` as it does `tweet.fields`? Does user search accept an app-only token? What does `/2/usage/credits` return? |
+| `probe-write` | Does the credit balance move after an image upload? Is a post with an image and the AI label accepted? Are a reply, a like and a quote of an own post accepted? |
+| `probe-peer` | Are a follow and an unfollow accepted? Is a direct message with an image accepted, and can it be deleted? |
+
+The probes call the endpoints directly, so the server's own policy check never sees them. The
+gate checks the policy cells instead, and every request is authorized on the spend guard before
+it is sent.
+
+### Running them
+
+Name the file, so that the other tiers do not run and spend as well. After `npm run build`,
+the read probes with an app-only token:
+
+```bash
+X_MCP_LIVE_TEST=1 X_MCP_LIVE_PROBE=1 \
+X_MCP_AUTH_MODE=app-only X_MCP_BEARER_TOKEN=… \
+node --test build/test/live/probe-read.live.test.js
+```
+
+With `X_MCP_AUTH_MODE=oauth2` the same file skips the user-search question, which is only
+about app-only tokens. The write probes, on the dedicated account:
+
+```bash
+X_MCP_LIVE_TEST=1 X_MCP_LIVE_PROBE=1 \
+X_MCP_LIVE_ACCOUNT=@my-testbed \
+X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… \
+X_MCP_POLICY=manage \
+node --test build/test/live/probe-write.live.test.js
+```
+
+The peer probes need two things more. No preset grants direct messages, so list the cells:
+
+```bash
+X_MCP_LIVE_TEST=1 X_MCP_LIVE_PROBE=1 \
+X_MCP_LIVE_ACCOUNT=@my-testbed X_MCP_LIVE_PEER=@my-second-testbed \
+X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… \
+X_MCP_POLICY=manage X_MCP_POLICY_ALLOW=write:social-graph,write:dm \
+node --test build/test/live/probe-peer.live.test.js
+```
+
+The peer must be an account you control: it really is followed and really gets a message. The
+follow question is skipped when the account already follows the peer, or when the peer is
+protected.
+
+### What can be left behind
+
+Posts, the like and the follow are removed on every exit path, and a failed removal fails the
+run. Three things need your eye:
+
+- **`CHECK BY HAND` in the output.** A post got no clear answer, so there is no id to delete
+  by. The line gives the text to look for on the account.
+- **The direct message.** Its delete is one of the questions, not a guaranteed cleanup.
+- **The uploaded images.** The suite does not delete them.
+
+## 8. Never in CI, and why
 
 No workflow in `.github/workflows/` sets `X_MCP_LIVE_TEST`, and none should.
 [05-testing-and-quality.md](05-testing-and-quality.md) §7 states it as policy: **no live tests
@@ -428,10 +502,12 @@ the money cap from `COST_TABLE`, on in-memory guards. `session.test.ts` opens a 
 leaves, that the server's own budget is an independent second rail, and that the COST-6
 recorder sees a billing rejection. `capture.test.ts` covers header redaction, the recorder, the
 provenance text, and the fixture write into a temp directory. `drift.test.ts` and
-`cleanup.test.ts` are pure. A live suite nobody can run today is still worth having if its
+`cleanup.test.ts` are pure. `probes.test.ts` runs the one-off probes against a fake X,
+including refusals, unclear answers and failed cleanups, and pins the worst case under both caps.
+A live suite nobody can run today is still worth having if its
 guardrails are provably correct.
 
-## 8. What this page cannot tell you
+## 9. What this page cannot tell you
 
 Everything above is derived from the code in this repository. These are the points where the
 repository does not answer the question, listed so nobody mistakes silence for a procedure:
@@ -446,6 +522,8 @@ repository does not answer the question, listed so nobody mistakes silence for a
 - **Whether `x_usage_get` will answer on your account.** The endpoint authenticates on an
   approved developer account; the end-of-run summary prints a failure rather than failing the
   run, so a `x_usage_get FAILED:` line in the summary is not by itself a broken live run.
+- **Whether a deleted direct message disappears for the peer.** The probe sees only whether X
+  accepts the delete; look at the peer's inbox.
 - **What X will actually bill you.** The figures in §2 are the harness's own accounting from
   `COST_TABLE`, not an invoice. The canonical prices are
   [01-api-landscape.md](01-api-landscape.md) §3.1 and Appendix B.
