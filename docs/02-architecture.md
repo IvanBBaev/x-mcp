@@ -336,7 +336,9 @@ lock exists and is **not** provably stale (age < 30 s, or the holder PID is aliv
 caller waits briefly and then **fails closed** rather than breaking the lock — a live
 holder that is merely slow (laptop sleep, network stall mid-refresh) must never have its
 lock broken into a second refresh (AUTH-5, PLAT-4). Only a provably dead **and** expired
-lock may be reclaimed. Symlink-safe creation (`O_NOFOLLOW`) plus a refusal to operate on
+lock may be reclaimed, and only under the `O_EXCL` mutex `<token file>.lock.reclaim`, where
+it is re-read first: a process that judged the old lock stale must not delete the new lock a
+faster peer has already taken. Symlink-safe creation (`O_NOFOLLOW`) plus a refusal to operate on
 a group/other-writable token directory close the TOCTOU/symlink vector (SEC-T13).
 
 **Clock & sleep-resume.** The 5-min eager boundary is computed from the injected `Clock`

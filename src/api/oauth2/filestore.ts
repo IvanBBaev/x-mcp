@@ -255,6 +255,7 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
 
   const dir = dirname(path);
   const lockPath = `${path}.lock`;
+  const reclaimPath = `${lockPath}.reclaim`;
   const win32 = platform === 'win32';
 
   const warnedKeys = new Set<string>();
@@ -613,12 +614,46 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
   }
 
   /**
+   * Remove a lock judged stale, under the O_EXCL mutex `<lock>.reclaim`. Without the mutex two
+   * processes may judge the same lock stale, and the slower one would delete the lock the
+   * faster one has just re-created. Under it the lock is re-read and removed only if it is
+   * still the judged one: its holder is dead, and every other remover needs the mutex too.
+   * `false` = the mutex is taken, or cannot be created: the caller waits. A mutex left behind
+   * by a crash therefore fails closed instead of being guessed away (AUTH-5).
+   */
+  async function reclaimStaleLock(stale: LockHolder): Promise<boolean> {
+    try {
+      const mutex = await fs.open(
+        reclaimPath,
+        FSC.O_WRONLY | FSC.O_CREAT | FSC.O_EXCL | noFollowFlag(),
+        0o600,
+      );
+      await mutex.close().catch(() => undefined);
+    } catch {
+      return false;
+    }
+    try {
+      const current = await readLockHolder();
+      if (
+        current !== 'gone' &&
+        current !== 'unreadable' &&
+        current.pid === stale.pid &&
+        current.timestamp === stale.timestamp
+      ) {
+        await fs.unlink(lockPath).catch(() => undefined);
+      }
+    } finally {
+      await fs.unlink(reclaimPath).catch(() => undefined);
+    }
+    return true;
+  }
+
+  /**
    * Acquire `<token-file>.lock` (docs/02 §4A step 2). Fail-closed protocol (AUTH-5):
    * reclaim ONLY a lock that is both expired (≥ `LOCK_STALE_MS` by the injected Clock)
    * and provably dead (holder PID gone); otherwise wait up to `LOCK_WAIT_MS` in
-   * `LOCK_POLL_MS` steps, then throw a typed `auth` error. The O_EXCL re-create is the
-   * arbiter for reclaim races: two processes may both judge a lock stale, but only one
-   * create succeeds — the loser simply sees EEXIST again and re-enters the wait.
+   * `LOCK_POLL_MS` steps, then throw a typed `auth` error. Reclaim races are settled by
+   * {@link reclaimStaleLock}.
    */
   async function acquireLock(): Promise<void> {
     await ensureDir();
@@ -631,9 +666,13 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
         // Age by the injected Clock only; a future timestamp (peer clock skew) yields
         // a negative age and is therefore never stale (AUTH-7).
         const age = clock.now() - holder.timestamp;
-        if (age >= LOCK_STALE_MS && !isPidAlive(holder.pid) && reclaims < MAX_RECLAIM_ATTEMPTS) {
+        if (
+          age >= LOCK_STALE_MS &&
+          !isPidAlive(holder.pid) &&
+          reclaims < MAX_RECLAIM_ATTEMPTS &&
+          (await reclaimStaleLock(holder))
+        ) {
           reclaims += 1;
-          await fs.unlink(lockPath).catch(() => undefined);
           continue;
         }
       }
@@ -642,7 +681,8 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
           `Another x-mcp-ai process appears to hold the token refresh lock ${lockPath} ` +
             'and it cannot be proven stale; failing closed instead of risking a double ' +
             'refresh (two refreshes with the same token can lock the account). If no other ' +
-            `process is running, inspect and remove the lock file, then retry. ${AUTHORIZE_HINT}`,
+            `process is running, inspect and remove the lock file (and ${reclaimPath}, if it ` +
+            `exists), then retry. ${AUTHORIZE_HINT}`,
         );
       }
       await sleep(LOCK_POLL_MS);

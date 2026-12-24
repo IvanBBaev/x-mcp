@@ -99,6 +99,10 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   `0600`, in the token file's directory. The refresh HTTP call carries a timeout
   well under the 30 s staleness threshold. On ambiguity (holder possibly alive), the
   server **fails closed** with a typed `auth` error rather than break-and-refresh.
+  A lock that is expired **and** whose holder is dead is reclaimed under a second
+  `O_EXCL` file, `<token file>.lock.reclaim`: the lock is re-read there and removed only if
+  it is still the one that was judged, so a slower process never deletes the lock a faster
+  one has just taken. A `.reclaim` file left by a crash fails closed, and the error names it.
 
 - **AUTH-6 — Non-rotating refresh response** `P2` `[X-F8]`
   Refresh-token rotation is observed behavior, not documented contract. If the

@@ -771,6 +771,89 @@ test('AUTH-7: a future-timestamped lock (peer clock skew) is never considered st
   await fsp.access(h.lockPath);
 });
 
+test('AUTH-5: a reclaimer that judged the stale lock late never deletes the lock that replaced it', async (t) => {
+  const h = await makeHarness(t);
+  const isPidAlive = (pid: number): boolean => pid !== 4242;
+  await writeLockFile(
+    h.lockPath,
+    JSON.stringify({ pid: 4242, timestamp: h.clock.now() - LOCK_STALE_MS }),
+  );
+  let holders = 0;
+  let maxHolders = 0;
+  const hold = async (until: Promise<void>): Promise<void> => {
+    holders += 1;
+    maxHolders = Math.max(maxHolders, holders);
+    await until;
+    holders -= 1;
+  };
+
+  let releaseFast: () => void = () => undefined;
+  const fastMayFinish = new Promise<void>((resolve) => {
+    releaseFast = resolve;
+  });
+  let fastDone: Promise<void> | undefined;
+  /** Runs the faster peer up to the point where it holds the lock. */
+  const runFastPeer = (): Promise<void> =>
+    new Promise((resolve, reject) => {
+      fastDone = h.store({ isPidAlive }).withLock(() => {
+        resolve();
+        return hold(fastMayFinish);
+      });
+      fastDone.catch(reject);
+    });
+
+  // The slower process reads the stale lock; before it can act on what it read, the faster one
+  // reclaims that lock and takes its own.
+  const slowFs: TokenFs = {
+    ...h.fs,
+    async open(path, flags, mode) {
+      const handle = await h.fs.open(path, flags, mode);
+      if (path !== h.lockPath || (flags & FSC.O_CREAT) !== 0 || fastDone !== undefined) {
+        return handle;
+      }
+      return {
+        readFile: (options) => handle.readFile(options),
+        writeFile: (data, options) => handle.writeFile(data, options),
+        stat: () => handle.stat(),
+        sync: () => handle.sync(),
+        async close() {
+          await handle.close();
+          await runFastPeer();
+        },
+      };
+    },
+  };
+  const slow = h.store({
+    isPidAlive,
+    fs: slowFs,
+    sleep: async (ms) => {
+      releaseFast();
+      await fastDone;
+      return h.sleep.fn(ms);
+    },
+  });
+  await slow.withLock(() => hold(Promise.resolve()));
+
+  assert.equal(maxHolders, 1, 'the two processes never hold the lock together');
+  assert.equal(h.sleep.calls.length, 1, 'the slower process waited for the faster one');
+  assert.deepEqual(await fsp.readdir(h.dir), [], 'neither the lock nor the mutex is left');
+});
+
+test('AUTH-5: a reclaim mutex left by a crash fails closed and is named, nothing is removed', async (t) => {
+  const h = await makeHarness(t);
+  const stale = JSON.stringify({ pid: 4242, timestamp: h.clock.now() - LOCK_STALE_MS });
+  await writeLockFile(h.lockPath, stale);
+  await writeLockFile(`${h.lockPath}.reclaim`, '');
+  const store = h.store({ isPidAlive: () => false });
+  await assertAuthError(
+    store.withLock(() => Promise.resolve()),
+    'failing closed',
+    `${h.lockPath}.reclaim`,
+  );
+  assert.equal(await fsp.readFile(h.lockPath, 'utf8'), stale);
+  await fsp.access(`${h.lockPath}.reclaim`);
+});
+
 test('AUTH-5: losing the O_EXCL race means waiting for the winner, then acquiring cleanly', async (t) => {
   const h = await makeHarness(t);
   // The "winner" holds a real lock; our first create loses with EEXIST. After three
