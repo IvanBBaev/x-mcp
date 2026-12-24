@@ -53,6 +53,9 @@ import { sanitizePlatformText } from '../../core/sanitize.js';
 /** Eager-refresh margin: refresh proactively once ≤ 5 minutes of life remain (§4A, AUTH-7). */
 export const EAGER_REFRESH_MARGIN_MS = 5 * 60_000;
 
+/** How long eager refresh rests after a transient failure while the token is still valid. */
+export const EAGER_RETRY_PAUSE_MS = 30_000;
+
 /**
  * The timeout the T-203-built {@link RefreshHttp} callable MUST apply to the token-endpoint
  * POST: strictly below the 30 s lock-staleness threshold, so a hung refresh can never
@@ -178,6 +181,8 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
   let pair: TokenPair | null = null;
   /** The shared single-flight refresh promise (AUTH-2, CONC-1). */
   let inFlight: Promise<string> | null = null;
+  /** Whether {@link inFlight} was started by the lifetime margin, not by a rejected token. */
+  let eagerFlight = false;
   /** Transient §4A phase while a refresh cycle runs; `null` when at rest. */
   let phase: Extract<MachineState, 'REACTIVE' | 'REFRESH' | 'ADOPTED' | 'PERSISTING'> | null = null;
   /**
@@ -185,6 +190,8 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
    * condemned — the one the store held at that moment.
    */
   let terminal: { readonly error: XError; readonly spent: TokenPair | null } | null = null;
+  /** No eager refresh before this instant: the last one failed transiently (AUTH-7). */
+  let eagerPausedUntil = Number.NEGATIVE_INFINITY;
 
   /** Enter FAILED_CLOSED: every later call rethrows the same error, until AUTH-18 applies. */
   function failClosed(error: XError, spent: TokenPair | null): never {
@@ -208,8 +215,12 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
     } catch {
       // Unreadable store: the original error already names the fix (re-authorize).
     }
-    // A concurrent caller may have recovered while this one was reading.
-    if (terminal === null) return;
+    // While this one was reading, a concurrent caller may have recovered, and the recovered
+    // pair may even have failed in its turn. What was read is older than either state.
+    if (terminal !== failed) {
+      if (terminal === null) return;
+      throw terminal.error;
+    }
     if (
       disk === null ||
       typeof disk.access_token !== 'string' ||
@@ -261,6 +272,7 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
       phase = null;
     });
     inFlight = flight;
+    eagerFlight = unauthorizedToken === undefined;
     return flight;
   }
 
@@ -424,9 +436,10 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
 
   async function getAccessToken(): Promise<string> {
     if (terminal !== null) await recoverOrThrow();
-    // Join any in-flight refresh instead of racing it (AUTH-2/CONC-1) — the freshly
-    // rotated token is what this caller should use anyway.
-    if (inFlight !== null) return inFlight;
+    // Join an in-flight refresh instead of racing it (AUTH-2/CONC-1) — the freshly rotated
+    // token is what this caller should use anyway. An eager one is joined below, where its
+    // transient failure falls back to the current token.
+    if (inFlight !== null && !eagerFlight) return inFlight;
 
     if (pair === null) {
       const loaded = await loadFromStore();
@@ -454,7 +467,19 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
         `The access token has expired and no refresh token is stored, so it cannot be renewed; ${REAUTHORIZE_HINT}.`,
       );
     }
-    return runRefresh();
+    if (remaining <= 0) return runRefresh();
+    // The token still works, so a refresh that failed transiently must not fail the call. The
+    // pause keeps a throttled or hanging token endpoint from delaying every request.
+    if (config.clock.now() < eagerPausedUntil) return current.access_token;
+    try {
+      return await runRefresh();
+    } catch (err) {
+      if (terminal !== null || !XError.is(err) || !err.retryable) throw err;
+      const now = config.clock.now();
+      eagerPausedUntil = now + EAGER_RETRY_PAUSE_MS;
+      if (remainingLifeMs(current, now) <= 0) throw err;
+      return current.access_token;
+    }
   }
 
   async function handleUnauthorized(unauthorizedAccessToken: string): Promise<string> {

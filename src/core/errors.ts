@@ -225,3 +225,18 @@ export const apiError = (message: string, opts?: XErrorOptions): XError =>
 
 export const networkError = (message: string, opts?: XErrorOptions): XError =>
   new XError('network', message, opts);
+
+// --- Unanswered attempts ------------------------------------------------------------------
+// Kept outside `data`, which reaches the model: only the budget settlement reads this.
+
+const unansweredAttempts = new WeakSet<XError>();
+
+/** Record that an earlier attempt of the failed request got no answer from X (COST-3). */
+export function markUnansweredAttempt(err: XError): void {
+  unansweredAttempts.add(err);
+}
+
+/** Did any attempt of the request that failed with `err` get no answer from X? */
+export function hadUnansweredAttempt(err: XError): boolean {
+  return unansweredAttempts.has(err);
+}

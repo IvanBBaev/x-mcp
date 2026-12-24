@@ -28,6 +28,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
+import { persistNewGrant } from '../api/oauth2/grant.js';
 import {
   CALLBACK_PATH,
   DEFAULT_CALLBACK_TIMEOUT_MS,
@@ -334,7 +335,7 @@ function parseManualInput(input: string): URLSearchParams | null {
  */
 async function persistAndReport(deps: AuthorizeDeps, exchanged: ExchangeResult): Promise<number> {
   try {
-    await deps.tokenStore.persist(exchanged.pair);
+    await persistNewGrant(deps.tokenStore, exchanged.pair);
   } catch (err) {
     throw authError(
       'the tokens could not be persisted to the token store — nothing was saved; fix the token file location/permissions and re-run `x-mcp-ai authorize`',

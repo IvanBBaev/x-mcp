@@ -240,8 +240,11 @@ function json1(value: unknown, replacer: (key: string, inner: unknown) => unknow
 }
 
 // Control (Cc), format (Cf: bidi marks, zero-width characters, BOM) and line/paragraph
-// separator code points, written out instead of shown, so the dialog cannot be spoofed.
-const INVISIBLE_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+// separator code points, and every other one a font draws as nothing (variation selectors,
+// fillers, joiners), written out instead of shown, so the dialog cannot be spoofed and hides no
+// text. One emoji/text selector in its ordinary place, after an emoji or inside a keycap, stays.
+const INVISIBLE_RE =
+  /(?!(?<=\p{Extended_Pictographic})[\uFE0E\uFE0F]|(?<=[0-9#*])\uFE0F\u20E3)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
 function visible(text: string): string {
   return text.replace(

@@ -12,10 +12,11 @@ import assert from 'node:assert/strict';
 
 import { fakeClock, inMemoryTokenStore } from '../../helpers/index.js';
 import type { FakeClock, InMemoryTokenStore } from '../../helpers/index.js';
-import { XError } from '../../../src/core/errors.js';
+import { XError, networkError } from '../../../src/core/errors.js';
 import type { TokenPair, TokenStore } from '../../../src/core/ports.js';
 import {
   EAGER_REFRESH_MARGIN_MS,
+  EAGER_RETRY_PAUSE_MS,
   createRefreshMachine,
   type MachineState,
   type RefreshHttp,
@@ -180,6 +181,59 @@ test('AUTH-7/AUTH-2: concurrent eager callers share one refresh â€” early-refres
   gate.resolve(ok('access-2', { refresh: 'refresh-2', expiresIn: 7200 }));
   assert.deepEqual(await Promise.all([a, b]), ['access-2', 'access-2']);
   assert.equal(calls.length, 1, 'exactly one token-endpoint call for two eager callers');
+});
+
+test('AUTH-7: a transient eager failure serves the still-valid token, and the next try waits', async () => {
+  for (const failure of [rejected(503), rejected(429), networkError('timeout')]) {
+    const stub = refreshStub(failure, ok('access-2', { refresh: 'refresh-2', expiresIn: 7200 }));
+    const { clock, machine } = setup({ stub });
+    clock.advance(7200_000 - 120_000);
+
+    const both = [machine.getAccessToken(), machine.getAccessToken()];
+    assert.deepEqual(await Promise.all(both), ['access-1', 'access-1']);
+    clock.advance(EAGER_RETRY_PAUSE_MS - 1);
+    assert.equal(await machine.getAccessToken(), 'access-1');
+    assert.equal(stub.calls.length, 1, 'no second refresh inside the pause');
+    clock.advance(1);
+    assert.equal(await machine.getAccessToken(), 'access-2');
+  }
+});
+
+test('AUTH-7: a transient failure is thrown once the token has expired', async () => {
+  const { clock, machine } = setup({ stub: refreshStub(rejected(503), rejected(503)) });
+  clock.advance(7200_000 - 1_000);
+  assert.equal(await machine.getAccessToken(), 'access-1');
+  clock.advance(1_000); // expired: the pause no longer applies
+  assert.equal((await captureError(machine.getAccessToken())).kind, 'api');
+});
+
+test('AUTH-7: a token that expires during the failed refresh is not served', async () => {
+  const gate = deferred<RefreshHttpResult>();
+  const { clock, machine } = setup({ stub: refreshStub(gate.promise) });
+  clock.advance(7200_000 - 1_000);
+  const pending = captureError(machine.getAccessToken());
+  clock.advance(1_000);
+  gate.resolve(rejected(503));
+  assert.equal((await pending).kind, 'api');
+});
+
+test('AUTH-7: a rejected eager refresh is terminal, valid token or not', async () => {
+  const { clock, machine } = setup({ stub: refreshStub(rejected(400, 'invalid_grant')) });
+  clock.advance(7200_000 - 120_000);
+  assert.equal((await captureError(machine.getAccessToken())).kind, 'auth');
+  assert.equal(machine.state(), 'FAILED_CLOSED');
+});
+
+test('AUTH-7: a caller that joined a reactive refresh never gets the rejected token back', async () => {
+  const gate = deferred<RefreshHttpResult>();
+  const { clock, machine } = setup({ stub: refreshStub(gate.promise) });
+  await machine.getAccessToken();
+  clock.advance(7200_000 - 120_000);
+  const reactive = captureError(machine.handleUnauthorized('access-1'));
+  const joined = captureError(machine.getAccessToken());
+  gate.resolve(rejected(503));
+  assert.equal((await reactive).kind, 'api');
+  assert.equal((await joined).kind, 'api');
 });
 
 // ---------------------------------------------------------------------------------
@@ -733,6 +787,38 @@ test('AUTH-18: a store that still holds the spent refresh token never recovers â
   assert.equal(await captureError(machine.getAccessToken()), error, 'new access, spent refresh');
   assert.equal(await captureError(machine.handleUnauthorized('access-1')), error);
   assert.equal(stub.calls.length, 1);
+});
+
+test('AUTH-18: a slow re-read cannot undo a newer recovery or a newer rejection', async () => {
+  const clock = fakeClock();
+  const inner = inMemoryTokenStore(pairAt(clock));
+  let load = (): Promise<TokenPair | null> => inner.load();
+  const stub = refreshStub(rejected(400, 'invalid_grant'), rejected(400, 'invalid_grant'));
+  const machine = createRefreshMachine({
+    clock,
+    store: {
+      load: () => load(),
+      persist: (pair) => inner.persist(pair),
+      withLock: (fn) => inner.withLock(fn),
+    },
+    refreshHttp: stub.fn,
+  });
+  await machine.getAccessToken();
+  await captureError(machine.handleUnauthorized('access-1'));
+  const second = pairAt(clock, { access_token: 'access-9', refresh_token: 'refresh-9' });
+  await inner.persist(second);
+
+  const slow = deferred<TokenPair | null>();
+  load = () => slow.promise;
+  const late = captureError(machine.getAccessToken());
+  load = () => inner.load();
+  assert.equal(await machine.getAccessToken(), 'access-9');
+  const newer = await captureError(machine.handleUnauthorized('access-9'));
+  slow.resolve(second); // the pair that has been rejected in the meantime
+
+  assert.equal(await late, newer);
+  assert.equal(machine.state(), 'FAILED_CLOSED');
+  assert.equal(stub.calls.length, 2, 'the spent token is not refreshed again');
 });
 
 test('AUTH-18: an unreadable or emptied store keeps the original error', async () => {

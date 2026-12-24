@@ -253,7 +253,7 @@ message bodies require `include_text: true` in the request (corner case DM-3).
 | `x_list_update` | write:content | user-only | w:action | P3 | X (Twitter): update own list metadata |
 | `x_list_delete` | destructive:content | user-only | w:action | P3 | X (Twitter): delete own list. Standalone (never behind an enum) |
 | `x_list_get` | read:content | app+user | r:list | P3 | X (Twitter): list metadata |
-| `x_lists_owned` | read:content | app+user | owned | P3 | X (Twitter): lists owned by a user (defaults to `me`) |
+| `x_lists_owned` | read:content | app+user | owned | P3 | X (Twitter): lists owned by a user (defaults to `me`). Cost `owned` for `me`, `r:list` for anyone else |
 | `x_list_member_set` | write:content | user-only | w:action | P3 | X (Twitter): add or remove a list member — `{list_id, user, action:"add"\|"remove"}` (single user per call). Merged from `list_members_add`/`list_members_remove` |
 | `x_list_members` | read:content | app+user | r:user | P3 | X (Twitter): members of a list. Renamed from `list_members_list`. `max_results` 1–100 |
 | `x_list_timeline` | read:content | app+user | r:post | P3 | X (Twitter): posts from a list's timeline. Renamed from `list_posts`. `max_results` 1–100 |

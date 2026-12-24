@@ -12,7 +12,8 @@
 //   • Cross-process refresh lock at `<token-file>.lock`, created
 //     `O_CREAT|O_EXCL|O_NOFOLLOW` 0600, content `{pid, timestamp}`. The stale-lock
 //     protocol is FAIL-CLOSED (AUTH-5): only a lock that is BOTH expired (≥ 30 s old)
-//     AND provably dead (holder PID gone) is reclaimed; on any ambiguity the caller
+//     AND provably dead (holder PID gone, or our own PID on a lock this process does not
+//     hold) is reclaimed; on any ambiguity the caller
 //     waits briefly and then throws a typed `auth` error — a live-but-slow holder is
 //     never broken into a second refresh. The refresh HTTP timeout (25 s, enforced by
 //     the machine) is strictly below the 30 s staleness threshold, so a hung refresh
@@ -42,7 +43,7 @@
 // ever sleeps for real.
 
 import { constants as FSC, lstatSync, promises as fsp } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 import type { ClearableTokenStore, Clock, Sleep, TokenPair } from '../../core/ports.js';
 import { authError } from '../../core/errors.js';
@@ -66,6 +67,9 @@ export function persistedLifetime(expiresIn: number): number | null {
  * its own lock can be judged expired (AUTH-5).
  */
 export const LOCK_STALE_MS = 30_000;
+
+/** The lock files this process holds right now, each with the store instance that took it. */
+const heldLocks = new Map<string, object>();
 
 /**
  * Total time a caller waits on a foreign lock before failing closed. Slightly past
@@ -256,6 +260,8 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
   const dir = dirname(path);
   const lockPath = `${path}.lock`;
   const reclaimPath = `${lockPath}.reclaim`;
+  const lockKey = resolve(lockPath);
+  const self = {};
   const win32 = platform === 'win32';
 
   const warnedKeys = new Set<string>();
@@ -649,9 +655,19 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
   }
 
   /**
+   * Is the process that wrote a lock gone? A lock with OUR pid that no store in this process
+   * holds was left by an earlier process with the same pid — a container restarts as pid 1
+   * every time — and is as dead as any other. Two containers sharing one token file cannot
+   * tell their pids apart; there the staleness threshold, above the refresh timeout, decides.
+   */
+  function isHolderDead(pid: number): boolean {
+    return pid === process.pid ? !heldLocks.has(lockKey) : !isPidAlive(pid);
+  }
+
+  /**
    * Acquire `<token-file>.lock` (docs/02 §4A step 2). Fail-closed protocol (AUTH-5):
    * reclaim ONLY a lock that is both expired (≥ `LOCK_STALE_MS` by the injected Clock)
-   * and provably dead (holder PID gone); otherwise wait up to `LOCK_WAIT_MS` in
+   * and provably dead ({@link isHolderDead}); otherwise wait up to `LOCK_WAIT_MS` in
    * `LOCK_POLL_MS` steps, then throw a typed `auth` error. Reclaim races are settled by
    * {@link reclaimStaleLock}.
    */
@@ -660,7 +676,10 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
     let waitedMs = 0;
     let reclaims = 0;
     for (;;) {
-      if (await tryCreateLock()) return;
+      if (await tryCreateLock()) {
+        heldLocks.set(lockKey, self);
+        return;
+      }
       const holder = await readLockHolder();
       if (holder !== 'gone' && holder !== 'unreadable') {
         // Age by the injected Clock only; a future timestamp (peer clock skew) yields
@@ -668,7 +687,7 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
         const age = clock.now() - holder.timestamp;
         if (
           age >= LOCK_STALE_MS &&
-          !isPidAlive(holder.pid) &&
+          isHolderDead(holder.pid) &&
           reclaims < MAX_RECLAIM_ATTEMPTS &&
           (await reclaimStaleLock(holder))
         ) {
@@ -723,6 +742,8 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
       return await fn();
     } finally {
       await releaseLock();
+      // Another instance may have taken the lock since the file went away.
+      if (heldLocks.get(lockKey) === self) heldLocks.delete(lockKey);
     }
   }
 

@@ -55,7 +55,7 @@ import type { RawListResponse } from '../core/render.js';
 import type { Page } from '../core/render-shapes.js';
 import { classifyUserRef, resolveUserId } from '../core/resolve.js';
 import { defineTool } from '../core/tooldef.js';
-import type { ToolContext, ToolOutput } from '../core/tooldef.js';
+import type { CostEstimate, ToolContext, ToolOutput } from '../core/tooldef.js';
 import { PAGE_TOKEN_DESC, RAW_PAGE_DESC, maxResultsDesc } from './params.js';
 
 // --- List-id normalization (REND-8; core/resolve has no list parser, so it lives here) --
@@ -445,6 +445,15 @@ const ownedInput = z
   })
   .strict();
 
+/**
+ * The Owned Reads price applies only when the input itself names the authenticated user, as in
+ * `x_timeline_user`: the cost is fixed before the call, so any other reference is `r:list`.
+ */
+function ownedListsCost(input: z.infer<typeof ownedInput>): CostEstimate {
+  const self = input.user === undefined || input.user.trim().toLowerCase() === 'me';
+  return pageCost(self ? 'owned' : 'r:list', input, LIST_PAGE);
+}
+
 export const xListsOwned = defineTool({
   name: 'x_lists_owned',
   title: 'List owned lists',
@@ -455,7 +464,7 @@ export const xListsOwned = defineTool({
   policy: 'read:content',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read', 'list.read'],
-  cost: (input) => pageCost('owned', input, LIST_PAGE),
+  cost: ownedListsCost,
   annotations: { title: 'List owned lists', readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: ownedInput,

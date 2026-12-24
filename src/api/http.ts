@@ -28,7 +28,7 @@ import type { Logger, RequestOutcome, RetryReason } from '../core/log.js';
 import type { Clock, Dispatcher, Random, Sleep } from '../core/ports.js';
 import type { EndpointInvoker, XApiRequest } from '../core/tooldef.js';
 import { isCredentialEgressHost } from '../core/egress.js';
-import { XError, apiError, networkError } from '../core/errors.js';
+import { XError, apiError, markUnansweredAttempt, networkError } from '../core/errors.js';
 
 /** The X API v2 origin. Matches the frozen test contract (test/helpers/http.ts). */
 export const DEFAULT_API_BASE_URL = 'https://api.x.com';
@@ -410,6 +410,17 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
   }
 
   async function send<T>(req: XApiRequest): Promise<T> {
+    const seen = { unanswered: false };
+    try {
+      return await sendAttempts<T>(req, seen);
+    } catch (err) {
+      // X may have served, and billed, the attempt it never got to answer (COST-3).
+      if (seen.unanswered && XError.is(err)) markUnansweredAttempt(err);
+      throw err;
+    }
+  }
+
+  async function sendAttempts<T>(req: XApiRequest, seen: { unanswered: boolean }): Promise<T> {
     const signals = cancellers(req);
     // MCP-7: a call cancelled before we start does NO work at all — in particular it never
     // invokes the authorization provider, so a cancelled call cannot trigger a token refresh.
@@ -438,6 +449,7 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
         // NET-3: a GET retries once on a transport failure; a write surfaces it immediately.
         if (isRetryable && attempt < maxAttempts) {
           logEnd({ status: null, outcome, error: err, retry: 'network' });
+          seen.unanswered = true;
           await backoff();
           continue;
         }
@@ -521,6 +533,7 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
             error: err,
             retry: 'network',
           });
+          seen.unanswered = true;
           await backoff();
           continue;
         }

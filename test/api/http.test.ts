@@ -15,7 +15,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { XError } from '../../src/core/errors.js';
+import { XError, hadUnansweredAttempt } from '../../src/core/errors.js';
 import {
   createHttpClient,
   shouldAttachAuth,
@@ -484,6 +484,26 @@ test('NET-3: a GET retries once on a network error, then succeeds', async () => 
   assert.equal(sleep.calls.length, 1);
   http.assertDone();
   await http.close();
+});
+
+test('COST-3: an error after an attempt that got no answer is marked, one after a 5xx is not', async () => {
+  for (const [lost, marked] of [
+    [true, true],
+    [false, false],
+  ] as const) {
+    const http = mockHttp();
+    const first = http.pool.intercept({ path: '/2/tweets/1', method: 'GET' });
+    if (lost) first.replyWithError(Object.assign(new Error('reset'), { code: 'ECONNRESET' }));
+    else first.reply(500, { e: 1 });
+    http.pool.intercept({ path: '/2/tweets/1', method: 'GET' }).reply(404, { title: 'Not Found' });
+
+    const { client } = makeClient(http);
+    const err = await rejects(client.send({ method: 'GET', path: '/2/tweets/1' }));
+    assert.equal(err.data.http_status, 404);
+    assert.equal(hadUnansweredAttempt(err), marked);
+    http.assertDone();
+    await http.close();
+  }
 });
 
 test('NET-3: a GET gives up after a single retry (two 5xx → `api`)', async () => {

@@ -401,9 +401,9 @@ response); writes **per request**.
 | `read-user` | $0.010 / user | `user_get`, `users_get`, `user_by_username`, `user_search`, `followers_list`/`following_list` payload users |
 | `read-follows` | $0.010 / resource | follower/following graph reads (`followers_list`, `following_list`) |
 | `read-dm` | $0.010 / event | `dm_events_list` |
-| `read-list-space` | $0.005 / resource | `list_get`, `lists_owned`, `list_members_list`, `space_get`, `spaces_search`, Community-Note reads |
+| `read-list-space` | $0.005 / resource | `list_get`, `lists_owned` of another user, `list_members_list`, `space_get`, `spaces_search`, Community-Note reads |
 | `read-lmb` | $0.001 / resource | like/mute/block reads (`liking_users_list`, `blocks_list`, `mutes_list`) |
-| `read-owned` | $0.001 / resource | **own-data** reads: `timeline_mentions`, own `timeline_user`, `bookmarks_list`, `liked_posts_list`, `usage_get` (Owned Reads discount) |
+| `read-owned` | $0.001 / resource | **own-data** reads: `timeline_mentions`, own `timeline_user`, own `lists_owned`, `bookmarks_list`, `liked_posts_list`, `usage_get` (Owned Reads discount) |
 | `write-post` | $0.015 / request | `post_create` (no URL) |
 | `write-post-url` | $0.20 / request | `post_create` when `text` contains a URL (COST-4) |
 | `write-dm` | $0.015 / request | `dm_send` |
@@ -423,11 +423,11 @@ response); writes **per request**.
 Notes:
 
 - The **same read** can fall in `read-owned` instead of its base class when it targets
-  the authenticated user's own data. `x_timeline_mentions` and `x_timeline_user`
-  model this with a per-call cost resolver: `owned` only when the input names the
-  caller explicitly (`user: "me"`, or an omitted `user` on mentions, which defaults to
+  the authenticated user's own data. `x_timeline_mentions`, `x_timeline_user` and
+  `x_lists_owned` model this with a per-call cost resolver: `owned` only when the input names the
+  caller explicitly (`user: "me"`, or an omitted `user` on mentions and lists, which defaults to
   `me`); any other reference — including a handle or id that later turns out to be the
-  caller — prices as `read-post`, because the cost is fixed before the call and an
+  caller — prices at the base class (`read-post`, `read-list-space`), because the cost is fixed before the call and an
   unproven self-reference is never discounted (resolved 2026-11-12; until then
   mentions of *another* user were under-priced as `owned` and own `timeline_user` was
   over-priced as `read-post`).

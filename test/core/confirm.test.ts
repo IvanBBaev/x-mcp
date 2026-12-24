@@ -114,6 +114,27 @@ test('CONFIRM-8: invisible and control code points are written out, never shown'
   );
 });
 
+test('CONFIRM-8: characters that draw as nothing are written out, ordinary emoji are not', () => {
+  const shown = (text: string): string =>
+    (
+      confirmMessage(tool, { text })
+        .split('\n')
+        .find((l) => l.startsWith('text: ')) ?? ''
+    ).slice(6);
+  const hidden: [string, string][] = [
+    ['a\u{E0100}b', 'a\\u{E0100}b'], // supplementary variation selector
+    ['a\u3164b', 'a\\u{3164}b'], // Hangul filler
+    ['a\u034Fb', 'a\\u{34F}b'], // combining grapheme joiner
+    ['a\uFE0F\uFE0Eb', 'a\\u{FE0F}\\u{FE0E}b'], // selectors after a letter
+    ['\u2764\uFE0F\uFE0E\uFE0F', '\u2764\uFE0F\\u{FE0E}\\u{FE0F}'], // a run after an emoji
+    ['1\uFE0F2', '1\\u{FE0F}2'], // a digit outside a keycap
+  ];
+  for (const [text, expected] of hidden) assert.equal(shown(text), `"${expected}"`);
+  for (const text of ['\u2764\uFE0F ok', '1\uFE0F\u20E3', '\u260E\uFE0E', '\u{1F44D}\u{1F3FD}']) {
+    assert.equal(shown(text), `"${text}"`);
+  }
+});
+
 const CLOSING = 'Accept sends it now. Decline or cancel refuses it: nothing is sent or charged.';
 const notShown = (message: string): string =>
   message.split('\n').find((l) => l.startsWith('NOT SHOWN IN FULL: ')) ?? '';

@@ -512,6 +512,14 @@ What an existing setup will notice without changing any setting:
 - A token refresh that X rate-limits or refuses for a temporary reason no longer counts as a
   rejected grant, and a new `authorize` run clears a session that had failed closed.
 - Two processes can no longer both reclaim the same stale token-file lock.
+- A refresh that starts before the token expires and fails for a temporary reason no longer
+  fails the call: the current token is used until it expires.
+- A new grant from `authorize` or the in-session sign-in can no longer be overwritten by a
+  refresh of the old one that is still running, and a slow re-read of the token file cannot
+  undo a newer state.
+- A container that restarts with the same PID reclaims the lock file of its previous run.
+- A paged read whose first attempt got no answer keeps its reservation when the retry fails.
+- `x_lists_owned` for another user is priced at the list rate, not at the Owned Reads rate.
 - Every paged read sends its page size explicitly and reserves its full cost before the call,
   so one call cannot pass a hard cap.
 - `X_MCP_BUDGET_MODE=hard` without any cap warns at startup that nothing is limited.
@@ -525,7 +533,8 @@ What an existing setup will notice without changing any setting:
   process could end a sign-in with a forged callback.
 - Every invisible code point, tag characters included, is stripped from text that comes
   from X.
-- The confirmation prompt names every argument it does not show in full.
+- The confirmation prompt names every argument it does not show in full, and writes out
+  variation selectors, fillers and other characters that draw as nothing.
 - `x_media_upload` tests again, on the opened file, that it lies inside `X_MCP_MEDIA_DIR`, so
   a directory swapped for a symlink in between is refused.
 - Release bundles are built without a write token, and are published with a SHA-256 checksum

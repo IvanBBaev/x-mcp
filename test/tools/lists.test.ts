@@ -526,6 +526,19 @@ test('REND-10: get raw:true passes an errors-only 200 through untouched', async 
 
 // --- x_lists_owned ---------------------------------------------------------------
 
+test('COST-3: owned lists take the Owned Reads price only for "me"', () => {
+  const priceOf = (input: { user?: string; max_results?: number }) => {
+    const { cost } = xListsOwned;
+    assert.ok(typeof cost === 'function');
+    return cost({ max_results: 10, ...input });
+  };
+  assert.deepEqual(priceOf({ user: ' ME ' }), priceOf({}));
+  assert.equal(JSON.stringify(priceOf({})).includes('"owned"'), true);
+  for (const user of ['@BillGates', '50393960']) {
+    assert.equal(JSON.stringify(priceOf({ user })).includes('"r:list"'), true);
+  }
+});
+
 test('owned: user defaults to "me", renders a compact list page (REND-8/REND-6)', async () => {
   const mock = mockHttp();
   mock.pool

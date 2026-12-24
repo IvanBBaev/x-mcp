@@ -567,6 +567,31 @@ test('exit 0 implies persisted: a TokenStore.persist failure fails the run with 
   assert.match(stderrText, /persist/);
 });
 
+test('AUTH-19: the new pair is stored under the refresh lock', async () => {
+  const bag = makeDeps();
+  let locked = false;
+  let persistedLocked: boolean | undefined;
+  const store: TokenStore = {
+    load: () => Promise.resolve(null),
+    persist: () => {
+      persistedLocked = locked;
+      return Promise.resolve();
+    },
+    withLock: async (fn) => {
+      locked = true;
+      try {
+        return await fn();
+      } finally {
+        locked = false;
+      }
+    },
+  };
+  const browser = completingBrowser(bag);
+  const cli = createAuthorizeCli({ ...bag.deps, tokenStore: store, openBrowser: browser.open });
+  assert.equal(await cli([]), 0);
+  assert.equal(persistedLocked, true);
+});
+
 // --- Argument and configuration handling ------------------------------------------------
 
 test('args: --port pins the listener port and the redirect_uri', async () => {

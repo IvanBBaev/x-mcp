@@ -49,7 +49,14 @@ import type {
   ToolPreview,
   XApiRequest,
 } from './tooldef.js';
-import { apiError, authError, networkError, validationError, XError } from './errors.js';
+import {
+  apiError,
+  authError,
+  hadUnansweredAttempt,
+  networkError,
+  validationError,
+  XError,
+} from './errors.js';
 
 // --- Injected collaborators (built by sibling tasks; wired by the integrator) --------
 
@@ -648,7 +655,8 @@ function resourceCount(body: unknown): number {
  *
  * `delivered` is how many resources X returned over all the call's requests, or `undefined`
  * while any of them has no answer from X: still in flight, failed without an HTTP error
- * status, or answered with a success status and an unusable body.
+ * status (or with one, after an attempt that got no answer), or answered with a success
+ * status and an unusable body.
  */
 function trackSends(inner: EndpointInvoker): {
   http: EndpointInvoker;
@@ -669,7 +677,13 @@ function trackSends(inner: EndpointInvoker): {
           resources += resourceCount(body);
           return body;
         } catch (err) {
-          if (err instanceof XError && (err.data.http_status ?? 0) >= 400) unanswered -= 1;
+          if (
+            err instanceof XError &&
+            (err.data.http_status ?? 0) >= 400 &&
+            !hadUnansweredAttempt(err)
+          ) {
+            unanswered -= 1;
+          }
           throw err;
         }
       },

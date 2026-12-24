@@ -103,6 +103,8 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   `O_EXCL` file, `<token file>.lock.reclaim`: the lock is re-read there and removed only if
   it is still the one that was judged, so a slower process never deletes the lock a faster
   one has just taken. A `.reclaim` file left by a crash fails closed, and the error names it.
+  An expired lock with the server's own PID that this process does not hold is dead too: a
+  restarted container gets the same PID every time.
 
 - **AUTH-6 — Non-rotating refresh response** `P2` `[X-F8]`
   Refresh-token rotation is observed behavior, not documented contract. If the
@@ -113,7 +115,9 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   Eager refresh triggers under 5 minutes of remaining lifetime, computed via the
   injected Clock. Boundary tests at 4:59 and 5:01. The reactive 401 path remains the
   source of truth — a skewed clock may cause an early refresh but must never cause a
-  double refresh (AUTH-2/3 guard it).
+  double refresh (AUTH-2/3 guard it). When an eager refresh fails with a retryable error
+  (timeout, 5xx, 429), the call goes on with the current token while it is still valid, and
+  the next eager attempt waits 30 s. A rejected refresh (AUTH-8) is thrown at once.
 
 - **AUTH-8 — Refresh rejection (`invalid_grant`/400/401)** `P2` `[QA-6]`
   A rejected refresh, after the AUTH-4 reload check, is terminal: typed `auth` error
@@ -200,7 +204,14 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   access **and** refresh token both differ from the rejected ones (written by `authorize`,
   or by another process) is adopted and the call goes on. The same pair, or one that still
   holds the spent refresh token, never recovers: that token is not refreshed twice. An
-  unreadable or empty store repeats the original error.
+  unreadable or empty store repeats the original error. A re-read that finishes after another
+  call has recovered, or has failed again, changes nothing: the newer state holds.
+
+- **AUTH-19 — A new grant is stored under the refresh lock** `P2` `[Q33]`
+  `authorize` and the in-session sign-in (SIGNIN-1) persist their pair inside the lock of
+  AUTH-5, so a refresh of the previous pair that is still running cannot overwrite it. When
+  the lock cannot be taken the pair is stored without it: the authorization code is spent,
+  and refusing would lose the grant. A failed write is an error and is not repeated.
 
 ## 3. OA1 — OAuth 1.0a signing *(dropped — decision NO-GO)*
 
@@ -299,7 +310,8 @@ credits, not tiers, for post-2026-02-06 developers.)*
   then refunds what X did not return. So a `hard` cap refuses a 1,000-user page it cannot
   cover before anything is sent, whatever the page would have returned. A paged read that X
   answered with an error settles to what was delivered, never under one resource; one that
-  got no answer (timeout, dropped connection, cancellation) keeps the whole reservation. A
+  got no answer (timeout, dropped connection, cancellation) keeps the whole reservation, also
+  when only the first attempt got none and the retry ended in an error. A
   settlement never refuses a call whose resources the platform already delivered.
 
 - **COST-4 — URL-bearing post costs $0.20 — warn before spend** `P2` `[X-F4]`
@@ -1297,8 +1309,9 @@ agent — not a compromised client, and not a client hook that answers on the hu
   The message names the tool, its policy cell, the quoted cost and session total (and a
   budget warning when one applies), then one line per argument (`dry_run` and undefined
   values skipped; array items one per line, at most 25, then a count). Control, format
-  (bidi, zero-width, BOM) and line/paragraph-separator code points are written as `\u{HEX}`
-  escapes; a string is capped at 1000 code points and the argument part at 12,000, so a full
+  (bidi, zero-width, BOM), line/paragraph-separator and other default-ignorable code points
+  (variation selectors, fillers) are written as `\u{HEX}` escapes. One U+FE0E/U+FE0F after an
+  emoji, or U+FE0F inside a keycap, stays as it is. A string is capped at 1000 code points and the argument part at 12,000, so a full
   thread of 25 standard posts fits. No token or secret is ever part of a tool's input, so
   none can reach the message (the spec forbids asking for sensitive data in form mode).
 

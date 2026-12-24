@@ -22,10 +22,12 @@ import type {
 } from '../../src/core/registry.js';
 import {
   XError,
+  apiError,
   budgetError,
   policyError,
   rateLimitError,
   validationError,
+  markUnansweredAttempt,
 } from '../../src/core/errors.js';
 import type {
   AnyToolDef,
@@ -900,6 +902,37 @@ test('RATE-2/COST-3: once a request was handed to the invoker, a failing call st
   const reg = createRegistry([tool], deps({ budget }));
   await rejected(reg.call('x_post_get', {}, callCtx()));
   assert.deepEqual(seen, ['check']);
+});
+
+test('COST-3: a paged read that ends in an error is refunded only when every attempt was answered', async () => {
+  for (const [lostFirst, settled] of [
+    [false, [1]],
+    [true, []],
+  ] as const) {
+    const failure = apiError('Not found.', { data: { http_status: 404 } });
+    if (lostFirst) markUnansweredAttempt(failure);
+    const units: (number | undefined)[] = [];
+    const tool = makeTool({
+      name: 'x_post_search',
+      policy: 'read:content',
+      cost: () => ({ class: 'r:post', units: 100 }),
+      handler: async (_input, ctx) => {
+        await ctx.http.send({ method: 'GET', path: '/2/tweets/search/recent' });
+        return { data: {} };
+      },
+    });
+    const budget: BudgetGate = {
+      check: () => {},
+      reserve: (_e, n) => {
+        units.push(n);
+        return { cost_usd: 0.005, session_total_usd: 0.005 };
+      },
+    };
+    const reg = createRegistry([tool], deps({ budget }));
+    const http = { send: () => Promise.reject(failure) };
+    await rejected(reg.call('x_post_search', {}, { ...callCtx(), http }));
+    assert.deepEqual(units, settled);
+  }
 });
 
 test('RATE-2/COST-3: a gate without `release` still surfaces a local handler refusal unchanged', async () => {

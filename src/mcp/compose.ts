@@ -22,6 +22,7 @@ import {
   runLoopbackSignIn,
 } from '../api/oauth2/signin.js';
 import type { LoopbackListen } from '../api/oauth2/signin.js';
+import { persistNewGrant } from '../api/oauth2/grant.js';
 import { createRateLimitTracker, rateLimitKey } from '../api/ratelimit.js';
 import type { RateLimitTracker } from '../api/ratelimit.js';
 import { createHandleLookup } from '../api/endpoints/users.js';
@@ -360,7 +361,7 @@ function composeSignIn(
         },
       );
       try {
-        await store.persist(pair);
+        await persistNewGrant(store, pair);
       } catch (err) {
         throw authError(
           'the tokens could not be persisted to the token store; fix the token file location or permissions',

@@ -720,6 +720,35 @@ test('AUTH-5: an expired lock of a LIVE process is never reclaimed', async (t) =
   await fsp.access(h.lockPath); // still there
 });
 
+test('AUTH-5: an expired lock with our own pid that this process does not hold is reclaimed', async (t) => {
+  // A container restarts as pid 1 every time, so the leftover names a pid that is alive: us.
+  const h = await makeHarness(t);
+  await writeLockFile(
+    h.lockPath,
+    JSON.stringify({ pid: process.pid, timestamp: h.clock.now() - LOCK_STALE_MS }),
+  );
+  let ran = false;
+  await h.store({ isPidAlive: () => true }).withLock(() => {
+    ran = true;
+    return Promise.resolve();
+  });
+  assert.equal(ran, true);
+  assert.equal(h.sleep.calls.length, 0);
+});
+
+test('AUTH-5: our own lock held by another store instance is never reclaimed, however old', async (t) => {
+  const h = await makeHarness(t);
+  const second = h.store({ isPidAlive: () => true });
+  await h.store().withLock(async () => {
+    h.clock.advance(LOCK_STALE_MS * 10);
+    await assertAuthError(
+      second.withLock(() => Promise.resolve()),
+      'failing closed',
+    );
+  });
+  await second.withLock(() => Promise.resolve()); // free again once released
+});
+
 test('AUTH-5: a lock that is both expired AND provably dead is reclaimed immediately', async (t) => {
   const h = await makeHarness(t);
   await writeLockFile(

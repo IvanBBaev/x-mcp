@@ -310,9 +310,9 @@ Indicative per-call prices (rates verified 2026-09-28; the authoritative table i
 | Cost class | Price | Typical tools |
 |---|---|---|
 | `local` | $0 | `x_rate_limit_status`, `x_media_status` |
-| `owned` | $0.001 | `x_auth_status`, `x_lists_owned`, `x_timeline_mentions` |
+| `owned` | $0.001 | `x_auth_status`, own `x_lists_owned`, own `x_timeline_mentions` |
 | `r:post` | ~$0.005 / post | post lookup, search, timelines, counts |
-| `r:list` | ~$0.005 | list metadata |
+| `r:list` | ~$0.005 | list metadata, `x_lists_owned` for another user |
 | `r:user` | ~$0.010 / user | user lookup, user search, list members |
 | `r:follows` | ~$0.010 | followers / following |
 | `r:dm` | ~$0.010 / event | DM event lookups |
