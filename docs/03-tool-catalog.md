@@ -267,7 +267,7 @@ Split into two tools (corner case MEDIA-3); `alt_text` is folded into upload (fo
 
 | Tool | Class | Availability | Cost | Phase | What it does |
 |---|---|---|---|---|---|
-| `x_media_upload` | write:content | user-only | w:action | P3 | X (Twitter): upload image/GIF/video from a local file path via the dedicated v2 chunked path (`POST /2/media/upload` INIT→APPEND→FINALIZE; platform review FINDING-6). Optional `alt_text` (accessibility). Optional `media_category` overrides the category derived from the sniffed type; `dm_image` / `dm_gif` / `dm_video` upload media for `x_dm_send` (MEDIA-8, Q21). The local size cap is the one of the category sent: image 5 MiB, GIF 15 MiB, video 512 MiB, Post and DM alike. Returns `{media_id, processing_state}` for `x_post_create` or `x_dm_send` |
+| `x_media_upload` | write:content | user-only | w:action | P3 | X (Twitter): upload image/GIF/video from a local file path via the dedicated v2 chunked path (`POST /2/media/upload` INIT→APPEND→FINALIZE; platform review FINDING-6). Optional `alt_text` (accessibility). Optional `media_category` overrides the category derived from the sniffed type; `dm_image` / `dm_gif` / `dm_video` upload media for `x_dm_send` (MEDIA-8, Q21). A category the file cannot be sent as is refused locally (MEDIA-9). The local size cap is the one of the category sent: image 5 MiB, GIF 15 MiB, video 512 MiB, Post and DM alike. Returns `{media_id, processing_state}` for `x_post_create` or `x_dm_send` |
 | `x_media_status` | read:content | user-only | local | P3 | X (Twitter): poll async media processing STATUS by `media_id` until `succeeded`/`failed` (for video/large uploads) |
 
 ## Deliberate omissions

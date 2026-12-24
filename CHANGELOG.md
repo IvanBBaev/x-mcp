@@ -19,7 +19,8 @@ What an existing setup will notice without changing any setting:
   smaller `max_results`, or raise the cap.
 - `cost_usd` and the session total are higher for the same reads, because reads are priced
   per returned resource (see Changed).
-- `x_media_upload` checks a file against the size cap of the `media_category` you pass.
+- `x_media_upload` checks a file against the size cap of the `media_category` you pass, and
+  refuses a category that does not fit the file type.
 - A `tools/call` with malformed params answers `-32602` instead of `-32603`.
 - The launcher refuses Node 20 and 21. Node 22 was already the documented minimum.
 
@@ -224,6 +225,9 @@ What an existing setup will notice without changing any setting:
   with. Before, an explicit category was checked against the cap of the sniffed type, so a
   10 MiB GIF sent as `tweet_image` was uploaded although X caps images at 5 MB; it is now
   refused before INIT with the 5 MiB image cap stated.
+- `x_media_upload` refuses a `media_category` the file cannot be sent as, such as a PNG as
+  `tweet_video`, before anything is sent. X can accept such an upload and then refuse the post
+  that attaches it. A GIF as an image and a video as a GIF are documented by X and still work.
 - Errors carry more of what X now sends in structured form (X API changelog 2026-12-01 and
   2026-12-02), each field only when it is well-formed: `missing_scopes` on a scope error (all
   of them are named in the message), `provided_auth_type` / `supported_auth_types` on an

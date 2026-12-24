@@ -78,6 +78,24 @@ const CATEGORY_BY_TYPE: Readonly<Record<string, MediaCategory>> = {
   'video/quicktime': 'tweet_video',
 };
 
+const IMAGE_CATEGORIES: readonly MediaCategory[] = ['tweet_image', 'dm_image'];
+const GIF_CATEGORIES: readonly MediaCategory[] = ['tweet_gif', 'dm_gif'];
+const VIDEO_CATEGORIES: readonly MediaCategory[] = ['tweet_video', 'dm_video'];
+
+/**
+ * The categories a file of each sniffed type can be sent as (MEDIA-9). The two overlaps are
+ * documented by X (docs.x.com media introduction, 2026-12-24): GIF is one of the image
+ * formats, and an "MP4-as-GIF" may be sent in the GIF categories.
+ */
+const CATEGORIES_BY_TYPE: Readonly<Record<string, readonly MediaCategory[]>> = {
+  'image/png': IMAGE_CATEGORIES,
+  'image/jpeg': IMAGE_CATEGORIES,
+  'image/webp': IMAGE_CATEGORIES,
+  'image/gif': [...GIF_CATEGORIES, ...IMAGE_CATEGORIES],
+  'video/mp4': [...VIDEO_CATEGORIES, ...GIF_CATEGORIES],
+  'video/quicktime': [...VIDEO_CATEGORIES, ...GIF_CATEGORIES],
+};
+
 /**
  * ISO-BMFF containers (`ftyp`) share one byte layout; the brand distinguishes QuickTime
  * from MP4 and the two are routinely interchanged by cameras and editors. Treating them
@@ -442,8 +460,18 @@ export async function openMediaFile(
           'type you meant. Nothing was uploaded.',
       );
     }
-    // MEDIA-6: the sniffed type picks the default; an explicit `media_category` still
-    // overrides, because the category is a posting decision (Post or DM), not a content claim.
+    // MEDIA-9: a category the file cannot be sent as. X may accept the upload and refuse only
+    // the post or message that attaches it, so say so before anything is sent.
+    const fitting = CATEGORIES_BY_TYPE[sniffed];
+    if (requestedCategory !== undefined && fitting?.includes(requestedCategory) === false) {
+      throw validationError(
+        `Media file ${rawPath} is ${sniffed}, which cannot be sent as ${requestedCategory}. ` +
+          `Use media_category ${fitting.join(', ')}, or leave it out for a post. Nothing was ` +
+          'uploaded.',
+      );
+    }
+    // MEDIA-6: the sniffed type picks the default; an explicit `media_category` that fits the
+    // file overrides it, because Post or DM is a posting decision, not a content claim.
     const category = requestedCategory ?? CATEGORY_BY_TYPE[sniffed] ?? 'tweet_image';
     // MEDIA-2/MEDIA-8: the cap of the category actually sent, enforced locally and stated.
     const cap = MEDIA_SIZE_CAPS[category];
@@ -639,7 +667,7 @@ function buildUploadTool(deps: MediaToolDeps) {
       throwIfCancelled(ctx.signal, 'No upload session had been opened yet — nothing was uploaded.');
       // Refuse locally BEFORE any network call: an unsupported extension, a path outside
       // the media directory, a symlink, an empty/oversized file, or content that does not
-      // match its extension all throw a typed error here and no INIT is ever spent.
+      // match its extension or the requested category all throw a typed error here and no INIT is ever spent.
       const file = await openMediaFile(input.path, deps, input.media_category);
       try {
         // MEDIA-6/MEDIA-8: the explicit `media_category` or the sniffed default, already

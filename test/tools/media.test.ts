@@ -32,7 +32,11 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, parse, sep } from 'node:path';
 
-import { MEDIA_SEGMENT_BYTES, MEDIA_SIZE_CAPS } from '../../src/api/endpoints/media.js';
+import {
+  MEDIA_CATEGORIES,
+  MEDIA_SEGMENT_BYTES,
+  MEDIA_SIZE_CAPS,
+} from '../../src/api/endpoints/media.js';
 import { mapHttpError } from '../../src/api/errors.js';
 import { createHttpClient } from '../../src/api/http.js';
 import { MEDIA_METADATA_USD, createSessionBudget } from '../../src/core/budget.js';
@@ -2119,4 +2123,61 @@ test('MEDIA-8: an explicit image category measures a GIF against the 5 MiB image
 
 test('MEDIA-8: a dm_* upload keeps the write:content cell — only x_dm_send needs write:dm', () => {
   assert.equal(xMediaUpload.policy, 'write:content');
+});
+
+// --- MEDIA-9: a category that does not fit the file (Q31) ---------------------------
+
+const FITTING = [
+  ['png', ['tweet_image', 'dm_image']],
+  ['jpeg', ['tweet_image', 'dm_image']],
+  ['webp', ['tweet_image', 'dm_image']],
+  ['gif', ['tweet_gif', 'dm_gif', 'tweet_image', 'dm_image']],
+  ['mp4', ['tweet_video', 'dm_video', 'tweet_gif', 'dm_gif']],
+  ['mov', ['tweet_video', 'dm_video', 'tweet_gif', 'dm_gif']],
+] as const;
+
+test('MEDIA-9: every file type takes exactly the categories it can be sent as', async () => {
+  for (const [kind, fitting] of FITTING) {
+    const path = tempFile(`category.${kind}`, mediaBytes(kind, 32));
+    for (const category of MEDIA_CATEGORIES) {
+      const label = `${kind} as ${category}`;
+      if ((fitting as readonly string[]).includes(category)) {
+        const file = await openMediaFile(path, { mediaDir: tmpRoot }, category);
+        await file.handle.close();
+        assert.equal(file.category, category, label);
+        continue;
+      }
+      await assert.rejects(
+        () => upload.handler({ path, media_category: category }, noHttpCtx()),
+        (err: unknown) => {
+          assert.ok(XError.is(err), label);
+          assert.equal(err.kind, 'validation', label);
+          assert.ok(err.message.includes(`cannot be sent as ${category}`), err.message);
+          assert.ok(err.message.includes(`media_category ${fitting.join(', ')}`), err.message);
+          assert.match(err.message, /Nothing was uploaded/);
+          return true;
+        },
+      );
+    }
+  }
+});
+
+test('MEDIA-9/COST-3: a category that does not fit the file is refused and not charged', async () => {
+  const path = tempFile('budget-category.png', mediaBytes('png', 12));
+  const { reg, budget } = budgetedUpload();
+  await assert.rejects(
+    () =>
+      reg.call(
+        'x_media_upload',
+        { path, media_category: 'tweet_video', alt_text: 'A red panda.' },
+        noHttpCall(),
+      ),
+    (err: unknown) => {
+      assert.ok(XError.is(err));
+      assert.equal(err.kind, 'validation');
+      assert.match(err.message, /cannot be sent as tweet_video/);
+      return true;
+    },
+  );
+  assert.equal(budget.total(), 0);
 });

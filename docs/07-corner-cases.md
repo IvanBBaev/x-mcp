@@ -533,6 +533,14 @@ credits, not tiers, for post-2026-02-06 developers.)*
   upload keeps the `write:content` cell: it sends nothing to anyone, and the DM that
   attaches it still needs `write:dm`, which no preset grants.
 
+- **MEDIA-9 — Category that does not fit the file** `P3` `[Q31]`
+  An explicit `media_category` the sniffed type cannot be sent as is refused before INIT
+  (`validation`, naming the type, the category and the ones that fit), and the call costs
+  nothing. PNG, JPEG and WebP fit only `*_image`; a GIF fits `*_gif` and `*_image`; a video
+  fits `*_video` and `*_gif`. The two overlaps are documented by X (GIF is a supported image
+  format; "MP4-as-GIF") and stay allowed. Post against DM is not checked here: the upload
+  cannot know what will attach it.
+
 ## 10. DM — Direct messages *(Phase 3, redesigned)*
 
 - **DM-1 — No conversations-list pretense** `P3` `[X-F2]`

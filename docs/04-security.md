@@ -451,7 +451,8 @@ path is treated as adversarial. Controls, in order:
   read.
 - **Extension/magic-byte agreement.** A `.png` that is not a PNG is refused locally
   (`validation`, naming both the claimed and the sniffed type); the sniffed type wins for
-  `media_category` (MEDIA-6).
+  `media_category` (MEDIA-6). An explicit category the sniffed type cannot be sent as is
+  refused as well (MEDIA-9).
 - **Per-type size caps** are enforced locally with the cap stated in the error; the
   concrete per-type numbers are carried by the media package (see
   [03-tool-catalog.md](03-tool-catalog.md) / MEDIA-2). The cap is the one of the
