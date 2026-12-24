@@ -362,10 +362,11 @@ async function checkPaths(deps: DoctorDeps, config: Config, report: Report): Pro
       report('ok', 'token file', `${tokenFile}${modeSuffix(fileStat, posix)}`);
     }
 
-    // AUTH-5 — a leftover lock is noted (never removed): the server fails closed on it.
-    const lockPath = `${tokenFile}.lock`;
-    const lockStat = await deps.fs.stat(lockPath);
-    if (lockStat !== null) {
+    // AUTH-5 — a leftover lock, or the mutex that guards its removal, is noted (never
+    // removed): the server fails closed on either.
+    for (const lockPath of [`${tokenFile}.lock`, `${tokenFile}.lock.reclaim`]) {
+      const lockStat = await deps.fs.stat(lockPath);
+      if (lockStat === null) continue;
       const age =
         lockStat.mtimeMs !== undefined
           ? ` (age ${Math.max(0, Math.round((deps.clock.now() - lockStat.mtimeMs) / 1000))} s)`

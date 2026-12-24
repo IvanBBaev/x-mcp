@@ -261,6 +261,22 @@ test('lock leftovers: a stale <token-file>.lock is noted with its age (AUTH-5)',
   assert.match(f.stdout(), /AUTH-5/);
 });
 
+test('lock leftovers: a stale <token-file>.lock.reclaim mutex is noted on its own (AUTH-5)', async () => {
+  const f = makeDeps({
+    env: HEALTHY_ENV,
+    files: {
+      ...HEALTHY_FILES,
+      [`${TOKEN_FILE}.lock.reclaim`]: { kind: 'file', mode: 0o600 },
+    },
+  });
+  const code = await createDoctorCli(f.deps)([]);
+  assert.equal(code, 0);
+  const lines = f.stdout().split('\n');
+  const noted = lines.filter((line) => line.includes('leftover lock file'));
+  assert.equal(noted.length, 1);
+  assert.match(noted[0] ?? '', /tokens\.json\.lock\.reclaim — a crashed process/);
+});
+
 test('win32: POSIX permission checks degrade with an explicit note naming icacls (PLAT-2, AUTH-12)', async () => {
   const f = makeDeps({
     env: HEALTHY_ENV,
