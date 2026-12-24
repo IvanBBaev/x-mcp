@@ -866,10 +866,11 @@ test(
     symlinkSync(nested, linkDir, 'dir');
     // The state the open meets after the swap: the path was judged contained, and its
     // final component is a regular file, so O_NOFOLLOW opens it without complaint.
-    const target = join(realpathSync(tmpRoot), 'was-a-real-directory', 'shot.png');
+    const target = join(realpathSync.native(tmpRoot), 'was-a-real-directory', 'shot.png');
     await (await openNoFollow(target, target, { mediaDir: tmpRoot })).close();
     await assert.rejects(
-      () => openContained(target, realpathSync(tmpRoot), target, tmpRoot, { mediaDir: tmpRoot }),
+      () =>
+        openContained(target, realpathSync.native(tmpRoot), target, tmpRoot, { mediaDir: tmpRoot }),
       (err: unknown) => {
         assert.ok(XError.is(err));
         assert.equal(err.kind, 'validation');
@@ -881,8 +882,10 @@ test(
 );
 
 test('MEDIA-5: a file inside the media directory passes the check made after the open', async () => {
-  const path = realpathSync(tempFile('contained.png', mediaBytes('png', 12)));
-  const root = realpathSync(tmpRoot);
+  // `.native` is what the server's own `realpath` uses: on win32 the plain variant keeps 8.3
+  // short names (`RUNNER~1`), which would not match the long form.
+  const path = realpathSync.native(tempFile('contained.png', mediaBytes('png', 12)));
+  const root = realpathSync.native(tmpRoot);
   const handle = await openContained(path, root, path, tmpRoot, { mediaDir: tmpRoot });
   await handle.close();
 });
