@@ -239,8 +239,9 @@ carries the "spends real money" warning). Live tests are gated behind
 - Lockfile committed; CI installs with `npm ci` everywhere; `.npmrc`
   (`engine-strict=true`) and `.nvmrc` carried over from the family. Dependabot
   weekly (minor+patch grouped, majors separate; npm + github-actions). CodeQL with a
-  weekly cron. `npm audit` runs on **every push/PR** (F1f), not only inside `check`,
-  so an advisory in a transitive dep surfaces within a day rather than at the next
+  weekly cron. `npm audit` runs on **every push/PR** (F1f), not only inside `check`.
+  The whole CI workflow also runs weekly on `main` (and on demand), so an advisory in a
+  transitive dep surfaces within a week even when nobody pushes, not at the next
   release attempt.
 
 **CI matrix** — the roadmap's **four OS legs incl. Windows** plus the launcher
