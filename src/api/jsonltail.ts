@@ -18,6 +18,8 @@
 //   • A malformed line is skipped, never guessed at.
 //   • A file that shrank, was replaced (new inode) or was removed resets the fold, so an
 //     operator who rotates or deletes the file starts from the new file's contents.
+//   • So does a file emptied in place (`: > file`) that has already grown back past the
+//     offset: the last bytes consumed are kept and compared before anything new is read.
 //   • The file is created 0600 in a 0700 directory and never opened through a symlink
 //     (`O_NOFOLLOW`, where the platform has it).
 // Errors propagate with their `code`; the core callers turn them into refusals or warnings
@@ -169,12 +171,32 @@ export function parseJsonObject(line: string): Record<string, unknown> | undefin
   return value as Record<string, unknown>;
 }
 
+const NEWLINE = 0x0a;
+
+/** How many of the last consumed bytes are kept to recognise the file on the next read. */
+const ANCHOR_BYTES = 128;
+const NO_ANCHOR = Buffer.alloc(0);
+
+/** Read up to `length` bytes from `position`; shorter when the file ends first. */
+function readRange(fs: JsonlFs, fd: number, position: number, length: number): Buffer {
+  const buffer = Buffer.alloc(Math.max(0, length));
+  let read = 0;
+  while (read < buffer.length) {
+    const n = fs.readSync(fd, buffer, read, buffer.length - read, position + read);
+    if (n <= 0) break;
+    read += n;
+  }
+  return buffer.subarray(0, read);
+}
+
 export function createJsonlTailStore<T>(
   path: string,
   codec: JsonlCodec<T>,
   fs: JsonlFs = nodeFs,
 ): JsonlTailStore<T> {
   let offset = 0;
+  /** The bytes that end at `offset`. */
+  let anchor: Buffer = NO_ANCHOR;
   let identity: { ino: number; dev: number } | undefined;
   const appendState = { dirReady: false };
 
@@ -189,6 +211,7 @@ export function createJsonlTailStore<T>(
         const reset = identity !== undefined;
         identity = undefined;
         offset = 0;
+        anchor = NO_ANCHOR;
         return { reset, entries: [] };
       }
       let reset = false;
@@ -198,31 +221,38 @@ export function createJsonlTailStore<T>(
       ) {
         reset = true;
         offset = 0;
+        anchor = NO_ANCHOR;
       }
       identity = { ino: stat.ino, dev: stat.dev };
       if (stat.size <= offset) return { reset, entries: [] };
 
       const fd = fs.openSync(path, FSC.O_RDONLY | NOFOLLOW);
-      let text: string;
+      let bytes: Buffer;
       try {
         // Re-measure through the descriptor: a writer may have appended since the stat.
         const size = fs.fstatSync(fd).size;
-        const length = Math.max(0, size - offset);
-        const buffer = Buffer.alloc(length);
-        let read = 0;
-        while (read < length) {
-          const n = fs.readSync(fd, buffer, read, length - read, offset + read);
-          if (n <= 0) break;
-          read += n;
+        const start = offset - anchor.length;
+        bytes = readRange(fs, fd, start, size - start);
+        if (bytes.subarray(0, anchor.length).equals(anchor)) {
+          bytes = bytes.subarray(anchor.length);
+        } else {
+          // Same inode, already past the old offset, different content before it: the file
+          // was emptied in place and has grown back.
+          reset = true;
+          offset = 0;
+          anchor = NO_ANCHOR;
+          bytes = readRange(fs, fd, 0, size);
         }
-        text = buffer.subarray(0, read).toString('utf8');
       } finally {
         fs.closeSync(fd);
       }
-      const end = text.lastIndexOf('\n');
+      // Counted in bytes, not in decoded text: an invalid UTF-8 byte decodes to a longer
+      // replacement character and would push the offset past lines nobody has read.
+      const end = bytes.lastIndexOf(NEWLINE);
       if (end < 0) return { reset, entries: [] };
-      const complete = text.slice(0, end + 1);
-      offset += Buffer.byteLength(complete, 'utf8');
+      offset += end + 1;
+      anchor = Buffer.from(bytes.subarray(Math.max(0, end + 1 - ANCHOR_BYTES), end + 1));
+      const complete = bytes.toString('utf8', 0, end + 1);
       const entries: T[] = [];
       for (const line of complete.split('\n')) {
         const entry = codec.parse(line);

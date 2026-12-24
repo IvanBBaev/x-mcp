@@ -156,6 +156,41 @@ test('LEDGER-6: truncation, replacement and removal each reset the fold', () => 
   assert.deepEqual(store.readNew(), { reset: false, entries: [] });
 });
 
+test('LEDGER-6: a file emptied in place that grew back past the offset resets the fold', () => {
+  const path = freshPath();
+  const store = createFileLedgerStore(path);
+  store.append({ at: 1, usd: 1 });
+  assert.deepEqual(store.readNew().entries, [{ at: 1, usd: 1 }]);
+  // Same inode, and by the next read the file is longer than what was consumed.
+  writeFileSync(path, '{"t":2,"u":2}\n{"t":3,"u":3}\n');
+  assert.deepEqual(store.readNew(), {
+    reset: true,
+    entries: [
+      { at: 2, usd: 2 },
+      { at: 3, usd: 3 },
+    ],
+  });
+  store.append({ at: 4, usd: 4 });
+  assert.deepEqual(store.readNew(), { reset: false, entries: [{ at: 4, usd: 4 }] });
+});
+
+test('LEDGER-6: invalid UTF-8 costs its own line, never the lines appended after it', () => {
+  const path = freshPath();
+  const store = createFileLedgerStore(path);
+  store.append({ at: 1, usd: 1 });
+  appendFileSync(path, Buffer.concat([Buffer.alloc(40, 0xff), Buffer.from('\n')]));
+  assert.deepEqual(store.readNew().entries, [{ at: 1, usd: 1 }]);
+  store.append({ at: 2, usd: 2 });
+  store.append({ at: 3, usd: 3 });
+  assert.deepEqual(store.readNew(), {
+    reset: false,
+    entries: [
+      { at: 2, usd: 2 },
+      { at: 3, usd: 3 },
+    ],
+  });
+});
+
 test(
   'LEDGER-6: append never follows a symlink planted at the ledger path',
   {

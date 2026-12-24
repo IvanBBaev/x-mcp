@@ -1012,7 +1012,10 @@ parameter; `x_usage_get` gains an optional `spend_ledger` block (outputSchema on
   A malformed line is skipped, never guessed at. A trailing line without its newline (a
   writer caught mid-write) is not consumed until the newline arrives. A file that shrank,
   was replaced (new inode) or was removed resets the fold, so deleting or truncating the
-  file is how an operator starts over. The file is never opened through a symlink
+  file is how an operator starts over. That includes a file emptied in place that has
+  already grown back past the reader's position: the last bytes read are compared before
+  anything new is folded. The position is counted in bytes, so a line with invalid UTF-8
+  costs only itself. The file is never opened through a symlink
   (`O_NOFOLLOW` where the platform has it).
 
 - **LEDGER-7 — I/O failure: hard fails closed, warn carries on** `P3` `[Q15]`
@@ -1156,8 +1159,8 @@ field (undeclared on an open root, 0 B `tools/list`).
   last read, so a restart or a second server process sees the counts already made. The check
   and the append are one synchronous step with no lock file: two processes that check in the
   same instant can both pass, so a cap may be overshot by at most one call per other process.
-  Malformed or foreign lines are skipped; a file that shrank, was replaced or removed resets
-  the fold, which is how an operator starts over.
+  Malformed or foreign lines are skipped; a file that shrank, was replaced, removed or
+  emptied in place resets the fold, which is how an operator starts over.
 
 - **WRATE-6 — A dry run reports the caps and counts nothing** `P3` `[Q19]`
   A Q14 dry run of a write tool applies the same check without counting: its preview carries
