@@ -77,7 +77,7 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 | `X_MCP_TIMEOUT_MS must be a positive integer number of milliseconds` | Non-integer or `0`. | e.g. `30000`. |
 | `X_MCP_BASE_URL must use https://` / `host "…" is not *.x.com` | A custom base URL. | Unset it (default `https://api.x.com`), or set `X_MCP_ALLOW_INSECURE_BASE_URL=1` if you genuinely intend a test host. **The flag relaxes the host check only — `https://` stays mandatory no matter what it is set to**, so it will not get you a plain-`http://` endpoint. The name is broader than the behaviour; the behaviour is the conservative one. |
 | `authorize needs an OAuth2 token store` | `authorize` run in `app-only` mode, which has no user token to mint. | Run it with `X_MCP_AUTH_MODE=oauth2`. Either backend works — `authorize` writes to whichever store the same configuration makes the server read from. |
-| `Node … is not supported` | Node < 20 reached the launcher. | Install Node >= 22. |
+| `Node … is not supported` | Node < 22 reached the launcher. | Install Node >= 22. |
 
 **Warnings that are not fatal but usually mean something is wrong:**
 

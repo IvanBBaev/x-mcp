@@ -4,10 +4,9 @@
 // MCP-6 / OPS-F1: refuse ancient Node with a legible message BEFORE anything else.
 // The `node:`-prefixed requires below throw an opaque MODULE_NOT_FOUND on Node < 14.18,
 // so this guard must come first and use only ES5-era syntax (var, string concat) that
-// every Node back to 0.x can parse. Threshold 20: engines say >= 22, but the Node 20 CI
-// leg must still boot the launcher, so only < 20 is refused here.
+// every Node back to 0.x can parse. The threshold is the `engines` floor in package.json.
 var nodeMajor = parseInt(process.versions.node.split('.')[0], 10);
-if (nodeMajor < 20) {
+if (nodeMajor < 22) {
   process.stderr.write(
     'x-mcp-ai: fatal: Node ' +
       process.versions.node +

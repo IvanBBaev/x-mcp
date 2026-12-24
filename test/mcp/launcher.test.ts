@@ -39,7 +39,11 @@ test('MCP-6: an ancient-Node version guard runs before any node:-prefixed requir
     source,
     /var nodeMajor = parseInt\(process\.versions\.node\.split\('\.'\)\[0\], 10\)/,
   );
-  assert.match(source, /nodeMajor < 20/);
+  const pkg = JSON.parse(
+    readFileSync(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf8'),
+  ) as { engines: { node: string } };
+  const floor = /^>=(\d+)$/.exec(pkg.engines.node)?.[1];
+  assert.ok(source.includes(`nodeMajor < ${floor})`), 'the guard threshold is the engines floor');
   // The refusal is the standard fatal contract: one legible stderr line, then exit 1.
   assert.match(source, /is not supported - Node >= 22 is required/);
   assert.match(source, /process\.exit\(1\)/);

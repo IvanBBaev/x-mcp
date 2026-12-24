@@ -700,7 +700,7 @@ credits, not tiers, for post-2026-02-06 developers.)*
   model in one sentence, and "call `auth_status` first in write sessions".
 
 - **MCP-6 — Ancient-Node launcher guard** `P1` `[OPS-F1]`
-  The CJS bin on Node < 20 prints a human-readable version message (no
+  The CJS bin on Node < 22 (the `engines` floor) prints a human-readable version message (no
   SyntaxError); the `launcher-node12` CI probe asserts it.
 
 - **MCP-7 — Cancellation aborts in-flight HTTP everywhere** `P3` `[ARCH-F7 generalized]`

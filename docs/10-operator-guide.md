@@ -12,7 +12,7 @@ Companion pages: [11-troubleshooting.md](11-troubleshooting.md) (when something 
 
 | You need | Notes |
 |---|---|
-| **Node.js >= 22** | The launcher refuses Node < 20 with a legible message; `engines` requires >= 22. |
+| **Node.js >= 22** | The launcher refuses older versions with a legible message. |
 | **An X developer app** | Get the **OAuth 2.0 Client ID** from the app's "User authentication settings". A client secret exists only for confidential clients — PKCE public clients omit it. |
 | **A redirect URL on the app** | Add `http://127.0.0.1:8371/callback` (and any other port you plan to pass to `authorize --port`) to the app's callback URLs. |
 | **Prepaid X API credits** | The API bills per read and per write — see [§5](#5-cost-and-the-session-budget). |
