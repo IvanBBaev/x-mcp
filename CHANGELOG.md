@@ -8,6 +8,21 @@ development chronology lives in `WORKLOG.md`.
 
 ## [Unreleased]
 
+### Upgrading from 0.8.0
+
+What an existing setup will notice without changing any setting:
+
+- The server writes one JSON line per X request to stderr. `X_MCP_LOG_LEVEL=error` keeps only
+  the failed requests, but it also hides the startup security warnings.
+- With `X_MCP_BUDGET_MODE=hard`, a list, timeline or search read is refused when its whole
+  page could pass the cap. It used to be charged only after the response arrived. Ask for a
+  smaller `max_results`, or raise the cap.
+- `cost_usd` and the session total are higher for the same reads, because reads are priced
+  per returned resource (see Changed).
+- `x_media_upload` checks a file against the size cap of the `media_category` you pass.
+- A `tools/call` with malformed params answers `-32602` instead of `-32603`.
+- The launcher refuses Node 20 and 21. Node 22 was already the documented minimum.
+
 ### Added
 
 - In-session sign-in (opt-in): with `X_MCP_SIGN_IN=1` in `oauth2` mode, a call that needs your
@@ -476,7 +491,43 @@ development chronology lives in `WORKLOG.md`.
   than before for the same workload; it is closer to the real invoice, and a
   `X_MCP_CREDIT_BUDGET` tuned against the old numbers will now be reached much sooner.
 
+### Fixed
+
+- X's renamed response fields are read next to the older ones: `repost_count`, `post_count`,
+  `total_post_count`, `referenced_posts`, `note_post` and `includes.posts`. X's OpenAPI
+  document 2.175 declares only these names, so counts, long-form text and reply/quote links
+  keep working when X switches. Tool output keeps its field names.
+- `x_usage_get` failed when X sent the daily usage as the documented `{project_id, usage[]}`
+  object. Both that and a bare array are read.
+- A reached X spending cap (`spend-cap-reached`) is reported as a billing error that points at
+  the Developer Console, not as a rate limit to wait out.
+- A token refresh that X rate-limits or refuses for a temporary reason no longer counts as a
+  rejected grant, and a new `authorize` run clears a session that had failed closed.
+- Two processes can no longer both reclaim the same stale token-file lock.
+- Every paged read sends its page size explicitly and reserves its full cost before the call,
+  so one call cannot pass a hard cap.
+- `X_MCP_BUDGET_MODE=hard` without any cap warns at startup that nothing is limited.
+- The spend ledger and the write counter notice a file that was emptied in place and grew
+  back, and an invalid UTF-8 byte no longer makes them skip lines.
+- The launcher refuses Node 20 and 21 with a clear message, matching the `engines` floor.
+
+### Security
+
+- `authorize` ignores a callback without this run's `state`. Before, any web page or local
+  process could end a sign-in with a forged callback.
+- Every invisible code point, tag characters included, is stripped from text that comes
+  from X.
+- The confirmation prompt names every argument it does not show in full.
+- `x_media_upload` tests again, on the opened file, that it lies inside `X_MCP_MEDIA_DIR`, so
+  a directory swapped for a symlink in between is refused.
+- Release bundles are built without a write token, and are published with a SHA-256 checksum
+  and a build attestation.
+
 ### Internal
+
+- The full gate also runs weekly in CI. The live harness has offline tests and declares what
+  each run spends. Success fixtures are checked against X's OpenAPI document
+  (`test/fixtures-schema.test.ts`).
 
 - The context gate (`scripts/context-gate.mjs`) now checks three things. The 80,000 B
   wire cap on `tools/list` is unchanged. A new model-visible sub-measure covers per tool
