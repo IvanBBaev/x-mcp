@@ -24,10 +24,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node 22
+      # Node 24 carries npm 11.5.1 or later, which trusted publishing needs; Node 22 ships npm 10.
+      - name: Set up Node 24
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
 
@@ -44,6 +45,8 @@ jobs:
 
       # prepublishOnly runs `npm run check` (verify + coverage + gates + audit),
       # so a publish can never ship a tree the full gate has not passed.
+      # npm signs in with the job's OIDC token when npmjs.com lists this workflow as a trusted
+      # publisher, and falls back to NPM_TOKEN otherwise.
       - name: Publish with provenance
         run: npm publish --provenance --access public
         env:
