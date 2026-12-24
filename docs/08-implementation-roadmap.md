@@ -407,7 +407,6 @@ work between today and them. None of the queue items changes `tools/list` (+0 B 
 | Q31 | **Request contract check.** The server sends `tweet.fields`, the post fields `note_tweet`, `referenced_tweets`, `author_id`, the expansions `referenced_tweets.id` and `referenced_tweets.id.author_id`, `dm_event.fields=sender_id` and `list.fields=owner_id`. X's OpenAPI document declares `post.fields`, `note_post` and `referenced_posts` on the same routes and lists none of the other values; X's guides still use the old names and announce no deprecation. DRIFT-6 checks responses only. Add an offline test (docs/07 DRIFT-7) that compares the parameter names and enum values of every request builder with the OpenAPI extract and holds the known differences in an allowlist with a reason, so that a new one fails the build. Do not rename anything before the live answer (Q32, H2). | M | H2 |
 | Q32 | **More one-off probes.** The probes of [14-live-testing.md](14-live-testing.md) §7 (`1780463`) ask about the parameter name (`post.fields` against `tweet.fields`, with two fields both names share), user search under app-only, `/2/usage/credits`, the upload cost, a post with an image and the AI label, reply, like, quote, follow, and a direct message with an image. Still missing, each with a declared spend: the values of Q31 (`note_tweet` against `note_post`, `referenced_tweets.id` against `referenced_posts`, `author_id` as a field, `dm_event.fields=sender_id`, `list.fields=owner_id`); an upload under the `media` scope in place of `media.write`; `revoke` followed by a call with each token. | S | H2 |
 | Q33 | **Delta review of `1eae8a5..a6628b5`.** The fixes of 2026-12-24 changed the refresh state machine, the token-file lock reclaim, the budget reservation, the confirmation text and the media containment after the last audit had read them. Review the range; fix findings with tests. | M | 0.9.0 or the release after it |
-| Q37 | **MCP Inspector re-probe.** The `--cli` row in [13-compatibility.md](13-compatibility.md) and the checklist line below describe the 42-tool surface of 2026-09-26. Re-probe at 49 tools on SDK v2. | S | H3 |
 
 Closed since:
 
@@ -415,6 +414,8 @@ Closed since:
   mutants, which no input can tell from the original code.
 - Q35: a Node 26 leg runs `verify`; the macOS leg asks for the pinned image `macos-15`.
 - Q36: the code-scanning alerts are fixed in the tests.
+- Q37: MCP Inspector 2.20.0 re-probed at 49 tools on SDK v2
+  ([13-compatibility.md](13-compatibility.md) §4.5.1).
 
 Order: Q31 and Q32 come before the live session, because they decide what it records. Q33
 is worth doing before the 0.9.0 tag when the tag is not imminent; its range should then
@@ -517,10 +518,10 @@ above; this is the single list to walk before tagging:
 - [ ] Client compatibility matrix: MCP Inspector, Claude Desktop, Claude Code,
       ≥ 1 third-party client. *Matrix documented in
       [13-compatibility.md](13-compatibility.md). **MCP Inspector is genuinely
-      probe-verified** — re-probed 2026-09-26 at the 42-tool surface (§4.5.1): 42 tools
-      all carrying `outputSchema` and `annotations`, 21 marked disabled under `read-only`,
+      probe-verified** — re-probed 2026-12-24 at the 49-tool surface on SDK v2 (§4.5.1): 49 tools
+      all carrying `outputSchema` and `annotations`, 24 marked disabled under `read-only`,
       a `tools/call` denial that names the cell and no environment variable, and a
-      serialized payload byte-identical to what `gate:context` reports (79,987 B). The
+      serialized payload of the size `gate:context` reports (77,840 B). The
       other three rows need a GUI client a human has to drive; every one of them is
       labelled `unverified` on that page rather than assumed working.*
 - [ ] Scenario suite (walkthroughs A–C) green; ≥ 1 week dogfood without a P1 issue.

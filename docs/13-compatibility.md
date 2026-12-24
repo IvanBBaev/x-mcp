@@ -72,8 +72,8 @@ session sees a stable list — which is correct here, since the policy is fixed 
 |---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|---|---|
 | **Reference SDK `Client`** (`@modelcontextprotocol/client` 2.6.0) | yes | yes | yes | yes | yes | yes | yes | `protocol-verified` | The baseline the test suite speaks. If something breaks here, CI is red. |
 | **Raw stdio JSON-RPC host** (hand-written frames) | yes | yes | yes | yes | yes | exp | yes | `probe-verified` | Lowest common denominator. See the stdin caveat in §7.4. |
-| **MCP Inspector 2.1.0 — `--cli`** | yes | yes | yes | yes | yes | exp | n/a | `probe-verified` | Returned 42 tools, 42 with `outputSchema`, 42 with `annotations`; rendered a policy refusal for `x_post_create` under `read-only`. CLI mode does not display `instructions`. Re-probed 2026-09-26 at the 42-tool surface — see §4.5.1. |
-| **MCP Inspector 2.1.0 — GUI** | exp | exp | exp | exp | exp | exp | exp | `unverified` | Same binary as the row above, different front end. Not launched — no browser in this environment. |
+| **MCP Inspector 2.20.0 — `--cli`** | yes | yes | yes | yes | yes | exp | n/a | `probe-verified` | Returned 49 tools, 49 with `outputSchema`, 49 with `annotations`; showed `structuredContent` of `x_rate_limit_status`; rendered a policy refusal for `x_post_create` under `read-only`. CLI mode does not display `instructions`. Re-probed 2026-12-24 on SDK v2 — see §4.5.1. |
+| **MCP Inspector 2.20.0 — GUI** | exp | exp | exp | exp | exp | exp | exp | `unverified` | Same binary as the row above, different front end. Not launched — no browser in this environment. |
 | **Claude Desktop** | exp | exp | exp | exp | exp | exp | exp | `unverified` (config shape `spec-derived`) | Config format matches [10-operator-guide §4.1](10-operator-guide.md). Not launched. |
 | **Claude Code 2.1.355** | yes | yes | yes | yes | exp | exp | yes | `probe-verified` (headless CLI) | Probed 2026-12-24 on macOS via `claude -p --mcp-config` — see §4.2.1. 49 tools registered; `x_auth_status` echoed `app-only` + `read-only`; `x_rate_limit_status` succeeded; `x_post_create` refused with the typed `policy` error and no post. Probes for protocol 2026-07-28 first, then connects on 2025-11-25. Declares form and URL elicitation. Defers MCP tool schemas behind an in-client ToolSearch step. The `instructions` cell is from the 2026-08-31 probe of 2.1.251. `structuredContent` and cancellation are not observable headlessly — those cells stay `exp`, and the interactive client was not run. |
 | **VS Code** (Copilot agent mode) | exp | exp | exp | exp | exp | exp | exp | `unverified` (config shape `spec-derived`) | Needs `"type": "stdio"`; supports `inputs` prompts for secrets — see [10-operator-guide §4.3](10-operator-guide.md). Not launched. |
@@ -238,49 +238,43 @@ identical to §4.1.
 npx @modelcontextprotocol/inspector node /abs/path/to/x-mcp/build/src/index.js
 
 # CLI (probe-verified)
-npx @modelcontextprotocol/inspector@2.1.0 --cli \
+npx @modelcontextprotocol/inspector@2.20.0 --cli \
   node /abs/path/to/x-mcp/build/src/index.js \
   -e X_MCP_AUTH_MODE=app-only -e X_MCP_BEARER_TOKEN=AAAA -e X_MCP_LOG_LEVEL=silent \
   --method tools/list
 ```
 
-**Argument order matters.** Inspector 2.1.0 treats anything before the launch command as
-config-file selection and exits with `No servers found in config file` if the `-e` flags come
-first. Put the `node <entry>` command immediately after `--cli`, then the `-e` pairs, then
-`--method`.
+**Argument order matters on older versions.** Inspector 2.1.0 and 2.4.0 exit with
+`No servers found in config file` if the `-e` flags come before the launch command; 2.20.0
+accepts both orders. The order above works on all of them: `node <entry>` immediately after
+`--cli`, then the `-e` pairs, then `--method`.
 
-#### 4.5.1 Re-probe at the 42-tool surface (2026-09-26, SDK 1.30.0, Inspector 2.1.0)
+#### 4.5.1 Re-probe at the 49-tool surface (2026-12-24, SDK v2 2.6.0, Inspector 2.20.0)
 
-The CLI probe is repeated whenever the tool surface or the SDK moves — most recently for the
-1.29.0 → 1.30.0 dependency-advisory bump (see §6), again after `x_bookmarks_list` and
-`x_post_hide_reply` landed, and again after `x_thread_create` (Phase 3) landed and both it and
-`x_post_create` gained schema-level input validation ([reviews/09-delta-audit-2026-09-25.md](reviews/09-delta-audit-2026-09-25.md)
-§6). Three calls: `tools/list`, `tools/call` on a denied tool, and `tools/call` on one of the
-existing tools with a malformed argument. All three held:
+The CLI probe is repeated when the tool surface or the SDK moves. This run is the first on
+SDK v2; the one before it was 2026-09-26, with 42 tools, SDK 1.30.0 and Inspector 2.1.0.
+Dummy token, `read-only` policy, no call to X:
 
-- `tools/list` → **42 tools, 42 with `outputSchema`, 42 with `annotations`**, and **21 with
-  "(disabled by policy `read-only`)"** appended to the description — the exact complement of
-  the 21 cells `read-only` allows, which is the denied-tools-stay-registered rule (§3.3 of
-  [04-security.md](04-security.md)) observable from outside the process.
-- The serialized `tools/list` result measured **79,987 bytes** — byte-identical to what
-  `npm run gate:context` reports. Worth recording: it means the context gate measures the
-  real wire payload rather than an approximation of it, so its 80 kB budget is a claim about
-  what a client actually pays.
-- `tools/call x_post_create` under `read-only` → `isError: true` carrying
+- `tools/list` → **49 tools, 49 with `outputSchema`, 49 with `annotations`**, and **24 with
+  "(disabled by policy `read-only`)"** in the description: a denied tool stays listed
+  (§3.3 of [04-security.md](04-security.md)).
+- The `tools/list` result, serialized without whitespace, measured **77,840 bytes**, the same
+  number as `npm run gate:context`. The gate measures what a client receives.
+- `tools/call x_post_create` → `isError: true` with
   `{"kind":"policy","retryable":false,"fix":"operator","cell":"write:content"}` and the
   message *"…(blocked cell `write:content`). Enabling it is an operator decision made outside
-  this session; see the operator guide."* **No environment variable is named** — the T-320 F2
-  contract confirmed end to end through a third-party client, not just in unit tests. The probe
-  text (`text=probe`) passes the tool's own schema validation cleanly, so this is the policy
-  gate (pipeline step 2) denying an otherwise-valid call, not a validation error in disguise.
-- `tools/call x_post_hide_reply` with `--tool-arg reply_id=1` (a JSON number, not a string) →
-  a typed `validation` result naming the field: *"reply_id: Invalid input: expected string,
-  received number"*. Recorded because it is the failure mode a client most often produces by
-  itself: Inspector coerces bare digits to numbers, and the server rejects the coercion instead
-  of accepting it. An agent gets a `fix: "agent"` error it can act on, not a silent id mangle.
-  (The exact wording tracks the installed Zod version — 4.5.4 at this probe, phrased as "Invalid
-  input: expected X, received Y" rather than the earlier "Expected X, received Y"; the field name
-  and the fact that it is a `validation` result, not a silent coercion, are the load-bearing part.)
+  this session; see the operator guide."* **No environment variable is named.**
+- `tools/call x_post_hide_reply` with an unknown argument and no `action` → a typed
+  `validation` error with `fix: "agent"` that names both fields.
+- `tools/call x_rate_limit_status` → success, with the same data in the text block and in
+  `structuredContent`.
+- `prompts/list` → the server's prompts with their arguments.
+
+Two things changed in Inspector since 2.1.0. It now sends `--tool-arg reply_id=1` as a string
+when the schema asks for one; 2.1.0 sent a number, which the server refused. And it exits with
+code 5 when the tool result has `isError: true`, so a script must not read that as a crash.
+Inspector 2.20.0 asks for Node 22.23.4, 24.22.1 or 26.12.1 and later; on 22.23.2 it warns and
+works.
 
 ### 4.6 Zed and Continue.dev — `unverified`
 
@@ -368,10 +362,7 @@ node --test "build/test/mcp/**/*.test.js"
 2026-12-22) — the count is not the assertion, the zero is. A failure here is a server
 regression: stop and fix it before touching any client.
 
-Then confirm the tool count that the matrix quotes (the `node <entry>` command must come
-immediately after `--cli`, before the `-e` pairs — the §4.5 argument-order caveat applies
-here too, and the `-e`-first order fails with `No servers found in config file` on
-Inspector 2.4.0):
+Then confirm the tool count that the matrix quotes (argument order as in §4.5):
 
 ```bash
 npx @modelcontextprotocol/inspector --cli \
