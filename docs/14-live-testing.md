@@ -313,9 +313,9 @@ shaping, so documentation never registers as drift.
 
 This is the second half of docs/08 **H2**, whose exit condition includes *"the spot-checked
 read fixtures still match live response shapes"*. A run that prints only informational diffs
-satisfies it; record what you saw. Note that `scripts/refresh-fixtures.mjs` and the monthly
-refresh workflow described in [05-testing-and-quality.md](05-testing-and-quality.md) §5 are not
-in the tree — this file is currently the only live drift check that exists.
+satisfies it; record what you saw. This is the only live drift check. Its offline counterpart,
+the `fixtures-schema` test, compares the fixtures with the shapes X documents
+([05-testing-and-quality.md](05-testing-and-quality.md) §5).
 
 ## 6. The COST-6 capture and fixture promotion
 

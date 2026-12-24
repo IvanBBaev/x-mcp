@@ -4,6 +4,7 @@
     {
       "title": "Not authorized for usage",
       "detail": "No usage record is available for this project.",
+      "resource_type": "usage",
       "type": "https://api.twitter.com/2/problems/not-authorized-for-resource"
     }
   ]

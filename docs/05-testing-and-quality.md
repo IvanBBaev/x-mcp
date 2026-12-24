@@ -178,27 +178,23 @@ contrived test; a new gap that is NOT on this list is a real one.
 
 Fixtures are sanitized recordings (ids scrambled, handles fictional) or, where the
 data is private or the endpoint is unavailable to the test account, **synthetic**.
-DM fixtures are always synthetic — never recorded — and are generated from the X
-API v2 OpenAPI shapes, not free-typed.
+DM fixtures are always synthetic — never recorded.
 
-- **Provenance header** on every fixture (DRIFT-4): `{recorded_at, endpoint,
-  availability, auth_context, sanitized: true | synthetic}`. The fixture loader
-  (T-103) asserts the header is present and well-formed; the test suite **prints**
-  (does not fail on) a staleness report so ageing fixtures are visible.
-- **Monthly refresh** (not "on demand"): a scheduled GitHub Actions workflow runs
-  `scripts/refresh-fixtures.mjs` against the live account for every *recordable*
-  endpoint and opens a PR when diffs appear — so platform drift arrives as a
-  readable diff, not silent breakage. A refresh no older than 30 days is a release
-  checklist item. "Recordable" is bounded by both **availability** (the account can
-  reach the endpoint) and **spend** — archive/full-archive endpoints are excluded
-  from routine refresh because they are expensive (§6).
-- **Synthetic-only list**: docs/05 keeps an explicit list of endpoints that are
-  synthetic-only under the current account availability (DMs always; archive/premium
-  until the account can reach them). Those are validated against the official X API
-  v2 OpenAPI specification in a dedicated `fixtures-schema` test so hand-written
-  fixtures at least conform to the declared contract. One manual live-DM
-  verification (test account ↔ second test account) is a release-checklist item
-  once availability allows it.
+- **Provenance** (DRIFT-4): every fixture carries a `_provenance` string naming the endpoint,
+  the source and the capture date. `test/fixtures-provenance.test.ts` fails on a fixture
+  without one.
+- **Schema conformance** (DRIFT-6): `test/fixtures-schema.test.ts` checks every success
+  fixture against the response schema of its operation in X's OpenAPI document, so a
+  hand-written fixture conforms at least to the declared contract.
+  `test/schema/fixture-operations.json` maps fixtures to operations; a new fixture must be
+  added there. `test/schema/x-openapi-extract.json` holds the reduced schemas. Error fixtures
+  are outside this check.
+- **Refresh** is manual. `scripts/fixtures-schema.mjs` rebuilds the extract from a downloaded
+  OpenAPI document; its diff shows what X changed. The live drift probe
+  ([14-live-testing.md](14-live-testing.md) §5) compares the recordable fixtures with real
+  responses, and runs before a release. It spends credit, so no workflow schedules it (§6).
+- One manual live-DM verification (test account ↔ second test account) is a
+  release-checklist item once availability allows it.
 
 ## 6. Live-suite spend rules
 
