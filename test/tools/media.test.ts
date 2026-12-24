@@ -1450,18 +1450,36 @@ test('MEDIA-7: the bound call signal reaches the transport — the in-flight APP
   // End-to-end shape of the real thing: the registry binds the tools/call signal to the
   // invoker (MCP-7 `withCallSignal`), so the APPEND request itself is aborted mid-flight
   // rather than merely being followed by a loop check.
+  //
+  // The abort is driven by the transport, never by a timer: the APPEND interceptor's body
+  // matcher runs while that request is being dispatched, when INIT has already answered.
+  // The APPEND reply is held back, so a transport that never saw the signal would wait it
+  // out and report "1 of 1" instead of "0 of 1".
   const path = tempFile('inflight.png', mediaBytes('png', 12));
   const controller = new AbortController();
+  // Wire order as the mock saw it (a body matcher may run more than once per request).
+  const wire: string[] = [];
   const mock = mockHttp();
-  let timer: NodeJS.Timeout | undefined;
-  mock.pool.intercept({ path: '/2/media/upload/initialize', method: 'POST' }).reply(200, () => {
-    // Arm the abort only once INIT has answered, so the session is always open when
-    // the signal fires — a fixed wall-clock delay could land before INIT on a loaded box.
-    timer = setTimeout(() => controller.abort(), 20);
-    return { data: { id: '8400' } };
-  });
   mock.pool
-    .intercept({ path: '/2/media/upload/8400/append', method: 'POST' })
+    .intercept({
+      path: '/2/media/upload/initialize',
+      method: 'POST',
+      body: () => {
+        if (!wire.includes('INIT')) wire.push('INIT');
+        return true;
+      },
+    })
+    .reply(200, { data: { id: '8400' } });
+  mock.pool
+    .intercept({
+      path: '/2/media/upload/8400/append',
+      method: 'POST',
+      body: () => {
+        if (!wire.includes('APPEND')) wire.push('APPEND');
+        controller.abort();
+        return true;
+      },
+    })
     .reply(204)
     .delay(2000);
   // No FINALIZE interceptor, again on purpose.
@@ -1485,7 +1503,8 @@ test('MEDIA-7: the bound call signal reaches the transport — the in-flight APP
       return true;
     },
   );
-  clearTimeout(timer);
+  // The cancellation landed mid-APPEND, after a completed INIT, and nothing followed it.
+  assert.deepEqual(wire, ['INIT', 'APPEND']);
   await mock.close();
 });
 
