@@ -442,6 +442,10 @@ path is treated as adversarial. Controls, in order:
   and symlinks pointing out of the dir are `validation` errors — the file is never opened.
 - **`O_NOFOLLOW` on the final component**, so the last path element cannot be a symlink
   swapped in after the containment check.
+- **Containment re-tested after the open.** `O_NOFOLLOW` does not cover parent directories,
+  so once the file is open its path is resolved again: it must still be inside
+  `X_MCP_MEDIA_DIR` and name the same file the descriptor holds. A parent directory swapped
+  for a symlink during the call is refused before any byte is read.
 - **Same-fd sniff-and-upload (no TOCTOU).** Magic-byte sniffing and the upload read use the
   **same file descriptor** — the file cannot be swapped between the content check and the
   read.

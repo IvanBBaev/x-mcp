@@ -503,8 +503,10 @@ credits, not tiers, for post-2026-02-06 developers.)*
   `X_MCP_MEDIA_DIR` is **required** for `media_upload` (default-deny). The path is
   resolved with `realpath` after symlink resolution, must land inside the media
   dir, the final component is opened `O_NOFOLLOW`, and magic-byte sniffing and
-  upload read the **same file descriptor** (no TOCTOU swap). `../` traversal and
-  symlinks out of the dir are `validation` errors.
+  upload read the **same file descriptor** (no TOCTOU swap). After the open, the
+  path must still resolve inside the media dir and to the opened file, so a parent
+  directory swapped for a symlink between the check and the open is refused too.
+  `../` traversal and symlinks out of the dir are `validation` errors.
 
 - **MEDIA-6 — Magic-byte vs extension mismatch** `P3` `[QA-34]`
   A `.png` that is not a PNG is refused locally (`validation`, naming both the

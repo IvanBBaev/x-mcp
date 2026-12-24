@@ -22,6 +22,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   truncateSync,
@@ -43,6 +44,7 @@ import type { EndpointInvoker, ToolContext, XApiRequest } from '../../src/core/t
 import {
   createMediaTools,
   mediaTools,
+  openContained,
   openMediaFile,
   openNoFollow,
   xMediaStatus,
@@ -852,6 +854,38 @@ test(
     );
   },
 );
+
+test(
+  'MEDIA-5: a parent directory swapped for a symlink after the containment check is refused',
+  { skip: symlinkSkip },
+  async () => {
+    const nested = join(outsideRoot, 'swapped');
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(nested, 'shot.png'), mediaBytes('png', 12));
+    const linkDir = join(tmpRoot, 'was-a-real-directory');
+    symlinkSync(nested, linkDir, 'dir');
+    // The state the open meets after the swap: the path was judged contained, and its
+    // final component is a regular file, so O_NOFOLLOW opens it without complaint.
+    const target = join(realpathSync(tmpRoot), 'was-a-real-directory', 'shot.png');
+    await (await openNoFollow(target, target, { mediaDir: tmpRoot })).close();
+    await assert.rejects(
+      () => openContained(target, realpathSync(tmpRoot), target, tmpRoot, { mediaDir: tmpRoot }),
+      (err: unknown) => {
+        assert.ok(XError.is(err));
+        assert.equal(err.kind, 'validation');
+        assert.match(err.message, /resolves outside the configured media directory/);
+        return true;
+      },
+    );
+  },
+);
+
+test('MEDIA-5: a file inside the media directory passes the check made after the open', async () => {
+  const path = realpathSync(tempFile('contained.png', mediaBytes('png', 12)));
+  const root = realpathSync(tmpRoot);
+  const handle = await openContained(path, root, path, tmpRoot, { mediaDir: tmpRoot });
+  await handle.close();
+});
 
 test(
   'MEDIA-5: the magic-byte sniff and the upload reads share ONE file descriptor (no TOCTOU swap)',

@@ -17,7 +17,10 @@
 //   3. lexical containment — `../` escapes die without touching the disk;
 //   4. realpath containment — symlinked parents cannot escape the media directory;
 //   5. O_NOFOLLOW open — the final component is never a symlink (PLAT-2 fallback on win32);
-//   6. same-fd checks — fstat, magic-byte sniff, size cap and every APPEND read use the
+//   6. post-open containment — the path must still resolve inside the media directory AND
+//      to the very file the descriptor holds, so a parent directory swapped for a symlink
+//      between 4 and 5 (which O_NOFOLLOW does not see) is refused before a byte is read;
+//   7. same-fd checks — fstat, magic-byte sniff, size cap and every APPEND read use the
 //      SAME file descriptor, so the file cannot be swapped between check and upload.
 //
 // Residual risk, stated rather than hidden: a HARD link inside the media directory to a
@@ -29,7 +32,7 @@
 
 import { constants } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
-import { lstat, open, realpath } from 'node:fs/promises';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
 
@@ -183,9 +186,13 @@ function escapeError(rawPath: string, mediaDir: string): XError {
  * directory (MEDIA-5). Relative paths resolve AGAINST the media directory, never against
  * the server's cwd. Symlinked parents are collapsed with `realpath` BEFORE the containment
  * test; the final component is deliberately left unresolved so the `O_NOFOLLOW` open —
- * not a resolve-then-open race — decides whether it is a symlink.
+ * not a resolve-then-open race — decides whether it is a symlink. The resolved root is
+ * returned with the path because `openContained` re-tests both once the file is open.
  */
-async function resolveInsideMediaDir(rawPath: string, mediaDir: string): Promise<string> {
+async function resolveInsideMediaDir(
+  rawPath: string,
+  mediaDir: string,
+): Promise<{ target: string; rootReal: string }> {
   // Two spellings of the media directory: as configured, and fully resolved. Both are
   // legitimate ways to name a file inside it (on macOS, `/var/…` is `/private/var/…`),
   // so the cheap lexical gate accepts either and the realpath gate below decides.
@@ -222,7 +229,7 @@ async function resolveInsideMediaDir(rawPath: string, mediaDir: string): Promise
     );
   }
   if (!isInside(rootReal, realParent)) throw escapeError(rawPath, mediaDir);
-  return resolve(realParent, basename(candidate));
+  return { target: resolve(realParent, basename(candidate)), rootReal };
 }
 
 /** POSIX reports "you asked not to follow a symlink" as ELOOP (EMLINK on some BSDs). */
@@ -285,6 +292,50 @@ export async function openNoFollow(
   }
 }
 
+/**
+ * Open an already-contained path and prove the containment still holds for the file that
+ * was actually opened (MEDIA-5). `O_NOFOLLOW` guards only the FINAL component: a parent
+ * directory replaced by a symlink after `resolveInsideMediaDir` would be followed by the
+ * open. Resolving the path again and comparing its identity with the descriptor's closes
+ * that window: a swap left in place resolves outside the root, and a swap that was put
+ * back resolves to a different file than the one held open.
+ *
+ * Exported so a test can hand it the post-swap state directly instead of racing the open.
+ */
+export async function openContained(
+  target: string,
+  rootReal: string,
+  rawPath: string,
+  mediaDir: string,
+  deps: MediaToolDeps,
+): Promise<FileHandle> {
+  const handle = await openNoFollow(target, rawPath, deps);
+  try {
+    const held = await handle.stat({ bigint: true });
+    let real: string;
+    let named;
+    try {
+      real = await realpath(target);
+      named = await stat(real, { bigint: true });
+    } catch (cause) {
+      throw validationError(
+        `Media file ${rawPath} was moved or removed while it was being opened. Nothing was ` +
+          'uploaded.',
+        { cause },
+      );
+    }
+    // The volume id is left out on win32, where a path stat and a handle stat may report
+    // it in different widths; the file id alone identifies the file there.
+    const sameFile =
+      held.ino === named.ino && (process.platform === 'win32' || held.dev === named.dev);
+    if (!isInside(rootReal, real) || !sameFile) throw escapeError(rawPath, mediaDir);
+    return handle;
+  } catch (err) {
+    await handle.close();
+    throw err;
+  }
+}
+
 // --- Content sniffing (MEDIA-6) ---------------------------------------------------
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -327,10 +378,10 @@ function formatCap(bytes: number): string {
 // --- The single open --------------------------------------------------------------
 
 /**
- * The ONLY place a user-supplied path is opened. Runs the full ordered battery and
- * returns an fd whose content has already been vetted — everything downstream (size,
- * type, category, every APPEND read) is derived from THAT fd, never from the path again,
- * so there is no check/use gap to exploit (MEDIA-5).
+ * The ONLY entry point for a user-supplied path. Runs the full ordered battery and
+ * returns an fd whose location and content have already been vetted — everything
+ * downstream (size, type, category, every APPEND read) is derived from THAT fd, never
+ * from the path again (MEDIA-5).
  */
 export async function openMediaFile(
   rawPath: string,
@@ -356,11 +407,11 @@ export async function openMediaFile(
     );
   }
   // 3./4. Lexical + realpath containment.
-  const target = await resolveInsideMediaDir(rawPath, mediaDir);
-  // 5. O_NOFOLLOW open.
-  const handle = await openNoFollow(target, rawPath, deps);
+  const { target, rootReal } = await resolveInsideMediaDir(rawPath, mediaDir);
+  // 5./6. O_NOFOLLOW open, then containment re-tested on the file that was opened.
+  const handle = await openContained(target, rootReal, rawPath, mediaDir, deps);
   try {
-    // 6. Everything below reads the SAME fd — no path is touched again.
+    // 7. Everything below reads the SAME fd — no path is touched again.
     const stat = await handle.stat();
     if (!stat.isFile()) {
       throw validationError(`Media path ${rawPath} is not a regular file. Nothing was uploaded.`);
