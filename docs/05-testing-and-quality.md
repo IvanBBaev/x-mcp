@@ -189,6 +189,10 @@ DM fixtures are always synthetic — never recorded.
   `test/schema/fixture-operations.json` maps fixtures to operations; a new fixture must be
   added there. `test/schema/x-openapi-extract.json` holds the reduced schemas. Error fixtures
   are outside this check.
+- **Request conformance** (DRIFT-7): `test/request-contract.test.ts` runs every endpoint
+  function against a recording invoker and checks the path, query and body it builds against
+  the same extract. `test/schema/request-operations.json` maps functions to operations; a new
+  endpoint function must be added there and to the test's table of calls.
 - **Refresh** is manual. `scripts/fixtures-schema.mjs` rebuilds the extract from a downloaded
   OpenAPI document; its diff shows what X changed. The live drift probe
   ([14-live-testing.md](14-live-testing.md) §5) compares the recordable fixtures with real

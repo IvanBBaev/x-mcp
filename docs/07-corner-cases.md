@@ -833,6 +833,14 @@ credits, not tiers, for post-2026-02-06 developers.)*
   with `scripts/fixtures-schema.mjs`; the test never touches the network. The DRIFT-5 names
   are translated first, and fields only X's reference pages show are listed in the test.
 
+- **DRIFT-7 — Requests conform to X's OpenAPI document** `P1`
+  Every request the endpoint modules build is checked against the path, query parameters and
+  JSON body X declares for its operation: an undeclared name, a value outside an enum, pattern
+  or bound, or a missing required parameter fails `test/request-contract.test.ts`. An endpoint
+  function without an entry in the test fails too. The names X's document lists differently
+  (`tweet.fields`, `note_tweet`, `referenced_tweets`, …) are an allowlist with a reason each;
+  an entry no request needs any more fails, so the list shrinks when a name is changed.
+
 ## 17. BKF — Bookmark folders *(Q10, Phase 4)*
 
 Platform fact-check 2026-11-20 (docs.x.com `get-bookmark-folders`, `get-bookmarks-by-folder-id`

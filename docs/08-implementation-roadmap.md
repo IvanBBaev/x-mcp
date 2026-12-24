@@ -404,11 +404,13 @@ work between today and them. None of the queue items changes `tools/list` (+0 B 
 
 | ID | Item | Size | Feeds |
 |---|---|---|---|
-| Q31 | **Request contract check.** The server sends `tweet.fields`, the post fields `note_tweet`, `referenced_tweets`, `author_id`, the expansions `referenced_tweets.id` and `referenced_tweets.id.author_id`, `dm_event.fields=sender_id` and `list.fields=owner_id`. X's OpenAPI document declares `post.fields`, `note_post` and `referenced_posts` on the same routes and lists none of the other values; X's guides still use the old names and announce no deprecation. DRIFT-6 checks responses only. Add an offline test (docs/07 DRIFT-7) that compares the parameter names and enum values of every request builder with the OpenAPI extract and holds the known differences in an allowlist with a reason, so that a new one fails the build. Do not rename anything before the live answer (Q32, H2). | M | H2 |
-| Q32 | **More one-off probes.** The probes of [14-live-testing.md](14-live-testing.md) §7 (`1780463`) ask about the parameter name (`post.fields` against `tweet.fields`, with two fields both names share), user search under app-only, `/2/usage/credits`, the upload cost, a post with an image and the AI label, reply, like, quote, follow, and a direct message with an image. Still missing, each with a declared spend: the values of Q31 (`note_tweet` against `note_post`, `referenced_tweets.id` against `referenced_posts`, `author_id` as a field, `dm_event.fields=sender_id`, `list.fields=owner_id`); an upload under the `media` scope in place of `media.write`; `revoke` followed by a call with each token. | S | H2 |
+| Q32 | **More one-off probes.** The probes of [14-live-testing.md](14-live-testing.md) §7 (`1780463`) ask about the parameter name (`post.fields` against `tweet.fields`, with two fields both names share), user search under app-only, `/2/usage/credits`, the upload cost, a post with an image and the AI label, reply, like, quote, follow, and a direct message with an image. Still missing, each with a declared spend: the values of the DRIFT-7 allowlist (`note_tweet` against `note_post`, `referenced_tweets.id` against `referenced_posts`, `author_id` as a field, `dm_event.fields=sender_id`, `list.fields=owner_id`); an upload under the `media` scope in place of `media.write`; `revoke` followed by a call with each token. | S | H2 |
 
 Closed since:
 
+- Q31: an offline test compares every request the server builds with X's OpenAPI document
+  (docs/07 DRIFT-7). Only the differences known before were found; they are an allowlist in the
+  test, and nothing is renamed before the live answer (Q32, H2).
 - Q33: the range `1eae8a5..a6628b5` is reviewed and the findings are fixed with tests
   (docs/07 AUTH-5, AUTH-7, AUTH-18, AUTH-19, COST-3, CONFIRM-8, and the price of
   `x_lists_owned` for another user).
@@ -419,7 +421,7 @@ Closed since:
 - Q37: MCP Inspector 2.20.0 re-probed at 49 tools on SDK v2
   ([13-compatibility.md](13-compatibility.md) §4.5.1).
 
-Order: Q31 and Q32 come before the live session, because they decide what it records. The
+Order: Q32 comes before the live session, because it decides what the session records. The
 Q33 fixes should reach the commit that is tagged 0.9.0.
 
 ### Waiting for the owner
@@ -427,7 +429,7 @@ Q33 fixes should reach the commit that is tagged 0.9.0.
 | Item | What it unlocks |
 |---|---|
 | npm trusted publisher, then the `v0.9.0` tag | 0.9.0 on npm and the registry; the `.mcpb` bundle on a release for the first time |
-| H2 live session with the one-off probes (docs/14 §7, Q32), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of Q31, write confirmation and sign-in seen in a client; then H4 can start |
+| H2 live session with the one-off probes (docs/14 §7, Q32), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of DRIFT-7, write confirmation and sign-in seen in a client; then H4 can start |
 | [decisions/0004](decisions/0004-mcp-protocol-2026-07-28.md) (MCP 2026-07-28): accept or reject | The implementation, proposed for the release after 0.9.0 |
 | [decisions/0003](decisions/0003-streamable-http-transport.md) (HTTP transport): accept the recommendation to defer, or name a use case | Closes the open record |
 | Context budget: the c2 and c3 trims of [reviews/13](reviews/13-context-budget-headroom-2026-11-19.md) (about −2.2 kB) | Room for a credit balance in `x_usage_get` (`GET /2/usage/credits`) and for trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces. 2,160 B are left today |
