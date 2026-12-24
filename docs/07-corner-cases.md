@@ -775,6 +775,14 @@ credits, not tiers, for post-2026-02-06 developers.)*
   the comparison, and each phase boundary re-runs the platform fact-check
   (`https://docs.x.com/x-api/llms.txt`) per the roadmap's standing task `[X-rec 8]`.
 
+- **DRIFT-5 — Renamed response fields are read under both names** `P1`
+  X's OpenAPI document (2.175) declares response fields only under their "post" names:
+  `repost_count`, `post_count`, `total_post_count`, `referenced_posts`, `note_post`,
+  `includes.posts`. Each is read next to its "tweet" name, the new one first, so counts,
+  long-form text and reply/quote links survive the switch whenever it happens. The daily
+  project usage is read both as the documented `{project_id, usage[]}` object and as a bare
+  array. Tool output keeps its own field names, and `raw: true` stays verbatim.
+
 ## 17. BKF — Bookmark folders *(Q10, Phase 4)*
 
 Platform fact-check 2026-11-20 (docs.x.com `get-bookmark-folders`, `get-bookmarks-by-folder-id`

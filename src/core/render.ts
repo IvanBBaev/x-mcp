@@ -39,10 +39,15 @@ import { FIELD_CAPS, sanitizeOptional, sanitizeText } from './sanitize.js';
 // ---------------------------------------------------------------------------------------
 // Raw X API v2 input shapes. Every field is optional: the API omits fields freely and may
 // add new ones, so compactors read defensively (DRIFT-1) and never assume presence.
+//
+// X is renaming "tweet" to "post" in response bodies: its OpenAPI document (2.175) declares
+// only the new names. Both spellings are declared here and read, the new one first (DRIFT-5).
 // ---------------------------------------------------------------------------------------
 
 /** `public_metrics` on a tweet. */
 export interface RawPublicMetrics {
+  readonly repost_count?: number;
+  /** Older name of `repost_count` (DRIFT-5). */
   readonly retweet_count?: number;
   readonly reply_count?: number;
   readonly like_count?: number;
@@ -55,18 +60,20 @@ export interface RawPublicMetrics {
 export interface RawUserMetrics {
   readonly followers_count?: number;
   readonly following_count?: number;
+  readonly post_count?: number;
+  /** Older name of `post_count` (DRIFT-5). */
   readonly tweet_count?: number;
   readonly listed_count?: number;
 }
 
-/** An entry of a tweet's `referenced_tweets`. Known `type` values: `replied_to`,
+/** An entry of a post's `referenced_posts` / `referenced_tweets`. Known `type` values: `replied_to`,
  *  `quoted`, `retweeted` (kept as a plain string for forward compatibility, DRIFT-1). */
 export interface RawReferencedTweet {
   readonly type?: string;
   readonly id?: string;
 }
 
-/** The `note_tweet` expansion carrying a long-form post's full body. */
+/** The `note_post` / `note_tweet` field carrying a long-form post's full body. */
 export interface RawNoteTweet {
   readonly text?: string;
 }
@@ -83,8 +90,12 @@ export interface RawTweet {
   readonly created_at?: string;
   readonly author_id?: string;
   readonly public_metrics?: RawPublicMetrics;
+  readonly referenced_posts?: readonly RawReferencedTweet[];
+  /** Older name of `referenced_posts` (DRIFT-5). */
   readonly referenced_tweets?: readonly RawReferencedTweet[];
   readonly attachments?: RawAttachments;
+  readonly note_post?: RawNoteTweet;
+  /** Older name of `note_post` (DRIFT-5). */
   readonly note_tweet?: RawNoteTweet;
   /** Paid-promotion disclosure (X changelog 2026-06-03). */
   readonly paid_partnership?: boolean;
@@ -137,6 +148,8 @@ export interface RawList {
 /** The `includes` block of expansions shared across a response. */
 export interface RawIncludes {
   readonly users?: readonly RawUser[];
+  readonly posts?: readonly RawTweet[];
+  /** Older name of `posts` (DRIFT-5). */
   readonly tweets?: readonly RawTweet[];
   readonly media?: readonly RawMedia[];
 }
@@ -403,7 +416,8 @@ function buildIncludes(includes: RawIncludes | undefined): IncludesIndex {
   const tweets = new Map<string, RawTweet>();
   const media = new Map<string, RawMedia>();
   for (const u of includes?.users ?? []) if (u.id !== undefined) users.set(u.id, u);
-  for (const t of includes?.tweets ?? []) if (t.id !== undefined) tweets.set(t.id, t);
+  for (const t of includes?.posts ?? includes?.tweets ?? [])
+    if (t.id !== undefined) tweets.set(t.id, t);
   for (const m of includes?.media ?? []) if (m.media_key !== undefined) media.set(m.media_key, m);
   return {
     user: (id) => (id === undefined ? undefined : users.get(id)),
@@ -421,7 +435,7 @@ function compactPostMetrics(m: RawPublicMetrics | undefined): PostMetrics | unde
   const out: MutablePostMetrics = {};
   const replies = numOr(m.reply_count);
   if (replies !== undefined) out.replies = replies;
-  const reposts = numOr(m.retweet_count);
+  const reposts = numOr(m.repost_count ?? m.retweet_count);
   if (reposts !== undefined) out.reposts = reposts;
   const likes = numOr(m.like_count);
   if (likes !== undefined) out.likes = likes;
@@ -441,7 +455,7 @@ function compactUserMetrics(m: RawUserMetrics | undefined): UserMetrics | undefi
   if (followers !== undefined) out.followers = followers;
   const following = numOr(m.following_count);
   if (following !== undefined) out.following = following;
-  const posts = numOr(m.tweet_count);
+  const posts = numOr(m.post_count ?? m.tweet_count);
   if (posts !== undefined) out.posts = posts;
   const listed = numOr(m.listed_count);
   if (listed !== undefined) out.listed = listed;
@@ -536,12 +550,22 @@ function renderPostWith(raw: RawTweet, inc: IncludesIndex): CompactPost {
   return post;
 }
 
+/** A post's references to other posts, under either name (DRIFT-5). */
+function referencesOf(raw: RawTweet): readonly RawReferencedTweet[] {
+  return asArray(raw.referenced_posts ?? raw.referenced_tweets);
+}
+
+/** A post's own long-form body, under either name (DRIFT-5). */
+function noteOf(raw: RawTweet | undefined): string | undefined {
+  return (raw?.note_post ?? raw?.note_tweet)?.text;
+}
+
 function referencedRef(
   raw: RawTweet,
   type: 'replied_to' | 'quoted',
   inc: IncludesIndex,
 ): PostRef | undefined {
-  const ref = asArray(raw.referenced_tweets).find((r) => r.type === type);
+  const ref = referencesOf(raw).find((r) => r.type === type);
   if (ref === undefined || ref.id === undefined) return undefined;
   const target = inc.tweet(ref.id);
   const author = handleOf(inc.user(target?.author_id));
@@ -557,17 +581,18 @@ interface FullText {
 
 function fullNoteText(raw: RawTweet, inc: IncludesIndex): FullText {
   // The post's own long-form note body.
-  if (raw.note_tweet?.text !== undefined) {
+  const note = noteOf(raw);
+  if (note !== undefined) {
     return {
-      text: sanitizeText(raw.note_tweet.text, { maxLength: FIELD_CAPS.noteText }),
+      text: sanitizeText(note, { maxLength: FIELD_CAPS.noteText }),
       clippedUnrecoverable: false,
     };
   }
   // A repost: pull the referenced tweet's full body from `includes` where available.
-  const rt = asArray(raw.referenced_tweets).find((r) => r.type === 'retweeted');
+  const rt = referencesOf(raw).find((r) => r.type === 'retweeted');
   if (rt !== undefined && rt.id !== undefined) {
     const target = inc.tweet(rt.id);
-    const src = target?.note_tweet?.text ?? target?.text;
+    const src = noteOf(target) ?? target?.text;
     if (src !== undefined) {
       return {
         text: sanitizeText(src, { maxLength: FIELD_CAPS.noteText }),

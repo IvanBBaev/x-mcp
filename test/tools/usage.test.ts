@@ -678,3 +678,45 @@ test('LEDGER-1: with the ledger off the summary is exactly the pre-ledger one (n
   http.assertDone();
   await http.close();
 });
+
+test('DRIFT-5: the daily project series is read from the documented {project_id, usage[]} object', async () => {
+  const http = mockHttp();
+  http.pool.intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS }).reply(200, {
+    data: {
+      project_usage: '15',
+      daily_project_usage: {
+        project_id: '1',
+        usage: [
+          { date: '2026-07-18T00:00:00.000Z', usage: '4' },
+          { date: '2026-07-19T00:00:00.000Z', usage: '11' },
+        ],
+      },
+    },
+  });
+
+  const out = await usageTool({ budget: fakeBudget(0) }).handler({}, makeCtx(http));
+  assert.deepEqual((out.data as UsageReport).platform.daily, [
+    { date: '2026-07-18T00:00:00.000Z', posts_read: 4 },
+    { date: '2026-07-19T00:00:00.000Z', posts_read: 11 },
+  ]);
+
+  http.assertDone();
+  await http.close();
+});
+
+test('DRIFT-5: an unreadable daily project series drops the breakdown, not the report', async () => {
+  for (const daily of [{ project_id: '1' }, { usage: 'n/a' }, null, 'n/a']) {
+    const http = mockHttp();
+    http.pool
+      .intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS })
+      .reply(200, { data: { project_usage: '15', daily_project_usage: daily } });
+
+    const out = await usageTool({ budget: fakeBudget(0) }).handler({}, makeCtx(http));
+    const { platform } = out.data as UsageReport;
+    assert.equal(platform.posts_read, 15);
+    assert.equal(platform.daily, undefined);
+
+    http.assertDone();
+    await http.close();
+  }
+});

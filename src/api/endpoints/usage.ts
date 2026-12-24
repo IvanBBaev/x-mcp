@@ -33,6 +33,12 @@ export interface RawDailyUsage {
   readonly usage?: string | number;
 }
 
+/** The project's daily series, as X's OpenAPI document wraps it. */
+export interface RawProjectDailyUsage {
+  readonly project_id?: string;
+  readonly usage?: readonly RawDailyUsage[];
+}
+
 /** Per-client-app breakdown: the app's id plus its own daily series. */
 export interface RawClientAppUsage {
   readonly client_app_id?: string;
@@ -51,7 +57,8 @@ export interface RawUsageResponse {
     readonly project_usage?: string | number;
     readonly project_cap?: string | number;
     readonly cap_reset_day?: string | number;
-    readonly daily_project_usage?: readonly RawDailyUsage[];
+    /** `{project_id, usage[]}` in X's OpenAPI document; a bare array is read too (DRIFT-5). */
+    readonly daily_project_usage?: RawProjectDailyUsage | readonly RawDailyUsage[];
     readonly daily_client_app_usage?: readonly RawClientAppUsage[];
   };
   /**

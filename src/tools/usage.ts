@@ -35,7 +35,7 @@ import { validationError } from '../core/errors.js';
 import { toIso } from '../core/render.js';
 import { sanitizePlatformText } from '../core/sanitize.js';
 import { getUsage } from '../api/endpoints/usage.js';
-import type { RawUsageResponse } from '../api/endpoints/usage.js';
+import type { RawDailyUsage, RawUsageResponse } from '../api/endpoints/usage.js';
 
 // --- INT-6 dependency seam (wired by the composition root, T-130) ----------------------
 
@@ -201,6 +201,18 @@ function clampDays(requested: number): { value: number; note?: string } {
   return { value: requested };
 }
 
+/**
+ * The project's daily series in either shape (DRIFT-5): the `{project_id, usage[]}` object of
+ * X's OpenAPI document or a bare array. Anything else is an absent breakdown, not a failure.
+ */
+function dailySeries(
+  daily: NonNullable<RawUsageResponse['data']>['daily_project_usage'],
+): readonly RawDailyUsage[] {
+  if (typeof daily !== 'object' || daily === null) return [];
+  const series: unknown = 'usage' in daily ? daily.usage : daily;
+  return Array.isArray(series) ? (series as readonly RawDailyUsage[]) : [];
+}
+
 // --- Rendering ------------------------------------------------------------------------
 
 function renderPlatform(res: RawUsageResponse): PlatformUsage {
@@ -210,7 +222,7 @@ function renderPlatform(res: RawUsageResponse): PlatformUsage {
   const capResetDay = toCount(data?.cap_reset_day);
 
   const daily: UsageDaily[] = [];
-  for (const day of data?.daily_project_usage ?? []) {
+  for (const day of dailySeries(data?.daily_project_usage)) {
     const date = toIso(day.date); // REND-9: ISO-8601 UTC.
     if (date === undefined) continue;
     daily.push({ date, posts_read: toCount(day.usage) ?? 0 });

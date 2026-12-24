@@ -513,3 +513,68 @@ test('paid_partnership: a disclosed paid promotion surfaces; an undisclosed post
   const absent = renderPost({ id: '3', author_id: '9', text: 'hi' });
   assert.equal('paid_partnership' in absent, false);
 });
+
+test('DRIFT-5: a post in the renamed fields renders exactly like one in the older names', () => {
+  const metrics = { reply_count: 1, like_count: 2, quote_count: 3 };
+  const author = { id: 'u1', username: 'alice' };
+  const parent = { id: '7', text: 'parent', author_id: 'u1' };
+  const refs = [
+    { type: 'replied_to', id: '7' },
+    { type: 'quoted', id: '7' },
+  ];
+  const older = renderPostPage({
+    data: [
+      {
+        id: '1',
+        text: 'short',
+        author_id: 'u1',
+        public_metrics: { ...metrics, retweet_count: 9 },
+        referenced_tweets: refs,
+        note_tweet: { text: 'the full long-form body' },
+      },
+    ],
+    includes: { users: [author], tweets: [parent] },
+  });
+  const newer = renderPostPage({
+    data: [
+      {
+        id: '1',
+        text: 'short',
+        author_id: 'u1',
+        public_metrics: { ...metrics, repost_count: 9 },
+        referenced_posts: refs,
+        note_post: { text: 'the full long-form body' },
+      },
+    ],
+    includes: { users: [author], posts: [parent] },
+  });
+  assert.deepEqual(newer, older);
+  const post = newer.items[0];
+  assert.equal(post?.metrics?.reposts, 9);
+  assert.equal(post?.note_tweet, 'the full long-form body');
+  assert.deepEqual(post?.reply_to, { id: '7', author: '@alice' });
+  assert.deepEqual(post?.quoted, { id: '7', author: '@alice' });
+});
+
+test('DRIFT-5: a repost recovers its full text through includes.posts and note_post', () => {
+  const repost = { id: '2', text: 'RT @alice: the fu…', author_id: 'u1' };
+  const page = renderPostPage({
+    data: [{ ...repost, referenced_posts: [{ type: 'retweeted', id: '7' }] }],
+    includes: { posts: [{ id: '7', text: 'the fu…', note_post: { text: 'the full body' } }] },
+  });
+  assert.equal(page.items[0]?.note_tweet, 'the full body');
+  assert.equal(page.items[0]?.truncated, true);
+});
+
+test('DRIFT-5: when both names are present the new one wins, zero included', () => {
+  const page = renderPostPage({
+    data: [{ id: '1', text: 't', public_metrics: { repost_count: 0, retweet_count: 4 } }],
+  });
+  assert.equal(page.items[0]?.metrics?.reposts, 0);
+});
+
+test('DRIFT-5: a user post count is read under either name', () => {
+  const user = { id: 'u1', username: 'alice' };
+  assert.equal(renderUser({ ...user, public_metrics: { post_count: 5 } }).metrics?.posts, 5);
+  assert.equal(renderUser({ ...user, public_metrics: { tweet_count: 5 } }).metrics?.posts, 5);
+});

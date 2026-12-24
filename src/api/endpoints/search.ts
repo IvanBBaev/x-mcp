@@ -64,6 +64,8 @@ export async function searchRecent(
 export interface RawCountBucket {
   readonly start?: string;
   readonly end?: string;
+  readonly post_count?: number;
+  /** Older name of `post_count` (DRIFT-5). */
   readonly tweet_count?: number;
 }
 
@@ -74,6 +76,8 @@ export interface RawCountBucket {
 export interface RawCountsResponse {
   readonly data?: readonly RawCountBucket[];
   readonly meta?: {
+    readonly total_post_count?: number;
+    /** Older name of `total_post_count` (DRIFT-5). */
     readonly total_tweet_count?: number;
     readonly next_token?: string;
   };

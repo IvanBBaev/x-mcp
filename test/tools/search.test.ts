@@ -986,3 +986,28 @@ test('NEWS-5: through the real budget gate a lookup settles at one r:post, a sea
   http.assertDone();
   await http.close();
 });
+
+test('DRIFT-5: x_post_counts_recent reads post_count and total_post_count', async () => {
+  const http = mockHttp();
+  http.pool
+    .intercept({ path: '/2/tweets/counts/recent', method: 'GET', query: { query: 'x' } })
+    .reply(200, {
+      data: [
+        { start: '2026-07-19T00:00:00.000Z', end: '2026-07-20T00:00:00.000Z', post_count: 5 },
+        { start: '2026-07-20T00:00:00.000Z', end: '2026-07-21T00:00:00.000Z', post_count: 7 },
+      ],
+      meta: { total_post_count: 13 },
+    });
+
+  const out = await xPostCountsRecent.handler({ query: 'x' }, makeCtx(http));
+  const data = out.data as { counts: { count: number }[]; total: number };
+
+  assert.deepEqual(
+    data.counts.map((b) => b.count),
+    [5, 7],
+  );
+  assert.equal(data.total, 13); // the reported total, not the sum of the buckets
+
+  http.assertDone();
+  await http.close();
+});

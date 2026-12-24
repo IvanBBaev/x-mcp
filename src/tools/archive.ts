@@ -239,12 +239,14 @@ export const xPostCountsArchive = defineTool({
       return {
         ...(start !== undefined ? { start } : {}),
         ...(end !== undefined ? { end } : {}),
-        count: finiteCount(b.tweet_count),
+        count: finiteCount(b.post_count ?? b.tweet_count),
       };
     });
+    // DRIFT-5: X's older and newer names for the same counters.
+    const reportedTotal = res.meta?.total_post_count ?? res.meta?.total_tweet_count;
     const total =
-      res.meta?.total_tweet_count !== undefined
-        ? finiteCount(res.meta.total_tweet_count)
+      reportedTotal !== undefined
+        ? finiteCount(reportedTotal)
         : counts.reduce((sum, b) => sum + b.count, 0);
     const data = {
       counts,
