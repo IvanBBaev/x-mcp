@@ -734,6 +734,16 @@ credits, not tiers, for post-2026-02-06 developers.)*
   under interleaving (CONC-1…4); no per-request global mutable context exists. An
   InMemoryTransport test drives overlapping calls.
 
+- **MCP-9 — Handshake and cancellation facts the SDK owns** `P1` `[new]`
+  The server delegates version negotiation, unknown methods and cancellation to the
+  SDK, so an SDK bump can change them without a change in `src/`. Pinned over raw
+  frames: the exact list of supported protocol versions; each one is echoed and gets
+  the full tool list; an unknown version gets the newest one, not an error; a method
+  behind an unadvertised capability is `-32601` and the session survives; a
+  `server/discover` probe for 2026-07-28 is `-32601` and a following `initialize`
+  connects; `notifications/cancelled` tears down the in-flight HTTP request and the
+  session stays usable.
+
 ## 15. PLAT — Cross-platform
 
 - **PLAT-1 — Windows rename semantics** `P2` `[OPS-F5, QA checklist]`

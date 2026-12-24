@@ -12,8 +12,8 @@ kind of document that gets an operator stuck at 2 a.m. Companion pages:
 > Desktop, VS Code, Cursor, Zed and Continue.dev were **not** run against this server. The
 > rows for those clients describe an expectation derived from the protocol surface plus
 > each client's published configuration format — nothing more. The one exception is
-> Claude Code: its **headless CLI** (`claude -p`, 2.1.251) was run against the built
-> server on 2026-08-31 — see §4.2.1 — but its interactive client was not; the cells only
+> Claude Code: its **headless CLI** (`claude -p`) was run against the built server on
+> 2026-08-31 (2.1.251) and 2026-12-24 (2.1.355) — see §4.2.1 — but its interactive client was not; the cells only
 > a GUI can show stay expectations. Section 7 is the checklist that turns the remaining
 > rows into observations.
 
@@ -45,7 +45,7 @@ independently of any client.
 | Property | Value | Evidence |
 |---|---|---|
 | Transport | stdio only. One JSON-RPC frame per line on stdout; nothing else ever reaches stdout. | `protocol-verified` — [`test/mcp/spawn.test.ts:111`](../test/mcp/spawn.test.ts) |
-| Protocol version | Echoes the client's request when it is one of `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, `2024-10-07`. An unrecognised version falls back to `2025-11-25`. | `probe-verified` (§7.1 reproduces it) |
+| Protocol version | Echoes the client's request when it is one of `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, `2024-10-07`. An unrecognised version falls back to `2025-11-25`. | `protocol-verified` — [`test/mcp/protocol.test.ts`](../test/mcp/protocol.test.ts) |
 | Capabilities | Exactly `{"tools":{},"prompts":{}}`. No `listChanged`, no resources, logging, completions, sampling, elicitation or roots. With `X_MCP_CONFIRM_WRITES` set the server *sends* `elicitation/create` (form mode) to a client that declared the `elicitation` capability — a request, not a server capability (Q18, §6). With `X_MCP_SIGN_IN=1` it does the same in URL mode, and sends `notifications/elicitation/complete`, to a client that declared `elicitation.url` (Q23, §6). | `protocol-verified` — [`src/mcp/server.ts`](../src/mcp/server.ts), [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
 | Prompts | `prompts/list` returns up to 4 workflow templates over the existing tools (`x_mentions_triage`, `x_thread_draft`, `x_topic_digest`, `x_account_overview`); a prompt whose required tools are denied by the policy is not listed. `prompts/get` returns one `user` message; an unknown or hidden prompt, a missing required argument, an unknown argument or an over-long value is `-32602 Invalid params`. Not part of `tools/list` — no context-budget bytes. | `protocol-verified` — [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
 | `instructions` | 944 characters returned on `initialize`. | `protocol-verified` — [`test/mcp/server.test.ts:179`](../test/mcp/server.test.ts) |
@@ -53,9 +53,9 @@ independently of any client.
 | `tools/call` success | `content[0]` is a JSON text block **and** `structuredContent` is the same object. | `protocol-verified` — [`test/mcp/structured.test.ts:134`](../test/mcp/structured.test.ts) |
 | `tools/call` failure | Text-only result with `isError: true`. No `structuredContent` — deliberate, since the spec exempts error results from `outputSchema` conformance. | `protocol-verified` — [`test/mcp/server.test.ts:300`](../test/mcp/server.test.ts) |
 | Unknown tool name | A typed `validation` **tool result**, not a JSON-RPC error. Clients that only surface protocol errors still see the message. | `protocol-verified` — [`test/mcp/server.test.ts:529`](../test/mcp/server.test.ts) |
-| Cancellation | `notifications/cancelled` aborts the in-flight HTTP request and rejects with JSON-RPC `-32001`; the session stays usable. | Plumbing `protocol-verified` — [`test/core/registry.test.ts:484`](../test/core/registry.test.ts), [`test/tools/media.test.ts:1259`](../test/tools/media.test.ts); end-to-end over MCP `probe-verified` (402 ms against a 60 s delayed reply, the full tool list still served afterwards) |
+| Cancellation | `notifications/cancelled` aborts the in-flight HTTP request and the call is rejected on the client side; the session stays usable. | Plumbing `protocol-verified` — [`test/core/registry.test.ts:484`](../test/core/registry.test.ts), [`test/tools/media.test.ts:1259`](../test/tools/media.test.ts); end-to-end over MCP [`test/mcp/protocol.test.ts`](../test/mcp/protocol.test.ts) |
 | Progress notifications | `x_media_upload` only: a `tools/call` that sends `_meta.progressToken` receives one `notifications/progress` per accepted APPEND segment (`progress` = bytes uploaded, `total` = file size, plus a "segment i of n" message), all before the result. Without a token, or for any other tool, no progress is sent. Progress is advisory and can never fail a call. | `protocol-verified` — [`test/mcp/progress.test.ts`](../test/mcp/progress.test.ts), [`src/mcp/progress.ts`](../src/mcp/progress.ts) |
-| Unknown methods | `resources/list`, anything unrecognised → `-32601 Method not found`. `ping` works (SDK built-in). | `probe-verified` (§7.1) |
+| Unknown methods | `resources/list`, anything unrecognised → `-32601 Method not found`. `ping` works (SDK built-in). | `protocol-verified` — [`test/mcp/protocol.test.ts`](../test/mcp/protocol.test.ts) |
 | Startup failure | One `x-mcp-ai: fatal: <reason>` line on **stderr**, empty stdout, exit 1. | `protocol-verified` — [`test/mcp/spawn.test.ts:155`](../test/mcp/spawn.test.ts) |
 | Shutdown | Clean exit 0 on stdin EOF, SIGINT or SIGTERM. | `protocol-verified` — [`test/mcp/spawn.test.ts:111`](../test/mcp/spawn.test.ts), [`:140`](../test/mcp/spawn.test.ts) |
 
@@ -75,7 +75,7 @@ session sees a stable list — which is correct here, since the policy is fixed 
 | **MCP Inspector 2.1.0 — `--cli`** | yes | yes | yes | yes | yes | exp | n/a | `probe-verified` | Returned 42 tools, 42 with `outputSchema`, 42 with `annotations`; rendered a policy refusal for `x_post_create` under `read-only`. CLI mode does not display `instructions`. Re-probed 2026-09-26 at the 42-tool surface — see §4.5.1. |
 | **MCP Inspector 2.1.0 — GUI** | exp | exp | exp | exp | exp | exp | exp | `unverified` | Same binary as the row above, different front end. Not launched — no browser in this environment. |
 | **Claude Desktop** | exp | exp | exp | exp | exp | exp | exp | `unverified` (config shape `spec-derived`) | Config format matches [10-operator-guide §4.1](10-operator-guide.md). Not launched. |
-| **Claude Code 2.1.251** | yes | yes | yes | yes | exp | exp | yes | `probe-verified` (headless CLI) | Probed 2026-08-31 on macOS via `claude -p --mcp-config --strict-mcp-config` — see §4.2.1. Env arrived (`x_auth_status` echoed `app-only` + `read-only`); 41 `mcp__x__*` tools registered; `x_rate_limit_status` succeeded; `x_post_create` refused with the typed `policy` error and no post; `instructions` surfaced without a tool call. 2.1.251 defers MCP tool schemas behind an in-client ToolSearch step. `structuredContent` and cancellation are not observable headlessly — those cells stay `exp`, and the interactive client was not run. |
+| **Claude Code 2.1.355** | yes | yes | yes | yes | exp | exp | yes | `probe-verified` (headless CLI) | Probed 2026-12-24 on macOS via `claude -p --mcp-config` — see §4.2.1. 49 tools registered; `x_auth_status` echoed `app-only` + `read-only`; `x_rate_limit_status` succeeded; `x_post_create` refused with the typed `policy` error and no post. Probes for protocol 2026-07-28 first, then connects on 2025-11-25. Declares form and URL elicitation. Defers MCP tool schemas behind an in-client ToolSearch step. The `instructions` cell is from the 2026-08-31 probe of 2.1.251. `structuredContent` and cancellation are not observable headlessly — those cells stay `exp`, and the interactive client was not run. |
 | **VS Code** (Copilot agent mode) | exp | exp | exp | exp | exp | exp | exp | `unverified` (config shape `spec-derived`) | Needs `"type": "stdio"`; supports `inputs` prompts for secrets — see [10-operator-guide §4.3](10-operator-guide.md). Not launched. |
 | **Cursor** | exp | exp | exp | exp | exp | exp | exp | `unverified` (config shape `spec-derived`) | Claude Desktop config shape — see [10-operator-guide §4.4](10-operator-guide.md). Not launched. |
 | **Zed** | exp | exp | exp | exp | exp | exp | exp | `unverified` | Zed calls stdio MCP servers "context servers" and configures them under `context_servers` in `settings.json`. Format not confirmed against a running Zed. |
@@ -187,6 +187,19 @@ tool-panel count. Those are the steps §7.2 still leaves to a human in interacti
 Code. The `claude mcp add` command in §4.2 was likewise not exercised — the probes passed
 the same JSON shape via `--mcp-config` instead.
 
+**Repeated on 2026-12-24 with Claude Code 2.1.355**, macOS, same configuration, with the
+stdio frames recorded between the two processes:
+
+- **Protocol.** Claude Code opens with a `server/discover` probe for revision 2026-07-28 and an
+  `initialize` for `2025-11-25`. The server answers the probe with `-32601 Method not found`
+  and the handshake normally; the session continues on 2025-11-25.
+- **Capabilities.** `initialize` declares `{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}}}`,
+  also in headless mode. Whether a dialog is shown was not tested.
+- **Surface.** `tools/list` and `prompts/list` were both requested; the `init` event listed all
+  49 tools, with schemas still deferred behind ToolSearch.
+- **Calls.** `x_auth_status`, `x_rate_limit_status` and the refused `x_post_create` gave the
+  same results as above. The `instructions` probe was not repeated.
+
 ### 4.3 VS Code
 
 `.vscode/mcp.json` — note the `servers` map (not `mcpServers`) and the explicit `type`:
@@ -282,7 +295,7 @@ client's current documentation and treat §7 as the acceptance test.
 | Requirement | Value | Evidence |
 |---|---|---|
 | Node.js | **>= 22**. Declared in `package.json` `engines`; enforced at launch by `bin/x-mcp-ai.cjs` before any `node:`-prefixed import, so an old runtime gets one readable fatal line rather than a parse error. | `protocol-verified` — [`test/mcp/launcher.test.ts:26`](../test/mcp/launcher.test.ts); CI job `launcher probe (Node 12)` at [`.github/workflows/ci.yml:95`](../.github/workflows/ci.yml) |
-| MCP protocol | `2025-03-26` and newer, up to `2025-11-25`. `2024-11-05` and `2024-10-07` are accepted by the SDK and echoed, but are not exercised by any test — treat them as `unverified`. | `probe-verified` |
+| MCP protocol | `2025-03-26` and newer, up to `2025-11-25`. `2024-11-05` and `2024-10-07` are accepted and echoed too. A test runs the handshake and `tools/list` on all five. Revision 2026-07-28 is not served: its `server/discover` probe gets `-32601`, and a client that then sends `initialize` connects normally (§4.2.1). | `protocol-verified` — [`test/mcp/protocol.test.ts`](../test/mcp/protocol.test.ts) |
 | Transport | stdio only. No HTTP, no SSE, no WebSocket. A client that can only speak a remote transport cannot use this server. | `protocol-verified` — [`src/index.ts`](../src/index.ts) uses `StdioServerTransport` exclusively |
 | MCP SDK | `@modelcontextprotocol/server` `^2.6.0` declared, 2.6.0 installed and tested against (SDK v2 since 2026-12-24; the protocol versions above did not change). `npm run check` gates on `npm audit --omit=dev --audit-level=high`. Earlier, on SDK v1: `^1.23.0` declared (raised from `^1.12.0` by the zod 4 migration, 2026-08-29), 1.30.0 installed and tested against. Bumped from 1.29.0 on 2026-08-07 by a lockfile-only `npm audit fix` closing two **high** advisories in the SDK's own transitive tree (`fast-uri` host confusion, `ip-address` SSRF/trust-boundary) plus `js-yaml`, `hono` and `undici`. Neither high advisory is reachable from this server — both sit under the SDK's HTTP/SSE transport and JSON-Schema validator, and this server is stdio-only with hand-rolled Zod validation — but `npm run check` gates on `npm audit --omit=dev --audit-level=high` and does not grade reachability, deliberately: a "not reachable today" exception is a claim that has to be re-proved on every dependency change, and nobody re-proves it. | `package.json` |
 | Platforms | CI runs the full gate — including the spawned-stdio tests — on ubuntu (Node 22 and 24), macOS (Node 22) and Windows (Node 22). A packed-tarball smoke job checks that the shipped `files` set actually boots. | `protocol-verified` — [`.github/workflows/ci.yml:23`](../.github/workflows/ci.yml), [`:118`](../.github/workflows/ci.yml) |
@@ -317,7 +330,8 @@ likely to be mistaken for a server bug.
 - **Write confirmation needs form elicitation** (`X_MCP_CONFIRM_WRITES`, Q18). The server
   asks only a client whose `initialize` declared `elicitation` with form mode (`{}` or
   `{"form":{}}`; URL mode alone cannot confirm). No client in §3 has been seen showing the
-  dialog — the elicitation column is `unverified` for every row, including Claude Code.
+  dialog — it is `unverified` for every row. Claude Code 2.1.355 declares form and URL mode
+  (§4.2.1), but the dialog itself was not seen.
   Claude Code's documentation says the interactive client supports elicitation, its
   headless modes (`claude -p`, the Agent SDK) answer cancel, and an `Elicitation` hook can
   answer automatically. A client that declares the capability but never shows the question
@@ -325,7 +339,8 @@ likely to be mistaken for a server bug.
 - **In-session sign-in needs URL-mode elicitation** (`X_MCP_SIGN_IN`, Q23). The server shows
   the link only to a client whose `initialize` declared `{"elicitation":{"url":{}}}`; `{}` and
   `{"form":{}}` do not count. For any other client the option changes nothing: the call fails
-  with the usual "run `authorize`" error. `unverified` for every client in §3. The call stays
+  with the usual "run `authorize`" error. `unverified` for every client in §3;
+  Claude Code 2.1.355 declares the capability (§4.2.1). The call stays
   open while the human signs in (up to 5 minutes), so a client with a shorter tool-call
   timeout ends it first; tokens are stored only if the call is still waiting.
 
