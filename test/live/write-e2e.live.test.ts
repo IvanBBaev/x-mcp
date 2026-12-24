@@ -26,6 +26,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import { POST_DELETE_USD } from '../../src/core/budget.js';
 import {
   LIVE,
   assertDedicatedAccount,
@@ -49,6 +50,9 @@ interface PostList {
   readonly items?: readonly { readonly id?: string; readonly text?: string }[];
   readonly missing?: readonly unknown[];
 }
+
+/** Both deletes, at the rate the catalog charges `x_post_delete`. */
+const DELETE_COST = { class: 'w:action', usd: POST_DELETE_USD } as const;
 
 /**
  * The post body. Two deliberate properties:
@@ -85,7 +89,7 @@ liveTest('live write e2e: authorize -> post -> delete (T-214)', 'write', async (
         await session.call<DeletedPost>(
           'x_post_delete',
           { id: created.data.id },
-          { cost: 'w:action' },
+          { cost: DELETE_COST },
         );
       });
 
@@ -117,12 +121,12 @@ liveTest('live write e2e: authorize -> post -> delete (T-214)', 'write', async (
     // it landed is a REPEAT delete: POST-5 renders an already-deleted post as success with
     // `already_deleted: true`. A post that was never deleted would answer `deleted: true`
     // here and leave the timeline clean anyway, so this assertion is safe either way — it
-    // fails only on an error, which is exactly the case worth failing on. `w:action` is a
-    // $0 cost class, so this costs one unit of the read rail and nothing in money.
+    // fails only on an error, which is exactly the case worth failing on. It is a second
+    // delete request, so both rails charge it as one.
     const repeat = await session.call<DeletedPost>(
       'x_post_delete',
       { id: postId },
-      { cost: 'w:action' },
+      { cost: DELETE_COST },
     );
     assert.ok(
       repeat.data.already_deleted === true || repeat.data.deleted === true,

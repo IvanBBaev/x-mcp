@@ -23,15 +23,20 @@
 //     rather than hard-coding `$0.20` keeps it correct if X reprices a class, and makes
 //     the derivation itself testable.
 //
-// For pure reads the two rails coincide by construction — 20 units at the priciest read
-// class is exactly the money cap. They diverge for WRITES, which is the point: a
-// `w:post` costs more than any read unit, and a post whose text contains a URL costs
+// One unit is one API REQUEST, while X bills a read per RESOURCE returned, so a call that can
+// return several (a search page, a batch lookup) declares the most it can return through
+// `CostEstimate.units`, and the money rail counts all of them. The rails diverge for WRITES
+// too, which is the point: a `w:post` costs more than any read unit, and a post whose text contains a URL costs
 // $0.20 (docs/07 COST-4) — a single such call would consume the entire run budget, and the
-// money rail refuses it. That is a guard worth having, not an accident.
+// money rail refuses it the moment anything else has been spent (in the write tier the
+// account check always has). That is a guard worth having, not an accident.
 //
 // If the second rail refuses after the first accepted, the first stays charged. Deliberate:
-// a refusal aborts the run, and every later `authorize` then refuses too. The guard fails
-// CLOSED — it never becomes cheaper to keep going after it said no.
+// the guard never refunds, so the allowance only ever shrinks and it never becomes cheaper
+// to keep going after it said no. There is deliberately NO refusal latch on top of that — a
+// later call that still fits both rails is authorized — because the call after a refusal is
+// the cleanup delete `withCleanup` runs on the way out (write-e2e.live.test.ts), and a latch
+// would leave the live post standing. The caps bound the run, not a latch.
 //
 // SCOPE, stated plainly because it is easy to misread: `node --test` runs each test FILE in
 // its own process, so the cap is per live test file, not per `npm run test:live` invocation.
@@ -72,8 +77,8 @@ export function maxReadUnitUsd(): number {
 }
 
 /**
- * The money cap, DERIVED: 20 read units can never legitimately cost more than 20 times the
- * priciest read unit. Today `$0.20`. Also fed to the live server as `X_MCP_CREDIT_BUDGET`
+ * The money cap, DERIVED: 20 times the priciest single read resource, today `$0.20`. A page of
+ * many resources eats into it faster than one unit per request would suggest, on purpose. Also fed to the live server as `X_MCP_CREDIT_BUDGET`
  * (harness/session.ts), so the server's own budget refuses in `hard` mode too — the harness
  * rail and the production rail are independent and both must pass.
  */
@@ -85,7 +90,10 @@ export interface LiveCall {
   readonly tool: string;
   /** API requests this call will make. One per request; a paginated read costs one per page. */
   readonly units: number;
-  /** The cost the production catalog declares for this tool. */
+  /**
+   * What the call can cost at most: the catalog's class, with `units` set to the number of
+   * resources a multi-resource read can return, or `usd` for an operation priced on its own.
+   */
   readonly cost: ResolvedCost;
 }
 

@@ -47,6 +47,9 @@ const PROBE_HANDLE = 'X';
 /** A recent-search query that reliably returns something without being noisy. */
 const PROBE_QUERY = `from:${PROBE_HANDLE} -is:retweet`;
 
+/** Posts the search probe asks for: the endpoint's minimum page. */
+const SEARCH_PAGE = 10;
+
 function log(line: string): void {
   console.log(line);
 }
@@ -83,10 +86,15 @@ liveTest('live reads: recorded fixture shapes still match the X API', 'read', as
     ]);
 
     // --- P2: search/recent-page.json (GET /2/tweets/search/recent) ----------------
-    session.guard.authorize({ tool: 'harness:searchRecent', units: 1, cost: 'r:post' });
+    // X bills per post returned, so the money rail reserves the whole page.
+    session.guard.authorize({
+      tool: 'harness:searchRecent',
+      units: 1,
+      cost: { class: 'r:post', units: SEARCH_PAGE },
+    });
     const search: RawListResponse<RawTweet> = await searchRecent(http, {
       query: PROBE_QUERY,
-      maxResults: 10,
+      maxResults: SEARCH_PAGE,
     });
     checkDrift('recent search page', 'search/recent-page.json', search, ['meta']);
 
@@ -99,7 +107,11 @@ liveTest('live reads: recorded fixture shapes still match the X API', 'read', as
     if (ids.length === 0) {
       log(`drift check: post batch lookup SKIPPED — "${PROBE_QUERY}" returned no recent posts`);
     } else {
-      session.guard.authorize({ tool: 'harness:getPosts', units: 1, cost: 'r:post' });
+      session.guard.authorize({
+        tool: 'harness:getPosts',
+        units: 1,
+        cost: { class: 'r:post', units: ids.length },
+      });
       const posts: RawListResponse<RawTweet> = await getPosts(http, { ids });
       checkDrift('post batch lookup', 'posts/two-posts.json', posts, [
         'data',
