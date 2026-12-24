@@ -17,6 +17,7 @@ import {
 import type { ConfirmRefusal } from '../../src/core/confirm.js';
 import type { AnyToolDef } from '../../src/core/tooldef.js';
 import { WRITE_CELLS } from '../../src/core/writerate.js';
+import { xArticlePublish } from '../../src/tools/posts.js';
 
 const tool: AnyToolDef = {
   name: 'x_dm_send',
@@ -113,24 +114,87 @@ test('CONFIRM-8: invisible and control code points are written out, never shown'
   );
 });
 
-test('CONFIRM-8: long values, long arrays and the whole message are capped', () => {
-  const long = confirmMessage(tool, { text: 'é'.repeat(2000) });
-  const line = long.split('\n').find((l) => l.startsWith('text: ')) ?? '';
-  assert.equal(Array.from(JSON.parse(line.slice('text: '.length)) as string).length, 600);
+const CLOSING = 'Accept sends it now. Decline or cancel refuses it: nothing is sent or charged.';
+const notShown = (message: string): string =>
+  message.split('\n').find((l) => l.startsWith('NOT SHOWN IN FULL: ')) ?? '';
+
+test('CONFIRM-10: a cut string and a long array are named above the arguments', () => {
+  const long = confirmMessage(tool, { text: 'é'.repeat(2000), reply_to: '5' });
+  const lines = long.split('\n');
+  const line = lines.find((l) => l.startsWith('text: ')) ?? '';
+  assert.equal(Array.from(JSON.parse(line.slice('text: '.length)) as string).length, 1000);
   assert.ok(line.endsWith('…"'));
+  assert.equal(
+    notShown(long),
+    'NOT SHOWN IN FULL: text (first 999 of 2000 characters). Accept sends these parts too.',
+  );
+  assert.ok(lines.indexOf(notShown(long)) < lines.indexOf(line), 'the warning comes first');
+
   const many = confirmMessage(tool, { ids: Array.from({ length: 40 }, (_, i) => String(i)) });
   assert.match(many, /^ids\[25\]: "24"$/m);
   assert.doesNotMatch(many, /^ids\[26\]/m);
   assert.match(many, /^ids: … 15 more$/m);
-  const huge = confirmMessage(
-    tool,
-    Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`k${i}`, 'z'.repeat(600)])),
-  );
-  assert.equal(Array.from(huge).length, 6000);
-  assert.ok(huge.endsWith('…'));
+  assert.match(notShown(many), /ids \(first 25 of 40 items\)/);
+});
+
+test('CONFIRM-10: a value exactly at the cap is whole, and nothing is reported missing', () => {
+  const message = confirmMessage(tool, {
+    text: 'z'.repeat(1000),
+    ids: Array.from({ length: 25 }, () => '1'),
+  });
+  assert.equal(notShown(message), '');
+  assert.ok(message.includes(`text: "${'z'.repeat(1000)}"`));
+});
+
+test('CONFIRM-10: a full thread of 25 standard posts is shown whole, closing line included', () => {
+  const posts = Array.from({ length: 25 }, (_, i) => ({
+    text: `${i + 1} ${'w'.repeat(277)}`,
+    media_ids: [`90${i}`, `91${i}`],
+    made_with_ai: true,
+  }));
+  const message = confirmMessage(tool, { posts });
+  for (const [i, post] of posts.entries()) {
+    assert.ok(message.includes(`posts[${i + 1}]: ${JSON.stringify(post)}`), `post ${i + 1}`);
+  }
+  assert.equal(notShown(message), '');
+  assert.ok(message.endsWith(`\n${CLOSING}`));
+});
+
+test('CONFIRM-10: a long post text does not hide the media and AI label beside it', () => {
+  const message = confirmMessage(tool, {
+    posts: ['one', { text: 'z'.repeat(5000), media_ids: ['900'], made_with_ai: true }],
+  });
+  assert.match(message, /^posts\[2\]: .*…","media_ids":\["900"\],"made_with_ai":true\}$/m);
+  assert.match(notShown(message), /posts\[2\] \(cut\)/);
+});
+
+test('CONFIRM-10: lines that do not fit are named, shorter ones and the closing line stay', () => {
+  const message = confirmMessage(tool, {
+    ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`k${i}`, 'z'.repeat(900)])),
+    media_ids: ['900'],
+  });
+  assert.match(message, /^k0: "z+"$/m);
+  assert.doesNotMatch(message, /^k29: /m);
+  assert.match(message, /^media_ids\[1\]: "900"$/m);
+  // 13 lines of 900 fit in 12,000; 17 do not: 12 named, the rest counted.
+  assert.match(notShown(message), /k13 \(left out\); .*k24 \(left out\); and 5 more\. /);
+  assert.ok(message.endsWith(`\n${CLOSING}`));
+  assert.ok(Array.from(message).length < 13_000);
+});
+
+test('CONFIRM-10: an oversized object is cut and named; an unrenderable one is labelled', () => {
+  const wide = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`f${i}`, 'z'.repeat(900)]));
+  const message = confirmMessage(tool, { wide });
+  assert.match(notShown(message), /wide \(cut\)/);
   const circular: Record<string, unknown> = {};
   circular.self = circular;
   assert.match(confirmMessage(tool, { c: circular }), /^c: \[unrenderable\]$/m);
+});
+
+test('CONFIRM-10: publishing an article says that its text is not in the question', () => {
+  const message = confirmMessage(xArticlePublish, { article_id: '42' });
+  assert.match(message, /^Note: .*title and text are NOT shown here/m);
+  assert.match(message, /^article_id: "42"$/m);
 });
 
 test('CONFIRM-3/5: every refusal is typed, says nothing was sent or charged, and carries the cell', () => {

@@ -129,12 +129,16 @@ export interface ConfirmPrice {
   readonly budget_warning?: string;
 }
 
-/** Longest rendering of one input value, in code points. */
-const VALUE_CAP = 600;
+/** Longest string shown from an argument (also inside an object), in code points. */
+const VALUE_CAP = 1000;
+/** Longest rendering of one array item or object, in code points. */
+const ITEM_CHARS_CAP = 3000;
 /** Most array items listed one per line. */
 const ITEM_CAP = 25;
-/** Longest message, in code points. */
-const MESSAGE_CAP = 6000;
+/** Longest argument part of the message, in code points; a full 25-post thread fits. */
+const ARGS_CAP = 12_000;
+/** Most gaps the "not shown" line names one by one. */
+const GAP_CAP = 12;
 
 /**
  * The confirmation message: which tool, its policy cell, the price and every argument the
@@ -142,41 +146,94 @@ const MESSAGE_CAP = 6000;
  * shown so the human sees what would be sent; invisible and control code points are written
  * out as `\u{…}` escapes so nothing can hide in the dialog. No token or secret is ever part
  * of a tool's input, so none can reach the message.
+ *
+ * What does not fit is never dropped silently (CONFIRM-10): a line ABOVE the arguments names
+ * every value that is cut or left out, and the closing line is always present.
  */
 export function confirmMessage(tool: AnyToolDef, input: unknown, price?: ConfirmPrice): string {
-  const lines = [
+  const head = [
     `Confirm a write to X (Twitter): ${tool.name} (${tool.policy}).`,
     price === undefined
       ? 'Cost: not quoted.'
       : `Cost: $${price.cost_usd}; session total after it: $${price.session_total_usd}.`,
   ];
-  if (price?.budget_warning !== undefined) lines.push(`Budget: ${visible(price.budget_warning)}`);
-  if (typeof input === 'object' && input !== null) {
-    for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
-      if (value === undefined || key === 'dry_run') continue;
-      lines.push(...renderArg(key, value));
-    }
+  if (price?.budget_warning !== undefined) head.push(`Budget: ${visible(price.budget_warning)}`);
+  if (tool.confirmNote !== undefined) head.push(`Note: ${tool.confirmNote}`);
+  const { lines, gaps } = renderArgs(input);
+  if (gaps.length > 0) {
+    const named = gaps.slice(0, GAP_CAP).join('; ');
+    const rest = gaps.length > GAP_CAP ? `; and ${gaps.length - GAP_CAP} more` : '';
+    head.push(`NOT SHOWN IN FULL: ${named}${rest}. Accept sends these parts too.`);
   }
-  lines.push('Accept sends it now. Decline or cancel refuses it: nothing is sent or charged.');
-  return cap(lines.join('\n'), MESSAGE_CAP);
+  return [
+    ...head,
+    ...lines,
+    'Accept sends it now. Decline or cancel refuses it: nothing is sent or charged.',
+  ].join('\n');
 }
 
-function renderArg(key: string, value: unknown): string[] {
-  if (!Array.isArray(value)) return [`${key}: ${renderValue(value)}`];
-  if (value.length === 0) return [`${key}: []`];
-  const shown = value.slice(0, ITEM_CAP).map((item, i) => `${key}[${i + 1}]: ${renderValue(item)}`);
-  if (value.length > ITEM_CAP) shown.push(`${key}: … ${value.length - ITEM_CAP} more`);
-  return shown;
+/** The argument lines that fit, and what they leave out, in the caller's own field names. */
+function renderArgs(input: unknown): { lines: string[]; gaps: string[] } {
+  const lines: string[] = [];
+  const gaps: string[] = [];
+  let room = ARGS_CAP;
+  const add = (label: string, value: unknown): void => {
+    const { text, cut } = renderValue(value);
+    const line = `${label}: ${text}`;
+    const size = length(line) + 1;
+    // A line that does not fit is left out whole; a later, shorter one may still fit.
+    if (size > room) {
+      gaps.push(`${label} (left out)`);
+      return;
+    }
+    room -= size;
+    lines.push(line);
+    if (cut !== undefined) gaps.push(`${label} (${cut})`);
+  };
+  if (typeof input !== 'object' || input === null) return { lines, gaps };
+  for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
+    if (value === undefined || key === 'dry_run') continue;
+    if (!Array.isArray(value) || value.length === 0) {
+      add(key, value);
+      continue;
+    }
+    // Named first, so a crowded list of gaps cannot push the item count out of view.
+    if (value.length > ITEM_CAP) {
+      gaps.unshift(`${key} (first ${ITEM_CAP} of ${value.length} items)`);
+    }
+    value.slice(0, ITEM_CAP).forEach((item, i) => {
+      add(`${key}[${i + 1}]`, item);
+    });
+    if (value.length > ITEM_CAP) lines.push(`${key}: … ${value.length - ITEM_CAP} more`);
+  }
+  return { lines, gaps };
 }
 
-function renderValue(value: unknown): string {
-  const json = typeof value === 'string' ? JSON.stringify(cap(value, VALUE_CAP)) : json1(value);
-  return visible(typeof value === 'string' ? json : cap(json, VALUE_CAP));
+/**
+ * One value as escaped JSON. Long strings are cut one by one, so the fields next to a long
+ * text (`media_ids`, `made_with_ai`) stay in view. `cut` says what is missing, if anything.
+ */
+function renderValue(value: unknown): { text: string; cut?: string } {
+  if (typeof value === 'string') {
+    const total = length(value);
+    const text = visible(JSON.stringify(cap(value, VALUE_CAP)));
+    return total <= VALUE_CAP
+      ? { text }
+      : { text, cut: `first ${VALUE_CAP - 1} of ${total} characters` };
+  }
+  let cutString = false;
+  const json = json1(value, (_key, inner) => {
+    if (typeof inner !== 'string' || length(inner) <= VALUE_CAP) return inner;
+    cutString = true;
+    return cap(inner, VALUE_CAP);
+  });
+  const text = visible(cap(json, ITEM_CHARS_CAP));
+  return cutString || length(json) > ITEM_CHARS_CAP ? { text, cut: 'cut' } : { text };
 }
 
-function json1(value: unknown): string {
+function json1(value: unknown, replacer: (key: string, inner: unknown) => unknown): string {
   try {
-    return JSON.stringify(value) ?? String(value);
+    return JSON.stringify(value, replacer) ?? String(value);
   } catch {
     return '[unrenderable]';
   }
@@ -191,6 +248,10 @@ function visible(text: string): string {
     INVISIBLE_RE,
     (ch) => `\\u{${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`,
   );
+}
+
+function length(text: string): number {
+  return Array.from(text).length;
 }
 
 function cap(text: string, max: number): string {

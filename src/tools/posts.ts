@@ -1072,7 +1072,8 @@ const PUBLISH_AMBIGUITY_GUIDANCE =
 
 /**
  * `x_article_publish` — publish an Article draft as a post (docs/03 posts §; ART-3/4/5).
- * A separate tool from the draft create so a policy can allow drafting but not publishing.
+ * A separate tool from the draft create, so the draft can be reviewed on X before it goes
+ * public. Both sit in the `write:content` cell: a policy cannot allow only one of them.
  */
 export const xArticlePublish = defineTool({
   name: 'x_article_publish',
@@ -1092,6 +1093,10 @@ export const xArticlePublish = defineTool({
     openWorldHint: true,
   },
   phase: 3,
+  // X has no endpoint that reads a draft back, so the question can only show the id.
+  confirmNote:
+    'this makes the whole article public. Its title and text are NOT shown here, only the ' +
+    'draft id: read the draft on X before you accept.',
   input: z
     .object({
       article_id: z.string().regex(ARTICLE_ID_RE).describe('The draft to publish.'),

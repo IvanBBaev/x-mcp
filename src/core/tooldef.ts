@@ -300,6 +300,11 @@ export interface ToolDef<I = unknown> {
    * handler's result — no request, no charge, no token refresh.
    */
   readonly preview?: ToolPreviewer<I>;
+  /**
+   * An extra line for the write confirmation (CONFIRM-10), for a tool whose arguments alone
+   * do not show the human what becomes public.
+   */
+  readonly confirmNote?: string;
 }
 
 /** The registry holds heterogeneous tools; input types are erased at the collection boundary. */
@@ -325,6 +330,7 @@ export function defineTool<S extends z.ZodType>(def: {
   readonly conditional?: boolean;
   readonly credential?: 'app-only';
   readonly preview?: ToolPreviewer<z.infer<S>>;
+  readonly confirmNote?: string;
 }): ToolDef<z.infer<S>> {
   // zod v4's `ZodType` carries its internals in a third type parameter, so TypeScript
   // cannot prove the generic `S` is a `ZodType<z.infer<S>>` inside this body; the cast

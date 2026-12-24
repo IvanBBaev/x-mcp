@@ -1247,14 +1247,24 @@ agent — not a compromised client, and not a client hook that answers on the hu
   budget warning when one applies), then one line per argument (`dry_run` and undefined
   values skipped; array items one per line, at most 25, then a count). Control, format
   (bidi, zero-width, BOM) and line/paragraph-separator code points are written as `\u{HEX}`
-  escapes; a value is capped at 600 code points and the message at 6000. No token or secret
-  is ever part of a tool's input, so none can reach the message (the spec forbids asking
-  for sensitive data in form mode).
+  escapes; a string is capped at 1000 code points and the argument part at 12,000, so a full
+  thread of 25 standard posts fits. No token or secret is ever part of a tool's input, so
+  none can reach the message (the spec forbids asking for sensitive data in form mode).
 
 - **CONFIRM-9 — Capability detection** `P3` `[Q18]`
   The server elicits only when the client's `initialize` declared `elicitation` with form
   mode: `{}` (pre-mode form) or `{form: {}}` (with or without `url`). No `elicitation`, or
   `{url: {}}` alone, counts as unable to ask (CONFIRM-5).
+
+- **CONFIRM-10 — What the message leaves out is named** `P2` `[new]`
+  The human must not accept content they were not told about. When a value is cut, an item
+  is past the 25th or a line does not fit, one `NOT SHOWN IN FULL` line ABOVE the arguments
+  names each such field (at most 12, then a count) and says that accepting sends those parts
+  too. A long string is cut on its own, so the fields beside it (`media_ids`,
+  `made_with_ai`) stay visible; a line that does not fit is left out whole, and later, shorter
+  ones are still shown. The closing accept/decline line is always present. A tool whose
+  arguments do not show what becomes public adds a note: `x_article_publish` says that the
+  article's text is not in the question, only the draft id.
 
 ## 25. REVOKE / SPEND — CLI `revoke` and `spend` *(Q17, Phase 4)*
 

@@ -451,6 +451,10 @@ the model passed — the post text, the DM, the ids:
   is sent or charged and the write-rate slot is released. The agent is told not to retry
   without asking you. Cancelling the call itself while the dialog is open ends it the same
   way.
+- **What is not shown is named.** A string is shown up to 1000 characters, a list up to 25
+  items and all arguments together up to 12,000 characters. When something does not fit, a
+  `NOT SHOWN IN FULL` line above the arguments names it: accepting sends those parts too.
+  `x_article_publish` can show only the draft id, so read the draft on X first.
 - **Clients that cannot ask.** The server confirms only with a client that declared form
   elicitation. Otherwise `refuse` fails every covered call with `confirmation:
   "unavailable"`; `proceed` runs them unconfirmed and prints one stderr warning per process.
