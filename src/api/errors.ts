@@ -404,6 +404,12 @@ export function mapHttpError(
   const problem = parseProblem(body);
   const data = baseData(status, problem);
 
+  // COST-9: X's OpenAPI document names this problem without a status, so the type decides alone:
+  // as a 429 it would otherwise read as a rate limit to wait out, as a 403 as a refused target.
+  if (/\/problems\/spend-cap-reached\/?$/.test(problem.type ?? '')) {
+    return billingError(SPEND_CAP_MESSAGE, { data: billingData(data, body) });
+  }
+
   if (status === 429) {
     // COST-7: the monthly usage cap also answers 429, but no rate-limit window will lift it —
     // waiting for `x-rate-limit-reset` and retrying only burns calls against the same cap.
@@ -491,6 +497,12 @@ const BILLING_MESSAGE =
   'account lacks the required product / access level for this endpoint (COST-6). This is NOT ' +
   'the local session budget — add credit or enable the entitlement on the X developer ' +
   'account, then retry.';
+
+const SPEND_CAP_MESSAGE =
+  'The X developer account reached the spending cap set for it in the Developer Console ' +
+  '(COST-9) — a platform limit, NOT the local session budget and NOT a rate-limit window, so ' +
+  'retrying will not help. The account owner has to raise the cap in the console, or wait ' +
+  'until it renews.';
 
 const USAGE_CAP_MESSAGE =
   'X refused the call because the account hit its monthly usage cap (COST-7) — a platform ' +

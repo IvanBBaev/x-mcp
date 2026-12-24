@@ -40,6 +40,27 @@ test('COST-7: a usage-capped 429 is billing, not a rate limit to wait out', () =
   assert.match(err.message, /NOT a rate-limit window/);
 });
 
+test('COST-9: a reached platform spending cap is billing under any status', () => {
+  for (const status of [402, 403, 429]) {
+    const err = mapHttpError(
+      status,
+      { 'retry-after': '30' },
+      {
+        title: 'Spend Cap Reached',
+        detail: 'The account reached its spend cap.',
+        type: 'https://api.x.com/2/problems/spend-cap-reached',
+      },
+    );
+    assert.equal(err.kind, 'billing');
+    assert.equal(err.fix, 'operator');
+    assert.equal(err.retryable, false);
+    assert.equal(err.data.http_status, status);
+    assert.equal(err.data.retry_after_seconds, undefined);
+    assert.match(err.message, /spending cap/);
+    assert.match(err.message, /NOT a rate-limit window/);
+  }
+});
+
 test('COST-7: the cap is recognised by its type or by its title/detail alone', () => {
   const byTitle = mapHttpError(429, {}, { title: 'UsageCapExceeded' });
   assert.equal(byTitle.kind, 'billing');

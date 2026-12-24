@@ -334,6 +334,12 @@ credits, not tiers, for post-2026-02-06 developers.)*
   hit (as `billing`); the server does not attempt to pre-track it (monthly state
   needs persistence the design deliberately omits).
 
+- **COST-9 — Platform spending cap (`spend-cap-reached`)** `P1→live`
+  X's OpenAPI document (2.175) declares the problem type
+  `https://api.x.com/2/problems/spend-cap-reached` without naming its status. It maps to
+  `billing` on its type under any status, with a message that points at the Developer Console
+  cap: as a plain 429 it would be reported as a rate limit to wait out. Not yet seen live.
+
 ## 6. POL — Policy matrix
 
 - **POL-1 — Generated full-matrix test** `P1` `[QA-41]`
