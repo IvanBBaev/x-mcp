@@ -115,7 +115,10 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   A rejected refresh, after the AUTH-4 reload check, is terminal: typed `auth` error
   with the exact recovery instruction (`npx x-mcp-ai authorize`), never a retry
   loop. Applied **exactly once** per triggering request (401 → refresh → 401 →
-  stop).
+  stop). A rejection is a 400 or 401, or any other 4xx that carries an OAuth `error`.
+  A 5xx, 408, 429 or a 4xx without an OAuth `error` does not judge the refresh token: the
+  stored tokens stay as they are and the call fails with a retryable `api` or `rate-limit`
+  error. AUTH-18 is the way out of the terminal state.
 
 - **AUTH-9 — Corrupt, empty, or partial token file** `P2` `[QA-9]`
   Zero-byte file, invalid JSON, or JSON missing required fields → typed `auth` error
@@ -185,6 +188,13 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   a tool marked `credential: 'app-only'` (counts/all, usage) under `oauth2`. The tools stay
   registered (0 B `tools/list`). Tests assert zero requests and zero charge; X's own
   refusal mapping stays the fallback for an endpoint the registry does not know about.
+
+- **AUTH-18 — Re-authorizing needs no restart** `P2` `[new]`
+  In the terminal state (AUTH-8) every call re-reads the token store first. A pair whose
+  access **and** refresh token both differ from the rejected ones (written by `authorize`,
+  or by another process) is adopted and the call goes on. The same pair, or one that still
+  holds the spent refresh token, never recovers: that token is not refreshed twice. An
+  unreadable or empty store repeats the original error.
 
 ## 3. OA1 — OAuth 1.0a signing *(dropped — decision NO-GO)*
 

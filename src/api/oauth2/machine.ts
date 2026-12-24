@@ -22,11 +22,13 @@
 //      persisted is never used: the machine fails closed, because the old refresh token
 //      may already be invalidated server-side and a later reload would otherwise refresh
 //      with a burned token.
-//   5. Fail-closed — a rejected refresh (4xx / invalid_grant) is TERMINAL: every later
-//      call surfaces the same typed `auth` error with the re-authorize instruction;
-//      there is never a retry loop into a second refresh of the same token (AUTH-8).
-//      Transient failures (thrown transport errors, 5xx) are retryable and leave the
-//      machine healthy — the stored tokens are unchanged.
+//   5. Fail-closed — a rejected refresh (an OAuth error, or a bare 400/401) is TERMINAL
+//      for that token pair: every later call surfaces the same typed `auth` error with
+//      the re-authorize instruction; there is never a retry loop into a second refresh of
+//      the same token (AUTH-8). The one way out is a DIFFERENT pair appearing in the
+//      store, i.e. the operator re-authorized (AUTH-18).
+//      Transient failures (thrown transport errors, 5xx, 408, 429, a 4xx that is not an
+//      OAuth answer) leave the machine healthy — the stored tokens are unchanged.
 //
 // The eager boundary (≤ 5 min of access-token life, via the injected Clock) is computed
 // at the point of use — there are no long-lived timers, so a laptop resume can never
@@ -45,7 +47,7 @@
 // cannot spin.
 
 import type { Clock, TokenPair, TokenStore } from '../../core/ports.js';
-import { XError, apiError, authError, networkError } from '../../core/errors.js';
+import { XError, apiError, authError, networkError, rateLimitError } from '../../core/errors.js';
 import { sanitizePlatformText } from '../../core/sanitize.js';
 
 /** Eager-refresh margin: refresh proactively once ≤ 5 minutes of life remain (§4A, AUTH-7). */
@@ -95,8 +97,9 @@ export type RefreshHttp = (refreshToken: string) => Promise<RefreshHttpResult>;
 
 /**
  * The §4A state vocabulary. `REACTIVE`, `REFRESH`, `ADOPTED`, and `PERSISTING` are
- * transient (observable only while a refresh is in flight); `FAILED_CLOSED` is terminal
- * and sticky; the rest are derived from the in-memory pair + Clock at the point of use.
+ * transient (observable only while a refresh is in flight); `FAILED_CLOSED` is sticky
+ * until the store holds a different pair (AUTH-18); the rest are derived from the in-memory
+ * pair + Clock at the point of use.
  * Before the first successful load the machine reports `VALID` (the diagram's start state).
  */
 export type MachineState =
@@ -159,6 +162,17 @@ function refreshTokenOf(pair: TokenPair): string | undefined {
     : undefined;
 }
 
+/**
+ * Did the token endpoint actually judge the refresh token? An OAuth `error` code says so,
+ * and 400/401 are the statuses OAuth defines for it. A throttle (429), a timeout (408) or a
+ * bare 403/404 from something in front of the endpoint says nothing about the token, so it
+ * must not cost the operator a re-authorization (AUTH-8).
+ */
+function isRefreshRejection(status: number, error: string | undefined): boolean {
+  if (status >= 500 || status === 408 || status === 429) return false;
+  return status === 400 || status === 401 || (error !== undefined && error !== '');
+}
+
 export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachine {
   /** The in-memory pair; `null` until the first load (or adoption) succeeds. */
   let pair: TokenPair | null = null;
@@ -166,13 +180,47 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
   let inFlight: Promise<string> | null = null;
   /** Transient §4A phase while a refresh cycle runs; `null` when at rest. */
   let phase: Extract<MachineState, 'REACTIVE' | 'REFRESH' | 'ADOPTED' | 'PERSISTING'> | null = null;
-  /** The sticky terminal error once the machine has failed closed (AUTH-8). */
-  let terminal: XError | null = null;
+  /**
+   * The sticky terminal error once the machine has failed closed (AUTH-8), with the pair it
+   * condemned — the one the store held at that moment.
+   */
+  let terminal: { readonly error: XError; readonly spent: TokenPair | null } | null = null;
 
-  /** Enter the terminal FAILED_CLOSED state: every later call rethrows the same error. */
-  function failClosed(error: XError): never {
-    terminal = error;
+  /** Enter FAILED_CLOSED: every later call rethrows the same error, until AUTH-18 applies. */
+  function failClosed(error: XError, spent: TokenPair | null): never {
+    terminal = { error, spent };
     throw error;
+  }
+
+  /**
+   * AUTH-18: leave FAILED_CLOSED when — and only when — the store now holds a pair whose
+   * access AND refresh token both differ from the condemned one, i.e. the account was
+   * authorized again (or a peer's rotation landed). A pair that still carries the spent
+   * refresh token never qualifies, so the same token is never refreshed twice. Read-only
+   * and lock-free: persists are atomic renames, and nothing is refreshed here.
+   */
+  async function recoverOrThrow(): Promise<void> {
+    const failed = terminal;
+    if (failed === null) return;
+    let disk: TokenPair | null = null;
+    try {
+      disk = await config.store.load();
+    } catch {
+      // Unreadable store: the original error already names the fix (re-authorize).
+    }
+    // A concurrent caller may have recovered while this one was reading.
+    if (terminal === null) return;
+    if (
+      disk === null ||
+      typeof disk.access_token !== 'string' ||
+      disk.access_token === '' ||
+      disk.access_token === failed.spent?.access_token ||
+      disk.refresh_token === failed.spent?.refresh_token
+    ) {
+      throw failed.error;
+    }
+    pair = disk;
+    terminal = null;
   }
 
   /**
@@ -278,7 +326,16 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
             { retryable: true, data: { http_status: result.status } },
           );
         }
-        // Rejected (invalid_grant / 400 / 401 / other 4xx) → terminal, no retry loop (AUTH-8).
+        if (!isRefreshRejection(result.status, result.error)) {
+          // Throttled, timed out or answered by something that is not the OAuth endpoint:
+          // the refresh token was not judged, so it stays usable (AUTH-8).
+          const build = result.status === 429 ? rateLimitError : apiError;
+          throw build(
+            `The token endpoint did not process the refresh (HTTP ${result.status}); the stored tokens are unchanged and refresh may be retried later.`,
+            { retryable: true, data: { http_status: result.status } },
+          );
+        }
+        // Rejected (an OAuth error, or a bare 400/401) → terminal, no retry loop (AUTH-8).
         // REND-6/REND-7: `error` and `error_description` are token-endpoint prose off the
         // wire, so they get the same strip-and-cap as any other third-party text before they
         // reach the agent — in `data` AND in the sentence below, which interpolates the
@@ -298,6 +355,7 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
               },
             },
           ),
+          base,
         );
       }
 
@@ -309,6 +367,7 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
           authError(
             `Token refresh returned no usable access token; the account state is ambiguous — ${REAUTHORIZE_HINT}.`,
           ),
+          base,
         );
       }
       if (unauthorizedToken !== undefined && token.access_token === unauthorizedToken) {
@@ -318,6 +377,7 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
           authError(
             `Token refresh returned the same access token that was just rejected; the account state is ambiguous — ${REAUTHORIZE_HINT}.`,
           ),
+          base,
         );
       }
 
@@ -354,6 +414,7 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
             `A rotated token could not be persisted; refusing to use an unsaved rotation — ${REAUTHORIZE_HINT}.`,
             { cause },
           ),
+          base,
         );
       }
       pair = next;
@@ -362,7 +423,7 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
   }
 
   async function getAccessToken(): Promise<string> {
-    if (terminal !== null) throw terminal;
+    if (terminal !== null) await recoverOrThrow();
     // Join any in-flight refresh instead of racing it (AUTH-2/CONC-1) — the freshly
     // rotated token is what this caller should use anyway.
     if (inFlight !== null) return inFlight;
@@ -397,7 +458,7 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
   }
 
   async function handleUnauthorized(unauthorizedAccessToken: string): Promise<string> {
-    if (terminal !== null) throw terminal;
+    if (terminal !== null) await recoverOrThrow();
 
     if (inFlight !== null) {
       // A refresh is already running — await it (AUTH-2). Its outcome must differ from
@@ -409,6 +470,7 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
         authError(
           `A completed token refresh still yields the rejected access token; the account state is ambiguous — ${REAUTHORIZE_HINT}.`,
         ),
+        pair,
       );
     }
 

@@ -570,6 +570,43 @@ test('AUTH-8: a transient 5xx from the token endpoint is retryable and NOT termi
   assert.equal(stub.calls.length, 2);
 });
 
+test('AUTH-8: an answer that does not judge the refresh token (429, 408, bare 403) keeps the tokens and is retryable', async () => {
+  for (const [status, kind] of [
+    [429, 'rate-limit'],
+    [408, 'api'],
+    [403, 'api'],
+  ] as const) {
+    const stub = refreshStub(
+      rejected(status),
+      ok('access-2', { refresh: 'refresh-2', expiresIn: 7200 }),
+    );
+    const { store, machine } = setup({ stub });
+    await machine.getAccessToken();
+
+    const err = await captureError(machine.handleUnauthorized('access-1'));
+    assert.equal(err.kind, kind, String(status));
+    assert.equal(err.retryable, true, String(status));
+    assert.equal(err.data.http_status, status);
+    assert.doesNotMatch(err.message, /authorize/, 'nothing is wrong with the authorization');
+    assert.notEqual(machine.state(), 'FAILED_CLOSED');
+    assert.equal(store.persistCount(), 0);
+
+    assert.equal(await machine.handleUnauthorized('access-1'), 'access-2', 'recovery works');
+    assert.deepEqual(stub.calls, ['refresh-1', 'refresh-1']);
+  }
+});
+
+test('AUTH-8: a 403 that carries an OAuth error is a rejection — terminal', async () => {
+  const stub = refreshStub(rejected(403, 'unauthorized_client'));
+  const { machine } = setup({ stub });
+  await machine.getAccessToken();
+  const err = await captureError(machine.handleUnauthorized('access-1'));
+  assert.equal(err.kind, 'auth');
+  assert.equal(machine.state(), 'FAILED_CLOSED');
+  assert.equal(await captureError(machine.getAccessToken()), err);
+  assert.equal(stub.calls.length, 1);
+});
+
 test('AUTH-8: a thrown transport failure surfaces as a retryable network error; a thrown XError passes through as-is', async () => {
   const stub = refreshStub(
     new Error('ECONNRESET'),
@@ -639,6 +676,80 @@ test('AUTH-8: a 200 refresh response with no usable access token is ambiguous an
   assert.equal(err.kind, 'auth');
   assert.match(err.message, /no usable access token/);
   assert.equal(machine.state(), 'FAILED_CLOSED');
+});
+
+// ---------------------------------------------------------------------------------
+// Recovery after a re-authorization, without a restart (AUTH-18)
+// ---------------------------------------------------------------------------------
+
+/** A machine whose stored refresh token was just rejected. */
+async function failedClosed(...later: RefreshHttpResult[]) {
+  const stub = refreshStub(rejected(400, 'invalid_grant'), ...later);
+  const env = setup({ stub });
+  await env.machine.getAccessToken();
+  const error = await captureError(env.machine.handleUnauthorized('access-1'));
+  assert.equal(env.machine.state(), 'FAILED_CLOSED');
+  return { ...env, error };
+}
+
+test('AUTH-18: a pair minted by `authorize` while the server runs is picked up by the next call', async () => {
+  const { clock, store, stub, machine } = await failedClosed(
+    ok('access-10', { refresh: 'refresh-10', expiresIn: 7200 }),
+  );
+  await store.persist(pairAt(clock, { access_token: 'access-9', refresh_token: 'refresh-9' }));
+
+  assert.equal(await machine.getAccessToken(), 'access-9');
+  assert.equal(machine.state(), 'VALID');
+  assert.equal(stub.calls.length, 1, 'recovery itself refreshes nothing');
+
+  // The recovered machine is a normal one: the next 401 refreshes with the new token.
+  assert.equal(await machine.handleUnauthorized('access-9'), 'access-10');
+  assert.deepEqual(stub.calls, ['refresh-1', 'refresh-9']);
+});
+
+test('AUTH-18: a request still holding the old access token recovers through its 401', async () => {
+  const { clock, store, stub, machine } = await failedClosed();
+  await store.persist(pairAt(clock, { access_token: 'access-9', refresh_token: 'refresh-9' }));
+  assert.equal(await machine.handleUnauthorized('access-1'), 'access-9');
+  assert.equal(stub.calls.length, 1);
+});
+
+test('AUTH-18: concurrent callers all recover', async () => {
+  const { clock, store, stub, machine } = await failedClosed();
+  await store.persist(pairAt(clock, { access_token: 'access-9', refresh_token: 'refresh-9' }));
+  const served = await Promise.all([
+    machine.getAccessToken(),
+    machine.handleUnauthorized('access-1'),
+    machine.getAccessToken(),
+  ]);
+  assert.deepEqual(served, ['access-9', 'access-9', 'access-9']);
+  assert.equal(stub.calls.length, 1);
+});
+
+test('AUTH-18: a store that still holds the spent refresh token never recovers — it is not refreshed twice', async () => {
+  const { clock, store, stub, machine, error } = await failedClosed();
+  assert.equal(await captureError(machine.getAccessToken()), error, 'same pair');
+  await store.persist(pairAt(clock, { access_token: 'access-9' })); // still refresh-1
+  assert.equal(await captureError(machine.getAccessToken()), error, 'new access, spent refresh');
+  assert.equal(await captureError(machine.handleUnauthorized('access-1')), error);
+  assert.equal(stub.calls.length, 1);
+});
+
+test('AUTH-18: an unreadable or emptied store keeps the original error', async () => {
+  const clock = fakeClock();
+  let load: () => Promise<TokenPair | null> = () => Promise.resolve(pairAt(clock));
+  const inner = inMemoryTokenStore(pairAt(clock));
+  const machine = createRefreshMachine({
+    clock,
+    store: { load: () => load(), persist: inner.persist, withLock: inner.withLock },
+    refreshHttp: refreshStub(rejected(401)).fn,
+  });
+  await machine.getAccessToken();
+  const error = await captureError(machine.handleUnauthorized('access-1'));
+  load = () => Promise.reject(new Error('EACCES'));
+  assert.equal(await captureError(machine.getAccessToken()), error);
+  load = () => Promise.resolve(null);
+  assert.equal(await captureError(machine.getAccessToken()), error);
 });
 
 // ---------------------------------------------------------------------------------

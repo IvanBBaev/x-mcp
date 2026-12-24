@@ -279,7 +279,7 @@ The `TokenStore` port lives in `core/ports.ts`.
 | `REFRESH` | Single-flight critical section: acquire lock → reload → maybe refresh. Concurrent callers **await the shared promise** instead of entering. |
 | `ADOPTED` | Under lock the on-disk pair differed → adopt it, skip the HTTP refresh → `VALID` (AUTH-3). |
 | `PERSISTING` | Refresh succeeded → write the new pair atomically before use (AUTH-1) → `VALID`. |
-| `FAILED_CLOSED` | Refresh rejected, or stale-lock ambiguity → terminal typed `auth` error (AUTH-5/8). |
+| `FAILED_CLOSED` | Refresh rejected, or stale-lock ambiguity → terminal typed `auth` error (AUTH-5/8) until the store holds a different pair (AUTH-18). |
 
 ```mermaid
 stateDiagram-v2
@@ -295,6 +295,7 @@ stateDiagram-v2
   REFRESH --> FAILED_CLOSED: invalid_grant / stale-lock ambiguity
   ADOPTED --> VALID
   PERSISTING --> VALID: retry triggering request once
+  FAILED_CLOSED --> VALID: store holds a re-authorized pair
   FAILED_CLOSED --> [*]
 ```
 
@@ -312,8 +313,10 @@ stateDiagram-v2
 4. **Refresh HTTP call:** POST the current refresh token to the token endpoint with a
    timeout **strictly below** the 30 s staleness threshold (e.g. 25 s) so a hung refresh
    can never outlive its own lock's staleness window (AUTH-5).
-   - Rejected (`invalid_grant` / 400 / 401) → release lock, `FAILED_CLOSED` (AUTH-8). No
-     retry loop.
+   - Rejected (400 / 401, or another 4xx with an OAuth `error`) → release lock,
+     `FAILED_CLOSED` (AUTH-8). No retry loop.
+   - Not judged (5xx, 408, 429, or a 4xx without an OAuth `error`) → release lock, keep the
+     tokens, throw a retryable error (AUTH-8).
    - `200` → **non-rotating tolerance** (AUTH-6): if the response carries a new
      `refresh_token`, use it; if it omits one, **retain** the old one; if it repeats the
      same value, persist without error. Rotation is observed behavior, never assumed.
