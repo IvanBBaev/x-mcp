@@ -153,14 +153,14 @@ function interceptCounts(mock: MockHttp): void {
 }
 
 /** Register the step-2 search intercept (exactly one — PAGE-5: no auto-pagination). */
-function interceptSearch(mock: MockHttp): void {
+function interceptSearch(mock: MockHttp, maxResults = 100): void {
   mock.pool
     .intercept({
       path: '/2/tweets/search/recent',
       method: 'GET',
       query: {
         query: SEARCH_QUERY,
-        max_results: '100',
+        max_results: String(maxResults),
         sort_order: 'relevancy',
         ...SEARCH_FIELD_PARAMS,
       },
@@ -326,21 +326,33 @@ test('walkthrough C under publish: counts -> search -> client-side ranking -> qu
 test('COST-4/COST-5: a URL in the quote text raises the price to $0.20 and hard mode refuses before spending', async () => {
   const mock = mockHttp();
   interceptCounts(mock);
-  interceptSearch(mock);
+  interceptSearch(mock, 10);
 
-  // Cap sized so steps 1-2 fit comfortably but a $0.20 URL post cannot.
+  // Cap sized so steps 1-2 fit when the search asks for 10 posts (reserved at $0.05),
+  // but neither a 100-post page (reserved at $0.50) nor a $0.20 URL post can.
   const composition = composeFor(mock, {
     X_MCP_POLICY: 'publish',
-    X_MCP_CREDIT_BUDGET: '0.05',
+    X_MCP_CREDIT_BUDGET: '0.10',
     X_MCP_BUDGET_MODE: 'hard',
   });
   const client = await connect(composition);
 
   await call(client, 'x_post_counts_recent', { query: COUNTS_QUERY, granularity: 'day' });
+
+  // The whole requested page is reserved before the call, so the wide search never leaves.
+  const wide = await call(client, 'x_search_recent', {
+    query: SEARCH_QUERY,
+    max_results: 100,
+    sort_order: 'relevancy',
+  });
+  assert.equal(wide.isError, true);
+  assert.equal(textPayload<RenderedError>(wide).error.kind, 'budget');
+  assert.equal(composition.budget.total(), 0.005);
+
   const page = textPayload<Rendered<CompactPage>>(
     await call(client, 'x_search_recent', {
       query: SEARCH_QUERY,
-      max_results: 100,
+      max_results: 10,
       sort_order: 'relevancy',
     }),
   );
@@ -357,7 +369,7 @@ test('COST-4/COST-5: a URL in the quote text raises the price to $0.20 and hard 
   // The refusal quotes the RAISED $0.20 price, not the $0.015 base — that is the whole
   // point of warning before the spend rather than after it.
   assert.match(refusal.error.message, /\$0\.2/);
-  assert.match(refusal.error.message, /credit budget of \$0\.05/);
+  assert.match(refusal.error.message, /credit budget of \$0\.10?/);
   assert.equal(refusal.error.retryable, false);
 
   // COST-5: a refused reservation mutates nothing — the counter is still steps 1 + 2.
