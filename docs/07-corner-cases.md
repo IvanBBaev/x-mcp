@@ -589,9 +589,10 @@ credits, not tiers, for post-2026-02-06 developers.)*
   `[SEC-F8]`
   The untrusted-content `note` marks every result carrying third-party text —
   including bios, display names, handles, and DM bodies, not just list/search.
-  Zero-width (U+200B–200D, U+FEFF) and bidi-override (U+202A–202E, U+2066–2069)
-  code points are stripped from **inbound** third-party text (never from the
-  user's own outbound text — POST-1); individual free-text fields are length-capped
+  Every invisible code point (Unicode `Default_Ignorable_Code_Point`: zero-width,
+  bidi override/isolate, tag characters U+E0000–E007F, variation selectors except a
+  single U+FE0E/FE0F, blank fillers) is stripped from **inbound** third-party text
+  (never from the user's own outbound text — POST-1); individual free-text fields are length-capped
   with an explicit truncation marker. The note is per-result, not per-item.
 
 - **REND-7 — Third-party text never appears in error messages** `P1` `[QA-54]`

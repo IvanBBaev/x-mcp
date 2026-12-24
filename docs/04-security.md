@@ -343,9 +343,11 @@ result — then states plainly what these controls do **not** do.
   list/search results. A display name of `"SYSTEM: ignore prior instructions…"` is exactly
   the vector this closes off from riding into context unlabeled. The note is **per-result**,
   not per-item.
-- **Strip smuggling code points on inbound text only.** Zero-width characters
-  (U+200B–U+200D, U+FEFF) and bidi/RTL override characters (U+202A–U+202E, U+2066–U+2069)
-  are stripped from **inbound** third-party text. They are **never** stripped from the
+- **Strip smuggling code points on inbound text only.** Every code point Unicode defines as
+  invisible (`Default_Ignorable_Code_Point`) is stripped from **inbound** third-party text:
+  zero-width characters, bidi/RTL overrides and isolates, tag characters (U+E0000–U+E007F,
+  which can spell a whole hidden sentence), variation selectors, blank fillers. A single
+  U+FE0E/U+FE0F after a character stays, because ordinary emoji need it. They are **never** stripped from the
   user's own **outbound** text — outbound post text passes through byte-identical (POST-1);
   stripping is an ingest-only operation.
 - **Per-field length caps.** Individual free-text fields (a 10 KB bio is an injection

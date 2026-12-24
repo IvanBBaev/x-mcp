@@ -70,23 +70,28 @@ export const FIELD_CAPS = {
   errorText: 500,
 } as const;
 
-// One character class covering every stripped code point, written entirely with explicit
-// \uXXXX escapes so the source stays legible, ASCII-only, and diff-safe. Grouped by intent
-// (U+ notation avoids embedding any literal invisible/control character in this file):
+// Every stripped code point, written with escapes only so the source stays legible,
+// ASCII-only, and diff-safe (U+ notation avoids embedding any literal invisible character):
 //   U+0000-0008, U+000B, U+000C, U+000E-001F  C0 controls except TAB, LF, CR
 //   U+007F-009F                                DEL and the C1 controls
-//   U+061C                                     Arabic Letter Mark (bidi)
-//   U+200B-200F                                ZWSP, ZWNJ, ZWJ, LRM, RLM
-//   U+2060                                     Word Joiner (invisible)
-//   U+202A-202E                                bidi embeddings/overrides (LRE..RLO)
-//   U+2066-2069                                bidi isolates (LRI, RLI, FSI, PDI)
-//   U+FEFF                                     ZWNBSP / BOM
-// Note: stripping ZWJ (U+200D) can break inbound ZWJ emoji sequences (family/profession
-// emoji) in third-party names/bios -- an accepted trade-off, because that same joiner is
-// exactly what an attacker uses to hide characters. Outbound user text keeps its ZWJ.
+//   U+FFF9-FFFB                                interlinear annotation controls
+//   \p{Default_Ignorable_Code_Point}           everything Unicode defines as invisible:
+//     zero-width (U+200B-200F), bidi embeddings/overrides/isolates (U+202A-202E,
+//     U+2066-2069), Arabic Letter Mark, Word Joiner and invisible math operators
+//     (U+2060-2064), BOM, soft hyphen, blank Hangul fillers, variation selectors, and the
+//     tag characters U+E0000-E007F, which spell out whole hidden ASCII sentences.
+// U+FE0E/FE0F (text/emoji presentation) are kept, because ordinary emoji carry them, but only
+// one in a row: a run of selectors renders as nothing and is a channel for hidden bits.
+// Note: stripping ZWJ (U+200D) breaks inbound ZWJ emoji sequences (family/profession emoji)
+// and stripping tag characters turns the England/Scotland/Wales flags into a black flag -- an
+// accepted trade-off, because those same characters are exactly what an attacker uses to hide
+// text. Outbound user text keeps them.
 const STRIP_RE =
   // eslint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2060\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFF9-\uFFFB]|(?![\uFE0E\uFE0F])\p{Default_Ignorable_Code_Point}/gu;
+
+/** Runs only after {@link STRIP_RE}, which may have joined two selectors into one run. */
+const SELECTOR_RUN_RE = /([\uFE0E\uFE0F])[\uFE0E\uFE0F]+/g;
 
 /**
  * Sanitize one field of inbound third-party text (REND-6). Strips invisible/format and
@@ -95,7 +100,7 @@ const STRIP_RE =
  */
 export function sanitizeText(input: string, opts: SanitizeOptions = {}): string {
   const max = opts.maxLength ?? DEFAULT_MAX_LENGTH;
-  const stripped = input.replace(STRIP_RE, '');
+  const stripped = input.replace(STRIP_RE, '').replace(SELECTOR_RUN_RE, '$1');
   return capLength(stripped, max);
 }
 

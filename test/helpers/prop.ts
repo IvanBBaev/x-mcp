@@ -5,19 +5,21 @@
 // FORBIDDEN_OUTPUT_RE below is an independent restatement of the sanitization CONTRACT
 // (docs/02 §5.2, REND-6): the code points that may never reach an agent -- C0 controls
 // except tab/LF/CR, DEL + C1 controls, the Arabic Letter Mark, zero-width characters
-// (ZWSP/ZWNJ/ZWJ + the LRM/RLM marks), the Word Joiner, bidi embeddings/overrides, bidi
-// isolates, and the BOM. It is written out here from the docs, not imported from
-// src/core/sanitize.ts, so a drift that weakens the implementation's strip set fails
-// these tests instead of silently weakening the oracle with it. Everything is spelled
-// with explicit \uXXXX escapes (same rule as sanitize.ts) so this file stays ASCII-only
-// and diff-safe.
+// (ZWSP/ZWNJ/ZWJ + the LRM/RLM marks), the Word Joiner and invisible operators, bidi
+// embeddings/overrides, bidi isolates, the BOM, soft hyphen, blank fillers, annotation
+// controls, tag characters, and variation selectors other than a single FE0E/FE0F. It is
+// written out here from the docs, not imported from src/core/sanitize.ts, so a drift that
+// weakens the implementation's strip set fails these tests instead of silently weakening
+// the oracle with it. Everything is spelled with explicit \uXXXX escapes (same rule as
+// sanitize.ts) so this file stays ASCII-only and diff-safe.
 
 import fc from 'fast-check';
 
 /** Matches any code point the docs/02 §5.2 contract says must never survive sanitization. */
 export const FORBIDDEN_OUTPUT_RE =
-  // eslint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2060\u202a-\u202e\u2066-\u2069\ufeff]/;
+  // The class lists single code points on purpose, combining ones included.
+  // eslint-disable-next-line no-control-regex, no-misleading-character-class
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2060-\u206f\u202a-\u202e\ufeff\u00ad\u034f\u115f\u1160\u3164\uffa0\u180b-\u180f\ufe00-\ufe0d\ufff9-\ufffb\u{e0000}-\u{e0fff}]|[\ufe0e\ufe0f]{2}/u;
 
 // A concrete pool of the nastiest members of that set, so generated inputs actually
 // exercise the strip (uniform full-unicode draws almost never hit these code points).
@@ -47,6 +49,13 @@ const DANGEROUS_CHARS = [
   '\u2068', // FSI
   '\u2069', // PDI
   '\ufeff', // BOM / ZWNBSP
+  '\u00ad', // soft hyphen
+  '\u2063', // invisible separator
+  '\u3164', // Hangul filler
+  '\ufe01', // variation selector-2
+  '\ufe0f', // emoji presentation selector -- legitimate alone, stripped in runs
+  '\u{e0041}', // tag latin capital letter A
+  '\u{e0100}', // variation selector-17
 ];
 
 /**
