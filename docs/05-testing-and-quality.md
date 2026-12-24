@@ -396,7 +396,7 @@ the quick start pins an exact version or `~0.N` during 0.x, and `x-mcp-ai@^1` on
 1.0.0 exists, with an explicit sentence that an unpinned `npx -y x-mcp-ai` means
 silent upgrades on every client cold-start. Pins are dropped at 1.0.0 (1.x floats).
 In effect since `0.8.0` (the first publish, 2026-08-25): the README quick start pins
-`x-mcp-ai@0.8.0`.
+`x-mcp-ai@0.9.0`.
 
 **"Where are the logs?"** — a fatal startup error emits one plain-text (not JSON)
 `x-mcp-ai: fatal: <reason>` line to stderr and exits non-zero immediately (CFG-5,

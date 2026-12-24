@@ -8,6 +8,13 @@ development chronology lives in `WORKLOG.md`.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
+The first release since 0.8.0: 49 tools, up from 41. There is no recorded run against the live
+X API yet: responses are tested against hand-written fixtures whose shape is checked against X's
+published OpenAPI document. In-session sign-in and write confirmation have not been verified in
+a real client.
+
 ### Upgrading from 0.8.0
 
 What an existing setup will notice without changing any setting:

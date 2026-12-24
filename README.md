@@ -14,7 +14,7 @@ a curated set of **typed tools**, gated by a two-axis policy model and aware of 
 pay-per-use pricing so an agent can never quietly overspend.
 
 > **Status: pre-1.0, under active development, published on npm as
-> [`x-mcp-ai`](https://www.npmjs.com/package/x-mcp-ai)** (currently `0.8.0`, published from
+> [`x-mcp-ai`](https://www.npmjs.com/package/x-mcp-ai)** (currently `0.9.0`, published from
 > CI with npm provenance). Pin an exact version while the project is on `0.x`
 > ([Setup](#setup)). **49 tools across 12 packages** are registered today; the full designed
 > surface lives in [`docs/03-tool-catalog.md`](docs/03-tool-catalog.md) and has landed
@@ -109,7 +109,7 @@ The recommended install is the published package, pinned to an exact version whi
 project is on `0.x` — nothing to clone or build:
 
 ```bash
-npx -y x-mcp-ai@0.8.0 doctor   # sanity check; makes no billable calls
+npx -y x-mcp-ai@0.9.0 doctor   # sanity check; makes no billable calls
 ```
 
 Then point your MCP client at it:
@@ -120,7 +120,7 @@ Then point your MCP client at it:
   "mcpServers": {
     "x": {
       "command": "npx",
-      "args": ["-y", "x-mcp-ai@0.8.0"],
+      "args": ["-y", "x-mcp-ai@0.9.0"],
       "env": {
         "X_MCP_AUTH_MODE": "oauth2",
         "X_MCP_CLIENT_ID": "your-oauth2-client-id",
@@ -139,7 +139,7 @@ Running from a local checkout instead? Use `"command": "node"` with
 Claude Code from the CLI:
 
 ```bash
-claude mcp add x --env X_MCP_POLICY=read-only -- npx -y x-mcp-ai@0.8.0
+claude mcp add x --env X_MCP_POLICY=read-only -- npx -y x-mcp-ai@0.9.0
 ```
 
 Claude Desktop can also install it as a **one-click extension** (`.mcpb` bundle): the server
@@ -147,7 +147,7 @@ and its production dependencies in one file, settings in the Extensions UI inste
 config, the client secret and bearer token stored as sensitive fields. Release builds attach
 `x-mcp-ai-<version>.mcpb` to the GitHub release (from the next tag on); `npm run bundle`
 builds the same file from a checkout. OAuth 2.0 still needs a one-time
-`npx -y x-mcp-ai@0.8.0 authorize` in a terminal — see
+`npx -y x-mcp-ai@0.9.0 authorize` in a terminal — see
 [`docs/10-operator-guide.md`](docs/10-operator-guide.md) §4.1.
 
 **Per-client instructions** — Claude Desktop, Claude Code, VS Code (`.vscode/mcp.json`),

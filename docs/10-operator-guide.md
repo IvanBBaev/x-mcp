@@ -24,8 +24,8 @@ itself authenticated.
 
 ## 2. Install
 
-> **Published on npm as `x-mcp-ai`** (currently `0.8.0`, released from CI with npm
-> provenance). The fastest install is `npx -y x-mcp-ai@0.8.0` — pin the exact version while
+> **Published on npm as `x-mcp-ai`** (currently `0.9.0`, released from CI with npm
+> provenance). The fastest install is `npx -y x-mcp-ai@0.9.0` — pin the exact version while
 > the project is on `0.x`, because an unpinned `npx -y x-mcp-ai` fetches the newest publish
 > on every cold start. Installing from the repository remains supported for development.
 
@@ -33,7 +33,7 @@ Nothing to clone or build — `npx` fetches the pinned version on first spawn. S
 no API calls and no billing:
 
 ```bash
-npx -y x-mcp-ai@0.8.0 doctor
+npx -y x-mcp-ai@0.9.0 doctor
 ```
 
 Four equivalent ways to invoke the server — pick one and use it consistently in
@@ -41,7 +41,7 @@ your client config:
 
 | Invocation | When to use |
 |---|---|
-| `npx -y x-mcp-ai@0.8.0` | Recommended. No checkout, no build, pinned version. |
+| `npx -y x-mcp-ai@0.9.0` | Recommended. No checkout, no build, pinned version. |
 | `node /abs/path/to/x-mcp/build/src/index.js` | Local checkout. Fewest moving parts, no npm resolution at spawn time. |
 | `node /abs/path/to/x-mcp/bin/x-mcp-ai.cjs` | Local checkout through the packaged launcher (adds the Node-version guard). |
 | `npx /abs/path/to/x-mcp` | Resolves the `bin` entry from the local checkout; slower to start. |
@@ -155,7 +155,7 @@ Windows: `%APPDATA%\Claude\claude_desktop_config.json`.
   "mcpServers": {
     "x": {
       "command": "npx",
-      "args": ["-y", "x-mcp-ai@0.8.0"],
+      "args": ["-y", "x-mcp-ai@0.9.0"],
       "env": {
         "X_MCP_AUTH_MODE": "oauth2",
         "X_MCP_CLIENT_ID": "your-oauth2-client-id",
@@ -198,7 +198,7 @@ production dependencies, so nothing is fetched at spawn time.
    keychain* left empty, both sides use the default token file:
 
    ```bash
-   X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=your-oauth2-client-id npx -y x-mcp-ai@0.8.0 authorize
+   X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=your-oauth2-client-id npx -y x-mcp-ai@0.9.0 authorize
    ```
 
    App-only mode needs only the bearer token and no `authorize`.
@@ -217,7 +217,7 @@ claude mcp add x \
   --env X_MCP_POLICY=read-only \
   --env X_MCP_CREDIT_BUDGET=5.00 \
   --env X_MCP_BUDGET_MODE=hard \
-  -- npx -y x-mcp-ai@0.8.0
+  -- npx -y x-mcp-ai@0.9.0
 ```
 
 Everything after `--` is the command line to spawn. Use `--scope project` to write a
@@ -231,7 +231,7 @@ Project-scoped `.mcp.json` has the same shape as the Claude Desktop file:
   "mcpServers": {
     "x": {
       "command": "npx",
-      "args": ["-y", "x-mcp-ai@0.8.0"],
+      "args": ["-y", "x-mcp-ai@0.9.0"],
       "env": { "X_MCP_POLICY": "read-only" }
     }
   }
@@ -259,7 +259,7 @@ and an explicit transport `type`, and can prompt for secrets via `inputs`:
     "x": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "x-mcp-ai@0.8.0"],
+      "args": ["-y", "x-mcp-ai@0.9.0"],
       "env": {
         "X_MCP_AUTH_MODE": "oauth2",
         "X_MCP_CLIENT_ID": "${input:x-client-id}",
@@ -281,7 +281,7 @@ and an explicit transport `type`, and can prompt for secrets via `inputs`:
   "mcpServers": {
     "x": {
       "command": "npx",
-      "args": ["-y", "x-mcp-ai@0.8.0"],
+      "args": ["-y", "x-mcp-ai@0.9.0"],
       "env": {
         "X_MCP_AUTH_MODE": "oauth2",
         "X_MCP_CLIENT_ID": "your-oauth2-client-id",
