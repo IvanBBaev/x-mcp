@@ -47,12 +47,12 @@ export function createPolicyGate(policy: ResolvedPolicy, hideDenied: boolean): P
  * refuses locally before sending its first request (MEDIA-5's path battery): the registry
  * calls `release`, which settles the held reservation to $0. The registry's post-handler `reserve` becomes a read-back here.
  *
- * SETTLEMENT (COST-3): the check-time reservation prices ONE resource, because how many
- * the response will carry is unknowable before it arrives. When the handler reports a real
- * count, `reserve` settles the held reservation to `unit price × units` — a refund for a
- * page shorter than asked for, a top-up for a full one. `settle` never throws, so a hard-mode
- * budget that the settled price pushes past the cap reports a warning rather than failing a
- * call whose resources the platform has already delivered (the money is spent either way).
+ * SETTLEMENT (COST-3): the check-time reservation prices the MOST resources the call can
+ * return (a full page, a whole batch), so `hard` mode refuses before a page that could cross
+ * the cap, not after it. When the handler reports a real count, `reserve` settles the held
+ * reservation to `unit price × units`, which refunds a page shorter than asked for. `settle`
+ * never throws: should X ever return more than was asked for, the call whose resources were
+ * already delivered reports a warning rather than failing (the money is spent either way).
  *
  * PERSISTED LEDGER (Q15, docs/07 §21): when the operator configured one, every charge also
  * goes through the daily/monthly ledger, in the same synchronous step. Order matters for

@@ -39,6 +39,7 @@ import {
   makePorts,
   mockHttp,
 } from '../helpers/index.js';
+import { reservation } from '../helpers/cost.js';
 
 /** Build a ToolContext whose `http` is the real client over the offline mock dispatcher. */
 function makeCtx(http: ReturnType<typeof mockHttp>): ToolContext {
@@ -81,10 +82,13 @@ test('searchTools registers both P1 read:content tools with the expected axes', 
     searchTools.map((t) => t.name),
     ['x_search_recent', 'x_post_counts_recent', 'x_news_search', 'x_news_get'],
   );
-  for (const tool of [xSearchRecent, xPostCountsRecent]) {
+  for (const [tool, units] of [
+    [xSearchRecent, 10],
+    [xPostCountsRecent, 1],
+  ] as const) {
     assert.equal(tool.policy, 'read:content');
     assert.equal(tool.availability, 'app+user');
-    assert.equal(tool.cost, 'r:post');
+    assert.deepEqual(reservation(tool), ['r:post', units]);
     assert.equal(tool.phase, 1);
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.openWorldHint, true);
@@ -609,12 +613,15 @@ interface NewsPageResult {
 }
 
 test('Q11: both news tools are P3 app+user read:content reads, billed as r:post, no credential marker', () => {
-  for (const tool of [xNewsSearch, xNewsGet]) {
+  for (const [tool, units] of [
+    [xNewsSearch, 10],
+    [xNewsGet, 1],
+  ] as const) {
     assert.equal(tool.policy, 'read:content');
     // Both endpoints accept an app-only bearer or a user token (docs.x.com news intro).
     assert.equal(tool.availability, 'app+user');
     assert.equal(tool.credential, undefined);
-    assert.equal(tool.cost, 'r:post');
+    assert.deepEqual(reservation(tool), ['r:post', units]);
     assert.equal(tool.phase, 3);
     assert.deepEqual([...tool.scopes], ['tweet.read', 'users.read']);
     assert.equal(tool.annotations.readOnlyHint, true);

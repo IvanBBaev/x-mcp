@@ -35,6 +35,8 @@ import { defineTool } from '../core/tooldef.js';
 import type { ToolContext, ToolOutput, ToolPreview, XApiRequest } from '../core/tooldef.js';
 import type { ResolveCache } from '../core/resolve.js';
 import { validationError, XError } from '../core/errors.js';
+import { PAGE_DEFAULTS, pageCost } from '../core/pagecost.js';
+import type { PageSpec } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
 import { billableUnits, renderDmPage } from '../core/render.js';
 import type { RawDmEvent, RawListResponse } from '../core/render.js';
@@ -116,6 +118,9 @@ interface PreparedDmRequest {
   readonly params: { readonly maxResults?: number; readonly paginationToken?: string };
   readonly notes: readonly string[];
 }
+
+/** Every DM read pages alike; X documents 100 as the default size. */
+const DM_PAGE: PageSpec = { bounds: PAGE_BOUNDS.dm, fallback: PAGE_DEFAULTS.dm };
 
 /**
  * Normalize the shared inputs: clamp `max_results` into the DM window (PAGE-3) and bridge
@@ -222,7 +227,7 @@ export const xDmEventsList = defineTool({
   policy: 'read:dm',
   availability: 'user-only',
   scopes: ['dm.read', 'tweet.read', 'users.read'],
-  cost: 'r:dm',
+  cost: (input) => pageCost('r:dm', input, DM_PAGE),
   annotations: { title: 'List DM events', readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: eventsListInput,
@@ -256,7 +261,7 @@ export const xDmConversationEventsList = defineTool({
   policy: 'read:dm',
   availability: 'user-only',
   scopes: ['dm.read', 'tweet.read', 'users.read'],
-  cost: 'r:dm',
+  cost: (input) => pageCost('r:dm', input, DM_PAGE),
   annotations: {
     title: 'List DM events in a conversation',
     readOnlyHint: true,
@@ -295,7 +300,7 @@ export const xDmParticipantEventsList = defineTool({
   policy: 'read:dm',
   availability: 'user-only',
   scopes: ['dm.read', 'tweet.read', 'users.read'],
-  cost: 'r:dm',
+  cost: (input) => pageCost('r:dm', input, DM_PAGE),
   annotations: {
     title: 'List DM events with a participant',
     readOnlyHint: true,

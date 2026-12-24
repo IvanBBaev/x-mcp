@@ -30,6 +30,7 @@ import { UNTRUSTED_CONTENT_NOTE } from '../../src/core/render.js';
 import type { RawListResponse, RawTweet } from '../../src/core/render.js';
 
 import { makePorts, mockHttp, loadFixture } from '../helpers/index.js';
+import { reservation } from '../helpers/cost.js';
 import type { MockHttp } from '../helpers/index.js';
 
 // The exact field/expansion query the endpoint sends alongside `ids`. Pinned here so the
@@ -73,7 +74,8 @@ test('registry array exposes the post tools', () => {
   assert.equal(xPostGet.name, 'x_post_get');
   assert.equal(xPostGet.policy, 'read:content');
   assert.equal(xPostGet.availability, 'app+user');
-  assert.equal(xPostGet.cost, 'r:post');
+  // COST-3: one resource per DISTINCT post asked for.
+  assert.deepEqual(reservation(xPostGet, { ids: ['20', '21', '20'] }), ['r:post', 2]);
   assert.deepEqual([...xPostGet.scopes], ['tweet.read', 'users.read']);
   assert.equal(xPostGet.annotations.readOnlyHint, true);
   assert.equal(xPostGet.annotations.openWorldHint, true);
@@ -1677,8 +1679,8 @@ test('POST-12: the dry-run preview carries each post’s media and made_with_ai'
 });
 
 test('COST-4: the cost resolver never throws on an empty/partial input (docs-gen costClass probe)', () => {
-  // scripts/docs-gen.mjs's costClass() calls tool.cost({}) at doc-check time; the resolver
-  // must degrade to a zero-cost estimate instead of throwing on a missing `posts` field.
+  // scripts/docs-gen.mjs's costClass() calls the resolver without a `posts` field at
+  // doc-check time; it must degrade to a zero-cost estimate instead of throwing.
   const spec = xThreadCreate.cost;
   assert.ok(typeof spec === 'function', 'x_thread_create cost must be an input-dependent resolver');
   const result = spec({} as unknown as { posts: string[] });
@@ -1731,7 +1733,7 @@ test('ART-5 / COST-4: a URL in the article title or any block counts the draft a
     assert.match(cost.note ?? '', /\$0\.20.*\$0\.015/);
   }
 
-  // A partial input (scripts/docs-gen.mjs costClass() calls cost({})) never throws.
+  // A partial input (scripts/docs-gen.mjs costClass() passes none of its fields) never throws.
   assert.deepEqual(priced({}), { class: 'w:post' });
 });
 

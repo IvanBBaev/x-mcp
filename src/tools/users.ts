@@ -11,6 +11,7 @@ import { defineTool } from '../core/tooldef.js';
 import { capRawMaxResults, rawSummary, renderUsers, withUntrustedNote } from '../core/render.js';
 import type { RawListResponse, RawUser } from '../core/render.js';
 import type { BatchResult, CompactUser, Missing } from '../core/render-shapes.js';
+import { batchCost } from '../core/pagecost.js';
 import { classifyUserRef } from '../core/resolve.js';
 import { getMe, getUsersByIds, getUsersByUsernames } from '../api/endpoints/users.js';
 
@@ -24,7 +25,12 @@ export const xUserGet = defineTool({
   policy: 'read:user',
   availability: 'app+user',
   scopes: ['users.read'],
-  cost: 'r:user',
+  // `me` is one lookup however often it is named; every id and handle can return a record.
+  cost: (input) => {
+    const refs = input.users.map(classifyUserRef);
+    const named = refs.filter((ref) => ref.kind === 'id' || ref.kind === 'handle').length;
+    return batchCost('r:user', named + (named < refs.length ? 1 : 0));
+  },
   annotations: { title: 'Get users', readOnlyHint: true, openWorldHint: true },
   phase: 1,
   input: z

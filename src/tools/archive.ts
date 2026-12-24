@@ -16,6 +16,7 @@ import { z } from 'zod';
 
 import { defineTool } from '../core/tooldef.js';
 import { COUNTS_ARCHIVE_USD } from '../core/budget.js';
+import { PAGE_DEFAULTS, pageCost } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
 import { billableUnits, rawMaxResults, rawSummary, renderPostPage, toIso } from '../core/render.js';
 import { normalizeTimeBounds } from '../core/timebounds.js';
@@ -99,7 +100,11 @@ export const xSearchArchive = defineTool({
   policy: 'read:content',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read'],
-  cost: 'r:post',
+  cost: (input) =>
+    pageCost('r:post', input, {
+      bounds: PAGE_BOUNDS.searchArchive,
+      fallback: PAGE_DEFAULTS.search,
+    }),
   annotations: { title: 'Search the full archive', readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: searchInput,

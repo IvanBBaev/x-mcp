@@ -31,6 +31,7 @@ import {
   makePorts,
   mockHttp,
 } from '../helpers/index.js';
+import { reservation } from '../helpers/cost.js';
 
 /** Build a ToolContext whose `http` is the real client over the offline mock dispatcher. */
 function makeCtx(http: ReturnType<typeof mockHttp>): ToolContext {
@@ -81,9 +82,9 @@ test('archiveTools exposes both P3 read:content tools with the expected axes (re
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.openWorldHint, true);
   }
-  // x_search_archive stays a flat r:post class; x_post_counts_archive now prices per call
+  // x_search_archive reserves a full r:post page (COST-3); x_post_counts_archive now prices per call
   // (Counts: All, $0.010 — docs/01 App. B), so its cost is a resolver instead.
-  assert.equal(xSearchArchive.cost, 'r:post');
+  assert.deepEqual(reservation(xSearchArchive, { query: 'x' }), ['r:post', 10]);
   assert.equal(typeof xPostCountsArchive.cost, 'function');
   assert.deepEqual([...xSearchArchive.scopes], ['tweet.read', 'users.read']);
   assert.deepEqual([...xPostCountsArchive.scopes], ['tweet.read']);

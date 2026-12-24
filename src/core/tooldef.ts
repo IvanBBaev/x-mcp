@@ -230,10 +230,10 @@ export interface CostEstimate {
   readonly class: CostClass;
   readonly usd?: number;
   /**
-   * Resource multiplier for the class price (default 1). The registry sets it from
-   * {@link ToolOutput.units} when it settles the reservation; a pre-call estimate leaves it
-   * unset, because how many resources a read will return is not knowable before the
-   * response. A `usd` override is an ABSOLUTE per-call price (COST-4) and is therefore
+   * Resource multiplier for the class price (default 1). A pre-call estimate sets it to the
+   * MOST resources the call can return (core/pagecost), because that estimate is all `hard`
+   * mode holds back; the registry then replaces it with {@link ToolOutput.units} when it
+   * settles the reservation. A `usd` override is an ABSOLUTE per-call price (COST-4) and is therefore
    * never multiplied.
    */
   readonly units?: number;

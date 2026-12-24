@@ -339,6 +339,10 @@ credit balance. Hitting it returns a `billing` error with `platform_title:
 
 Properties worth knowing before you rely on it:
 
+- **A page is reserved in full.** A list or search call holds `max_results` × the unit price
+  before it runs, and what X does not return is refunded afterwards. Near a `hard` cap, a
+  large page can therefore be refused although it would have come back short: ask for a
+  smaller `max_results`.
 - **Per-process and advisory.** The counter lives in memory, starts at 0 on every server
   start, and never seeds itself from an X usage API. Restarting the client resets it — use
   the persisted daily/monthly caps below when a restart must not reset the guardrail.

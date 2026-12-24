@@ -42,11 +42,12 @@ import {
   USER_INTERACTION_CREATE_USD,
 } from '../core/budget.js';
 import { apiError } from '../core/errors.js';
+import { PAGE_DEFAULTS, pageCost, pageSize } from '../core/pagecost.js';
+import type { PageSizeInput, PageSpec } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
 import {
   billableUnits,
   buildPage,
-  rawMaxResults,
   postUrl,
   rawSummary,
   renderMissing,
@@ -269,22 +270,29 @@ interface PreparedPage {
   readonly notes: readonly string[];
 }
 
+/** X documents no default page size for the bookmark reads, so the tools always send one. */
+const BOOKMARKS_PAGE: PageSpec = {
+  bounds: PAGE_BOUNDS.engagementList,
+  fallback: PAGE_DEFAULTS.bookmarks,
+};
+const FOLDERS_PAGE: PageSpec = {
+  bounds: PAGE_BOUNDS.engagementList,
+  fallback: PAGE_DEFAULTS.bookmarkFolders,
+};
+
 /**
  * Normalize the paging inputs: clamp `max_results` into the 1-100 window (PAGE-3) — or cap
  * it at the raw ceiling for `raw: true` reads (REND-10) — and bridge `page_token` to the v2
  * `pagination_token` request cursor verbatim (PAGE-1). Runs before any HTTP, including the
  * `me` resolution, so bad input spends nothing.
  */
-function preparePage(input: {
-  readonly max_results?: number | undefined;
-  readonly page_token?: string | undefined;
-  readonly raw?: boolean | undefined;
-}): PreparedPage {
+function preparePage(
+  input: PageSizeInput & { readonly page_token?: string | undefined },
+  page: PageSpec,
+): PreparedPage {
   const clamp =
-    input.max_results !== undefined
-      ? clampMaxResults(input.max_results, PAGE_BOUNDS.engagementList)
-      : undefined;
-  const maxResults = input.raw === true ? rawMaxResults(clamp?.value) : clamp?.value;
+    input.max_results !== undefined ? clampMaxResults(input.max_results, page.bounds) : undefined;
+  const maxResults = pageSize(input, page);
   const paginationToken = toCursor(input.page_token);
 
   const notes: string[] = [];
@@ -292,7 +300,7 @@ function preparePage(input: {
 
   return {
     params: {
-      ...(maxResults !== undefined ? { maxResults } : {}),
+      maxResults,
       ...(paginationToken !== undefined ? { paginationToken } : {}),
     },
     notes,
@@ -340,12 +348,12 @@ export const xBookmarksList = defineTool({
   policy: 'read:content',
   availability: 'user-only',
   scopes: ['tweet.read', 'users.read', 'bookmark.read'],
-  cost: 'owned',
+  cost: (input) => pageCost('owned', input, BOOKMARKS_PAGE),
   annotations: { title: 'List own bookmarks', readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: bookmarksListInput,
   handler: async (input, ctx) => {
-    const prepared = preparePage(input);
+    const prepared = preparePage(input, BOOKMARKS_PAGE);
     const userId = await resolveSelfId(
       ctx,
       'the bookmarks endpoint cannot be addressed; nothing was read.',
@@ -412,12 +420,12 @@ export const xBookmarkFoldersList = defineTool({
   availability: 'user-only',
   scopes: ['users.read', 'bookmark.read'],
   // No pricing row for the folder reads (fetched 2026-11-20): conservative per-resource rate.
-  cost: 'r:list',
+  cost: (input) => pageCost('r:list', input, FOLDERS_PAGE),
   annotations: { title: 'List own bookmark folders', readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: z.object(folderPageFields).strict(),
   handler: async (input, ctx) => {
-    const prepared = preparePage(input);
+    const prepared = preparePage(input, FOLDERS_PAGE);
     const userId = await resolveSelfId(
       ctx,
       'the bookmark folders endpoint cannot be addressed; nothing was read.',
@@ -452,7 +460,7 @@ export const xBookmarkFolderPosts = defineTool({
   availability: 'user-only',
   scopes: ['tweet.read', 'users.read', 'bookmark.read'],
   // No pricing row (fetched 2026-11-20): billed at the "Posts: Read" per-resource rate.
-  cost: 'r:post',
+  cost: (input) => pageCost('r:post', input, FOLDERS_PAGE),
   annotations: {
     title: 'List posts in a bookmark folder',
     readOnlyHint: true,
@@ -461,7 +469,7 @@ export const xBookmarkFolderPosts = defineTool({
   phase: 3,
   input: folderPostsInput,
   handler: async (input, ctx) => {
-    const prepared = preparePage(input);
+    const prepared = preparePage(input, FOLDERS_PAGE);
     const userId = await resolveSelfId(
       ctx,
       'the bookmark folder endpoint cannot be addressed; nothing was read.',

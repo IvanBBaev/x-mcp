@@ -37,6 +37,7 @@ import {
 } from '../../src/tools/graph.js';
 
 import { loadFixture, makePorts, mockHttp } from '../helpers/index.js';
+import { reservation } from '../helpers/cost.js';
 import type { MockHttp } from '../helpers/index.js';
 
 /** The wrapper shape of the error fixtures under test/fixtures/errors/. */
@@ -153,15 +154,18 @@ test('graphTools exposes the six graph tools with the catalog axes (MCP-4/COST-3
     assert.equal(tool.annotations.readOnlyHint, true);
   }
   assert.equal(xFollowersList.policy, 'read:social-graph');
-  assert.equal(xFollowersList.cost, 'r:follows');
+  assert.deepEqual(reservation(xFollowersList, { user: '12', max_results: 1000 }), [
+    'r:follows',
+    1000,
+  ]);
   assert.equal(xFollowingList.policy, 'read:social-graph');
-  assert.equal(xFollowingList.cost, 'r:follows');
+  assert.deepEqual(reservation(xFollowingList, { user: '12' }), ['r:follows', 100]);
   assert.deepEqual([...xFollowersList.scopes], ['tweet.read', 'users.read', 'follows.read']);
   assert.deepEqual([...xFollowingList.scopes], ['tweet.read', 'users.read', 'follows.read']);
   // COST-3: x_user_search registers by default at the paid r:user cost class — the
   // registry's budget pipeline meters it per call instead of hiding the tool.
   assert.equal(xUserSearch.policy, 'read:user');
-  assert.equal(xUserSearch.cost, 'r:user');
+  assert.deepEqual(reservation(xUserSearch, { query: 'nasa' }), ['r:user', 100]);
   assert.deepEqual([...xUserSearch.scopes], ['tweet.read', 'users.read']);
 });
 
@@ -443,7 +447,11 @@ test('x_followers_list: ONE GET renders a compact user page (PAGE-5/REND-6)', as
   // PAGE-5: exactly one page request per call — the single interceptor plus assertDone
   // proves the handler never auto-paginated toward the returned next_token.
   mock.pool
-    .intercept({ path: '/2/users/12/followers', method: 'GET', query: USERS_PROJECTION })
+    .intercept({
+      path: '/2/users/12/followers',
+      method: 'GET',
+      query: { ...USERS_PROJECTION, max_results: '100' },
+    })
     .reply(200, loadFixture<RawListResponse<RawUser>>('graph/followers-page.json'));
 
   const out = await xFollowersList.handler({ user: '12' }, contextFor(mock));
@@ -512,7 +520,7 @@ test('PAGE-1/PAGE-4/REND-1: page_token rides verbatim as pagination_token; the e
     .intercept({
       path: '/2/users/12/followers',
       method: 'GET',
-      query: { ...USERS_PROJECTION, pagination_token: 'graph-cursor-7' },
+      query: { ...USERS_PROJECTION, pagination_token: 'graph-cursor-7', max_results: '100' },
     })
     .reply(200, loadFixture<RawListResponse<RawUser>>('graph/followers-empty.json'));
 
@@ -532,7 +540,11 @@ test('PAGE-1/PAGE-4/REND-1: page_token rides verbatim as pagination_token; the e
 test('REND-5: a degraded follower entry keeps its id and renders an empty handle', async () => {
   const mock = mockHttp();
   mock.pool
-    .intercept({ path: '/2/users/12/followers', method: 'GET', query: USERS_PROJECTION })
+    .intercept({
+      path: '/2/users/12/followers',
+      method: 'GET',
+      query: { ...USERS_PROJECTION, max_results: '100' },
+    })
     .reply(200, loadFixture<RawListResponse<RawUser>>('graph/followers-degraded.json'));
 
   const out = await xFollowersList.handler({ user: '12' }, contextFor(mock));
@@ -547,7 +559,11 @@ test('REND-8: x_followers_list resolves "me" via GET /2/users/me', async () => {
   const mock = mockHttp();
   interceptMe(mock);
   mock.pool
-    .intercept({ path: '/2/users/9/followers', method: 'GET', query: USERS_PROJECTION })
+    .intercept({
+      path: '/2/users/9/followers',
+      method: 'GET',
+      query: { ...USERS_PROJECTION, max_results: '100' },
+    })
     .reply(200, loadFixture<RawListResponse<RawUser>>('graph/followers-empty.json'));
 
   const out = await xFollowersList.handler({ user: 'me' }, contextFor(mock));
@@ -562,7 +578,11 @@ test('REND-8: a handle list user resolves via the username lookup; an unknown on
     .intercept({ path: '/2/users/by/username/BillGates', method: 'GET', query: USERS_PROJECTION })
     .reply(200, loadFixture<RawSingleResponse<RawUser>>('users/handle-lookup-hit.json'));
   mock.pool
-    .intercept({ path: '/2/users/50393960/following', method: 'GET', query: USERS_PROJECTION })
+    .intercept({
+      path: '/2/users/50393960/following',
+      method: 'GET',
+      query: { ...USERS_PROJECTION, max_results: '100' },
+    })
     .reply(200, loadFixture<RawListResponse<RawUser>>('graph/followers-empty.json'));
   const out = await xFollowingList.handler({ user: '@BillGates' }, contextFor(mock));
   assert.equal((out.data as CompactPageResult).result_count, 0);
@@ -642,7 +662,7 @@ test('x_user_search: one GET renders a compact user page (REND-6/COST-3)', async
     .intercept({
       path: '/2/users/search',
       method: 'GET',
-      query: { query: 'space agency', ...USERS_PROJECTION },
+      query: { query: 'space agency', ...USERS_PROJECTION, max_results: '100' },
     })
     .reply(200, loadFixture<RawListResponse<RawUser>>('graph/user-search-page.json'));
 
@@ -815,7 +835,11 @@ test('followers of a nonexistent user surface a typed not-found error', async ()
   const fx = loadFixture<ErrorFixture>('errors/404-not-found.json');
   const mock = mockHttp();
   mock.pool
-    .intercept({ path: '/2/users/404404/followers', method: 'GET', query: USERS_PROJECTION })
+    .intercept({
+      path: '/2/users/404404/followers',
+      method: 'GET',
+      query: { ...USERS_PROJECTION, max_results: '100' },
+    })
     .reply(fx.status, fx.body as Record<string, unknown>, { headers: fx.headers });
 
   await assert.rejects(

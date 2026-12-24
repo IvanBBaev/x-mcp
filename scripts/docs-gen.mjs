@@ -218,7 +218,7 @@ async function derivePackages(toolNames) {
 function costClass(tool) {
   if (typeof tool.cost !== 'function') return tool.cost;
   try {
-    const resolved = tool.cost({});
+    const resolved = tool.cost({ ids: [], users: [] });
     return typeof resolved === 'string' ? resolved : resolved.class;
   } catch {
     return 'dynamic';

@@ -46,6 +46,7 @@ import {
 } from '../../src/tools/lists.js';
 
 import { loadFixture, makePorts, mockHttp } from '../helpers/index.js';
+import { reservation } from '../helpers/cost.js';
 import type { MockHttp } from '../helpers/index.js';
 
 /** The wrapper shape of the error fixtures under test/fixtures/errors/. */
@@ -202,9 +203,9 @@ test('listsTools exposes the ten merged list tools with the docs/03 axes (MCP-4)
   // Cost classes per docs/03.
   assert.equal(xListCreate.cost, 'w:list');
   assert.equal(xListGet.cost, 'r:list');
-  assert.equal(xListsOwned.cost, 'owned');
-  assert.equal(xListMembers.cost, 'r:user');
-  assert.equal(xListTimeline.cost, 'r:post');
+  assert.deepEqual(reservation(xListsOwned), ['owned', 100]);
+  assert.deepEqual(reservation(xListMembers, { list: '1', max_results: 7 }), ['r:user', 7]);
+  assert.deepEqual(reservation(xListTimeline, { list: '1' }), ['r:post', 100]);
   for (const tool of [xListUpdate, xListDelete, xListMemberSet, xListFollowSet, xListPinSet]) {
     // Priced flat at List: Manage ($0.005/op, docs/01 App. B) — a resolver, not a class string.
     assert.equal(typeof tool.cost, 'function');

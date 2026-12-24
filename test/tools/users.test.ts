@@ -20,6 +20,7 @@ import type { RawListResponse, RawSingleResponse, RawUser } from '../../src/core
 import type { BatchResult, CompactUser } from '../../src/core/render-shapes.js';
 
 import { fakeRandom, fakeSleep, loadFixture, makePorts, mockHttp } from '../helpers/index.js';
+import { reservation } from '../helpers/cost.js';
 import type { MockHttp } from '../helpers/index.js';
 
 // The `user.fields` projection every user endpoint requests — MUST match the private
@@ -85,7 +86,8 @@ test('x_user_get carries the frozen contract axes', () => {
   assert.equal(xUserGet.name, 'x_user_get');
   assert.equal(xUserGet.policy, 'read:user');
   assert.equal(xUserGet.availability, 'app+user');
-  assert.equal(xUserGet.cost, 'r:user');
+  // COST-3: one resource per account asked for, `me` included.
+  assert.deepEqual(reservation(xUserGet, { users: ['12', '13', '@jack', 'me'] }), ['r:user', 4]);
   assert.deepEqual(xUserGet.scopes, ['users.read']);
   assert.equal(xUserGet.annotations.readOnlyHint, true);
   assert.equal(xUserGet.phase, 1);

@@ -41,6 +41,7 @@ import {
   withUntrustedNote,
 } from '../core/render.js';
 import type { RawSingleResponse } from '../core/render.js';
+import { batchCost } from '../core/pagecost.js';
 import { parsePostId } from '../core/resolve.js';
 import { defineTool } from '../core/tooldef.js';
 import { DRY_RUN_DESC } from './params.js';
@@ -92,7 +93,8 @@ export const xPostGet = defineTool({
   policy: 'read:content',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read'],
-  cost: 'r:post',
+  // One unit per distinct post asked for; the settlement refunds the ones X did not return.
+  cost: (input) => batchCost('r:post', new Set(input.ids.map(parsePostId)).size),
   annotations: { title: TITLE, readOnlyHint: true, openWorldHint: true },
   phase: 1,
   input: getInput,

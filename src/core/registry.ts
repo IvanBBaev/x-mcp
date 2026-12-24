@@ -483,8 +483,17 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     try {
       output = await invokeHandler(tool, input, buildToolContext(ctx, invoker.http), ctx.signal);
     } catch (err) {
-      if (invoker.sent()) trace.sent = true;
-      else {
+      if (invoker.sent()) {
+        trace.sent = true;
+        // COST-3: a read holds its whole page. When X answered every request, what it
+        // delivered is known, so a refused page is not kept at the price of a full one. It
+        // never goes under one resource (INT-2), and a request without an answer (timeout,
+        // dropped connection, cancellation) keeps the whole reservation.
+        const delivered = invoker.delivered();
+        if (delivered !== undefined && (estimate.units ?? 1) > 1) {
+          trace.charged = deps.budget.reserve(estimate, Math.max(1, delivered));
+        }
+      } else {
         deps.budget.release?.(estimate);
         releaseSlot();
       }
@@ -496,8 +505,8 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     //     (INT-2, `mcp/gates`), NOT here — so a call that reaches the API and then fails
     //     stays charged, which is the honest accounting for a request the platform already
     //     served. This step hands that reservation the real resource count, so a read of
-    //     100 posts is priced as 100 unit prices instead of one (docs/01 §3.1); a handler
-    //     that reports no count settles at one and nothing changes.
+    //     100 posts is priced as 100 unit prices and not the full page held
+    //     at step 4 (docs/01 §3.1); a handler that reports no count keeps the estimate.
     //     Still ONE TOOL CALL, not one HTTP request: `x_media_upload`'s chunked
     //     INIT/APPEND×N/FINALIZE is a single `w:action` estimate (docs/02 §7, T-320 F9).
     const reservation = deps.budget.reserve(estimate, output.units);
@@ -625,21 +634,48 @@ export function withCallSignal(inner: EndpointInvoker, signal: AbortSignal): End
   };
 }
 
+/** The resources in one response body: list items, or one for a single object. */
+function resourceCount(body: unknown): number {
+  const data = (body as { readonly data?: unknown } | null | undefined)?.data;
+  if (Array.isArray(data)) return data.length;
+  return data === undefined || data === null ? 0 : 1;
+}
+
 /**
  * Wrap the call's invoker so the pipeline can tell whether the handler sent ANY request.
  * The flag flips when `send` is entered, before the request is built or awaited, so a
  * request that fails in transport (or is cancelled mid-flight) still counts as sent.
+ *
+ * `delivered` is how many resources X returned over all the call's requests, or `undefined`
+ * while any of them has no answer from X: still in flight, failed without an HTTP error
+ * status, or answered with a success status and an unusable body.
  */
-function trackSends(inner: EndpointInvoker): { http: EndpointInvoker; sent: () => boolean } {
+function trackSends(inner: EndpointInvoker): {
+  http: EndpointInvoker;
+  sent: () => boolean;
+  delivered: () => number | undefined;
+} {
   let sent = false;
+  let unanswered = 0;
+  let resources = 0;
   return {
     http: {
-      send<T>(req: XApiRequest): Promise<T> {
+      async send<T>(req: XApiRequest): Promise<T> {
         sent = true;
-        return inner.send<T>(req);
+        unanswered += 1;
+        try {
+          const body = await inner.send<T>(req);
+          unanswered -= 1;
+          resources += resourceCount(body);
+          return body;
+        } catch (err) {
+          if (err instanceof XError && (err.data.http_status ?? 0) >= 400) unanswered -= 1;
+          throw err;
+        }
       },
     },
     sent: () => sent,
+    delivered: () => (unanswered === 0 ? resources : undefined),
   };
 }
 

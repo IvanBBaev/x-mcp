@@ -36,12 +36,13 @@ import {
   USER_INTERACTION_CREATE_USD,
 } from '../core/budget.js';
 import { apiError, validationError } from '../core/errors.js';
+import { PAGE_DEFAULTS, pageCost, pageSize } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
-import { billableUnits, rawMaxResults, rawSummary, renderUserPage } from '../core/render.js';
+import { billableUnits, rawSummary, renderUserPage } from '../core/render.js';
 import type { RawListResponse, RawUser } from '../core/render.js';
 import { classifyUserRef, resolveUserId } from '../core/resolve.js';
 import { defineTool } from '../core/tooldef.js';
-import type { PageBounds } from '../core/paginate.js';
+import type { PageSpec } from '../core/pagecost.js';
 import type { ToolContext, ToolOutput } from '../core/tooldef.js';
 import { withSelfServeRemovalNote } from './self-serve.js';
 import { PAGE_TOKEN_DESC, RAW_PAGE_DESC, maxResultsDesc } from './params.js';
@@ -116,11 +117,21 @@ interface SharedListInput {
 
 /** Normalized endpoint params + the notes to attach to the compact page. */
 interface PreparedListRequest {
-  readonly maxResults?: number;
+  readonly maxResults: number;
   /** The verbatim request cursor (PAGE-1); the endpoint names the wire parameter. */
   readonly cursor?: string;
   readonly notes: readonly string[];
 }
+
+/** Followers / following: X documents no default page size, so one is always sent. */
+const GRAPH_PAGE: PageSpec = {
+  bounds: PAGE_BOUNDS.socialGraph,
+  fallback: PAGE_DEFAULTS.socialGraph,
+};
+const USER_SEARCH_PAGE: PageSpec = {
+  bounds: PAGE_BOUNDS.userSearch,
+  fallback: PAGE_DEFAULTS.userSearch,
+};
 
 /**
  * Normalize the shared list inputs BEFORE any HTTP so bad input spends nothing: clamp
@@ -128,17 +139,16 @@ interface PreparedListRequest {
  * `raw: true` reads (REND-10) — and bridge `page_token` to the v2 request cursor verbatim
  * (PAGE-1). Throws typed `validation` errors (e.g. fractional `max_results`).
  */
-function prepareListRequest(input: SharedListInput, bounds: PageBounds): PreparedListRequest {
+function prepareListRequest(input: SharedListInput, page: PageSpec): PreparedListRequest {
   const clamp =
-    input.max_results !== undefined ? clampMaxResults(input.max_results, bounds) : undefined;
-  const maxResults = input.raw === true ? rawMaxResults(clamp?.value) : clamp?.value;
+    input.max_results !== undefined ? clampMaxResults(input.max_results, page.bounds) : undefined;
   const cursor = toCursor(input.page_token);
 
   const notes: string[] = [];
   if (clamp?.note !== undefined && input.raw !== true) notes.push(clamp.note);
 
   return {
-    ...(maxResults !== undefined ? { maxResults } : {}),
+    maxResults: pageSize(input, page),
     ...(cursor !== undefined ? { cursor } : {}),
     notes,
   };
@@ -385,12 +395,12 @@ export const xFollowersList = defineTool({
   policy: 'read:social-graph',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read', 'follows.read'],
-  cost: 'r:follows',
+  cost: (input) => pageCost('r:follows', input, GRAPH_PAGE),
   annotations: { title: "List a user's followers", readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: followersInput,
   handler: async (input, ctx) => {
-    const prepared = prepareListRequest(input, PAGE_BOUNDS.socialGraph);
+    const prepared = prepareListRequest(input, GRAPH_PAGE);
     const userId = await resolveListUser(input.user, ctx);
     const res = await followersList(ctx.http, {
       userId,
@@ -421,7 +431,7 @@ export const xFollowingList = defineTool({
   policy: 'read:social-graph',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read', 'follows.read'],
-  cost: 'r:follows',
+  cost: (input) => pageCost('r:follows', input, GRAPH_PAGE),
   annotations: {
     title: 'List accounts a user follows',
     readOnlyHint: true,
@@ -430,7 +440,7 @@ export const xFollowingList = defineTool({
   phase: 3,
   input: followingInput,
   handler: async (input, ctx) => {
-    const prepared = prepareListRequest(input, PAGE_BOUNDS.socialGraph);
+    const prepared = prepareListRequest(input, GRAPH_PAGE);
     const userId = await resolveListUser(input.user, ctx);
     const res = await followingList(ctx.http, {
       userId,
@@ -469,12 +479,12 @@ export const xUserSearch = defineTool({
   scopes: ['tweet.read', 'users.read'],
   // COST-3: r:user is a paid read — the tool registers by default and the registry's
   // budget pipeline meters it per call; no special-casing here.
-  cost: 'r:user',
+  cost: (input) => pageCost('r:user', input, USER_SEARCH_PAGE),
   annotations: { title: 'Search user profiles', readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: userSearchInput,
   handler: async (input, ctx) => {
-    const prepared = prepareListRequest(input, PAGE_BOUNDS.userSearch);
+    const prepared = prepareListRequest(input, USER_SEARCH_PAGE);
     // This endpoint's REQUEST cursor is `next_token` (like tweet search), not the lists'
     // `pagination_token` — the endpoint wrapper names the wire parameter (PAGE-1).
     const res = await searchUsers(ctx.http, {

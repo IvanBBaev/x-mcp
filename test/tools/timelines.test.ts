@@ -40,6 +40,7 @@ import {
   makePorts,
   mockHttp,
 } from '../helpers/index.js';
+import { reservation } from '../helpers/cost.js';
 import type { FakeClock } from '../helpers/index.js';
 
 /** Build a ToolContext whose `http` is the real client over the offline mock dispatcher. */
@@ -91,27 +92,23 @@ test('timelinesTools registers the three timeline read tools with the expected a
     assert.deepEqual([...tool.scopes], ['tweet.read', 'users.read']);
   }
   assert.equal(xTimelineHome.availability, 'user-only');
-  assert.equal(xTimelineHome.cost, 'r:post');
+  assert.deepEqual(reservation(xTimelineHome), ['r:post', 100]);
   assert.equal(xTimelineMentions.availability, 'app+user');
   assert.equal(xTimelineUser.availability, 'app+user');
 });
 
 test('timeline pricing: only an explicit self-reference earns the Owned Reads discount', () => {
-  const mentionsCost = xTimelineMentions.cost;
-  const userCost = xTimelineUser.cost;
-  assert.ok(typeof mentionsCost === 'function', 'x_timeline_mentions cost must be a resolver');
-  assert.ok(typeof userCost === 'function', 'x_timeline_user cost must be a resolver');
   // Mentions default to `me` — own data, discounted.
-  assert.deepEqual(mentionsCost({}), { class: 'owned' });
-  assert.deepEqual(mentionsCost({ user: ' ME ' }), { class: 'owned' });
+  assert.deepEqual(reservation(xTimelineMentions, {}), ['owned', 10]);
+  assert.deepEqual(reservation(xTimelineMentions, { user: ' ME ' }), ['owned', 10]);
   // Someone else's mentions are not own data.
-  assert.deepEqual(mentionsCost({ user: 'xdevelopers' }), { class: 'r:post' });
-  assert.deepEqual(mentionsCost({ user: '2244994945' }), { class: 'r:post' });
+  assert.deepEqual(reservation(xTimelineMentions, { user: 'xdevelopers' }), ['r:post', 10]);
+  assert.deepEqual(reservation(xTimelineMentions, { user: '2244994945' }), ['r:post', 10]);
   // `@me` is a real handle, never the self sentinel.
-  assert.deepEqual(mentionsCost({ user: '@me' }), { class: 'r:post' });
+  assert.deepEqual(reservation(xTimelineMentions, { user: '@me' }), ['r:post', 10]);
   // Own posts are discounted; anyone else's (or an unproven self id) is not.
-  assert.deepEqual(userCost({ user: 'me' }), { class: 'owned' });
-  assert.deepEqual(userCost({ user: 'xdevelopers' }), { class: 'r:post' });
+  assert.deepEqual(reservation(xTimelineUser, { user: 'me' }), ['owned', 10]);
+  assert.deepEqual(reservation(xTimelineUser, { user: 'xdevelopers' }), ['r:post', 10]);
 });
 
 test('x_timeline_home: resolves me then renders a compact page (REND-8/REND-6)', async () => {
@@ -123,7 +120,7 @@ test('x_timeline_home: resolves me then renders a compact page (REND-8/REND-6)',
     .intercept({
       path: `/2/users/${ME_ID}/timelines/reverse_chronological`,
       method: 'GET',
-      query: TIMELINE_FIELD_PARAMS,
+      query: { ...TIMELINE_FIELD_PARAMS, max_results: '100' },
     })
     .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-page.json'));
 
@@ -181,7 +178,7 @@ test('REND-9: x_timeline_home clamps a near-now end_time to 10 s in the past and
     .intercept({
       path: `/2/users/${ME_ID}/timelines/reverse_chronological`,
       method: 'GET',
-      query: { ...TIMELINE_FIELD_PARAMS, end_time: CLAMPED_ISO },
+      query: { ...TIMELINE_FIELD_PARAMS, max_results: '100', end_time: CLAMPED_ISO },
     })
     .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-page.json'));
 
@@ -206,6 +203,7 @@ test('REND-9: a safely-past end_time is normalized to ISO-8601 UTC and passed th
       method: 'GET',
       query: {
         ...TIMELINE_FIELD_PARAMS,
+        max_results: '10',
         start_time: '2026-07-28T22:00:00.000Z',
         end_time: '2026-07-30T08:00:00.000Z',
       },
@@ -276,7 +274,7 @@ test('x_timeline_mentions: user defaults to "me" and resolves via GET /2/users/m
     .intercept({
       path: `/2/users/${ME_ID}/mentions`,
       method: 'GET',
-      query: TIMELINE_FIELD_PARAMS,
+      query: { ...TIMELINE_FIELD_PARAMS, max_results: '10' },
     })
     .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-page.json'));
 
@@ -303,7 +301,7 @@ test('REND-8: x_timeline_mentions resolves a @handle via users/by/username', asy
     .intercept({
       path: '/2/users/50393960/mentions',
       method: 'GET',
-      query: TIMELINE_FIELD_PARAMS,
+      query: { ...TIMELINE_FIELD_PARAMS, max_results: '10' },
     })
     .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-empty.json'));
 
@@ -329,7 +327,7 @@ test('REND-8: a shared resolve cache spends the handle lookup once per process',
     .reply(200, loadFixture<RawSingleResponse<RawUser>>('users/handle-lookup-hit.json'));
   for (const path of ['/2/users/50393960/mentions', '/2/users/50393960/tweets']) {
     http.pool
-      .intercept({ path, method: 'GET', query: TIMELINE_FIELD_PARAMS })
+      .intercept({ path, method: 'GET', query: { ...TIMELINE_FIELD_PARAMS, max_results: '10' } })
       .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-empty.json'));
   }
 
@@ -380,6 +378,7 @@ test('PAGE-1: x_timeline_user sends page_token verbatim as pagination_token with
       method: 'GET',
       query: {
         ...TIMELINE_FIELD_PARAMS,
+        max_results: '10',
         pagination_token: 'cursor==abc',
         exclude: 'replies,retweets',
       },
@@ -409,7 +408,7 @@ test('REND-1/PAGE-4: an empty timeline page carries the zero-results note and no
     .intercept({
       path: '/2/users/50393960/tweets',
       method: 'GET',
-      query: TIMELINE_FIELD_PARAMS,
+      query: { ...TIMELINE_FIELD_PARAMS, max_results: '10' },
     })
     .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-empty.json'));
 
@@ -432,7 +431,7 @@ test('REND-2/REND-7: an errors-only 200 timeline page surfaces missing[], not ze
     .intercept({
       path: '/2/users/50393960/tweets',
       method: 'GET',
-      query: TIMELINE_FIELD_PARAMS,
+      query: { ...TIMELINE_FIELD_PARAMS, max_results: '10' },
     })
     .reply(200, {
       errors: [
@@ -538,7 +537,7 @@ test('since_id: every timeline tool sends it as since_id, a status URL normalize
     .intercept({
       path: '/2/users/50393960/tweets',
       method: 'GET',
-      query: { ...TIMELINE_FIELD_PARAMS, since_id: '1800000000000000000' },
+      query: { ...TIMELINE_FIELD_PARAMS, max_results: '10', since_id: '1800000000000000000' },
     })
     .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-page.json'));
 

@@ -37,6 +37,7 @@ import {
 } from '../../src/tools/dm.js';
 
 import { loadFixture, makePorts, mockHttp } from '../helpers/index.js';
+import { reservation } from '../helpers/cost.js';
 import type { MockHttp } from '../helpers/index.js';
 
 /** The wrapper shape of the error fixtures under test/fixtures/. */
@@ -119,7 +120,7 @@ test('dmTools: the three reads share the read:dm axes; the send is write:dm (doc
   for (const tool of reads) {
     assert.equal(tool.policy, 'read:dm');
     assert.equal(tool.availability, 'user-only');
-    assert.equal(tool.cost, 'r:dm');
+    assert.deepEqual(reservation(tool), ['r:dm', 100]);
     assert.equal(tool.phase, 3);
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.openWorldHint, true);

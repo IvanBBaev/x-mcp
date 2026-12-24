@@ -291,8 +291,15 @@ credits, not tiers, for post-2026-02-06 developers.)*
   the reservation at `unit price × count`, so a search returning 100 posts costs
   $0.50, an empty page costs nothing, and a single-resource lookup is unchanged.
   A `usd` override (COST-4) is an absolute per-call price and is never multiplied.
-  Because the count is unknowable before the response, the pre-flight reservation
-  holds ONE resource and the settlement moves the ledger by the difference; a
+  Because the count is unknowable before the response, the pre-flight reservation is a
+  **ceiling**: a paged read holds `max_results × unit price` after clamping and the raw cap,
+  or the default page size when the caller names none, and a batch lookup holds one resource
+  per distinct reference. Where X documents no default page size, the tool sends its own on
+  the wire, so the reserved and the requested size are always the same number. The settlement
+  then refunds what X did not return. So a `hard` cap refuses a 1,000-user page it cannot
+  cover before anything is sent, whatever the page would have returned. A paged read that X
+  answered with an error settles to what was delivered, never under one resource; one that
+  got no answer (timeout, dropped connection, cancellation) keeps the whole reservation. A
   settlement never refuses a call whose resources the platform already delivered.
 
 - **COST-4 — URL-bearing post costs $0.20 — warn before spend** `P2` `[X-F4]`
@@ -662,6 +669,8 @@ credits, not tiers, for post-2026-02-06 developers.)*
 - **CONC-2 — Budget check-and-increment is atomic** `P1` `[QA-51]`
   Two interleaved calls at remaining ≈ 1 credit: in `hard` mode exactly one
   proceeds. The counter is a synchronous check-and-reserve, not check-then-spend.
+  The same holds for pages: with several paged reads in flight at once, each holds its
+  whole page (COST-3), so only as many proceed as the remaining budget covers in full.
 
 - **CONC-3 — Rate-limit table updates don't interleave destructively** `P1` `[new]`
   Concurrent responses for the same endpoint-class update the tracked window

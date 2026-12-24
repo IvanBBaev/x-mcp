@@ -36,6 +36,7 @@ import {
 } from '../../src/tools/engagement.js';
 
 import { loadFixture, makePorts, mockHttp } from '../helpers/index.js';
+import { reservation } from '../helpers/cost.js';
 import type { MockHttp } from '../helpers/index.js';
 
 /** The wrapper shape of the error fixtures under test/fixtures/errors/. */
@@ -128,7 +129,7 @@ test('x_bookmarks_list is a user-only OWN-DATA read, not a write (decisions/0002
   assert.equal(xBookmarksList.name, 'x_bookmarks_list');
   assert.equal(xBookmarksList.policy, 'read:content');
   assert.equal(xBookmarksList.availability, 'user-only');
-  assert.equal(xBookmarksList.cost, 'owned');
+  assert.deepEqual(reservation(xBookmarksList), ['owned', 100]);
   assert.equal(xBookmarksList.phase, 3);
   assert.equal(xBookmarksList.annotations.readOnlyHint, true);
   assert.equal(xBookmarksList.annotations.openWorldHint, true);
@@ -511,7 +512,11 @@ test('bookmarks list: GET /2/users/me-id/bookmarks renders a compact page (REND-
   const mock = mockHttp();
   interceptMe(mock);
   mock.pool
-    .intercept({ path: '/2/users/9/bookmarks', method: 'GET', query: BOOKMARK_FIELD_PARAMS })
+    .intercept({
+      path: '/2/users/9/bookmarks',
+      method: 'GET',
+      query: { ...BOOKMARK_FIELD_PARAMS, max_results: '100' },
+    })
     .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-page.json'));
 
   const out = await xBookmarksList.handler({}, contextFor(mock));
@@ -538,7 +543,7 @@ test('PAGE-1: page_token rides the wire as pagination_token, next_token comes ba
     .intercept({
       path: '/2/users/9/bookmarks',
       method: 'GET',
-      query: { ...BOOKMARK_FIELD_PARAMS, pagination_token: 'cursor-1' },
+      query: { ...BOOKMARK_FIELD_PARAMS, max_results: '100', pagination_token: 'cursor-1' },
     })
     .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-page.json'));
 
@@ -618,7 +623,11 @@ test('REND-1: an empty last page has no "more available" and carries the zero-re
   const mock = mockHttp();
   interceptMe(mock);
   mock.pool
-    .intercept({ path: '/2/users/9/bookmarks', method: 'GET', query: BOOKMARK_FIELD_PARAMS })
+    .intercept({
+      path: '/2/users/9/bookmarks',
+      method: 'GET',
+      query: { ...BOOKMARK_FIELD_PARAMS, max_results: '100' },
+    })
     .reply(200, loadFixture<RawListResponse<RawTweet>>('search/recent-empty.json'));
 
   const out = await xBookmarksList.handler({}, contextFor(mock));
@@ -735,8 +744,8 @@ test('bookmark folder tools declare their axes: two read:content reads, one enga
 test('BKF-6: unpublished folder pricing is billed conservatively, never as owned', () => {
   // No pricing row for any folder endpoint (fetched 2026-11-20): the reads take the
   // per-resource read rates instead of `owned`, the create takes the "Bookmark" write rate.
-  assert.equal(xBookmarkFoldersList.cost, 'r:list');
-  assert.equal(xBookmarkFolderPosts.cost, 'r:post');
+  assert.deepEqual(reservation(xBookmarkFoldersList), ['r:list', 20]);
+  assert.deepEqual(reservation(xBookmarkFolderPosts, { folder_id: '1' }), ['r:post', 20]);
   const createCost = xBookmarkFolderCreate.cost;
   assert.ok(typeof createCost === 'function', 'x_bookmark_folder_create cost must be a resolver');
   assert.deepEqual(createCost({ name: 'Reading list' }), { class: 'w:action', usd: BOOKMARK_USD });
@@ -746,7 +755,11 @@ test('BKF-4: folders list renders sanitized names with the untrusted-content not
   const mock = mockHttp();
   interceptMe(mock);
   mock.pool
-    .intercept({ path: '/2/users/9/bookmarks/folders', method: 'GET', query: {} })
+    .intercept({
+      path: '/2/users/9/bookmarks/folders',
+      method: 'GET',
+      query: { max_results: '20' },
+    })
     .reply(200, loadFixture<Record<string, unknown>>('bookmarks/folders.json'));
 
   const out = await xBookmarkFoldersList.handler({}, contextFor(mock));
@@ -773,7 +786,11 @@ test('BKF-2: a folder page with meta.next_token passes the cursor through', asyn
   const mock = mockHttp();
   interceptMe(mock);
   mock.pool
-    .intercept({ path: '/2/users/9/bookmarks/folders', method: 'GET', query: {} })
+    .intercept({
+      path: '/2/users/9/bookmarks/folders',
+      method: 'GET',
+      query: { max_results: '20' },
+    })
     .reply(200, {
       data: [{ id: '1146654567674912769', name: 'Reading list' }],
       meta: { result_count: 1, next_token: 'folders-2' },
@@ -835,11 +852,19 @@ test('folders list: entries without an id are dropped; a data-less 200 is an emp
   const mock = mockHttp();
   interceptMe(mock);
   mock.pool
-    .intercept({ path: '/2/users/9/bookmarks/folders', method: 'GET', query: {} })
+    .intercept({
+      path: '/2/users/9/bookmarks/folders',
+      method: 'GET',
+      query: { max_results: '20' },
+    })
     .reply(200, { data: [{ name: 'orphan' }, { id: '7', name: 'Kept' }] });
   interceptMe(mock);
   mock.pool
-    .intercept({ path: '/2/users/9/bookmarks/folders', method: 'GET', query: {} })
+    .intercept({
+      path: '/2/users/9/bookmarks/folders',
+      method: 'GET',
+      query: { max_results: '20' },
+    })
     .reply(200, {});
 
   const first = await xBookmarkFoldersList.handler({}, contextFor(mock));
@@ -859,7 +884,7 @@ test('BKF-1: folder posts are ids only, rendered as {id, url} without an untrust
   const mock = mockHttp();
   interceptMe(mock);
   mock.pool
-    .intercept({ path: FOLDER_POSTS_PATH, method: 'GET', query: {} })
+    .intercept({ path: FOLDER_POSTS_PATH, method: 'GET', query: { max_results: '20' } })
     .reply(200, loadFixture<Record<string, unknown>>('bookmarks/folder-posts.json'));
 
   const out = await xBookmarkFolderPosts.handler({ folder_id: FOLDER_ID }, contextFor(mock));
@@ -1073,7 +1098,11 @@ test('BKF-4: an over-long folder name from X is capped at the name field length'
   const mock = mockHttp();
   interceptMe(mock);
   mock.pool
-    .intercept({ path: '/2/users/9/bookmarks/folders', method: 'GET', query: {} })
+    .intercept({
+      path: '/2/users/9/bookmarks/folders',
+      method: 'GET',
+      query: { max_results: '20' },
+    })
     .reply(200, { data: [{ id: FOLDER_ID, name: longName }] });
   interceptMe(mock);
   mock.pool

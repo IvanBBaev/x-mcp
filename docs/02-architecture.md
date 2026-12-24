@@ -563,9 +563,12 @@ X-F4; cases COST-1…7):
   tracks whether the handler ever handed a request to its invoker and, if it did not,
   releases the reservation (the gate settles it to $0). The full price was held for the
   whole handler run, so a `hard` budget still never under-counts; once any request has
-  been handed off, the call stays charged. The post-handler step is then a *settlement*: it moves the ledger by the
-  difference between the one resource held at check time and what the response actually
-  carried. Settlement never throws, in either mode — the resources have been delivered and
+  been handed off, the call stays charged. What is held is the most the call can cost: a
+  paged read holds its whole page, a batch lookup one resource per reference (COST-3). The
+  post-handler step is then a *settlement*: it moves the ledger by the difference between
+  that ceiling and what the response actually carried. A read that X answered with an error
+  settles to what was delivered, at least one resource; one without an answer stays charged
+  in full. Settlement never throws, in either mode — the resources have been delivered and
   cannot be un-returned, so a `hard`-mode settle past the cap attaches a warning saying so
   and the **next** call is the one refused.
 - Platform-side exhaustion is separate: X's own "out of credits" rejection maps to the

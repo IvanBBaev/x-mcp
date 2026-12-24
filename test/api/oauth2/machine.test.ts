@@ -741,7 +741,11 @@ test('AUTH-18: an unreadable or emptied store keeps the original error', async (
   const inner = inMemoryTokenStore(pairAt(clock));
   const machine = createRefreshMachine({
     clock,
-    store: { load: () => load(), persist: inner.persist, withLock: inner.withLock },
+    store: {
+      load: () => load(),
+      persist: (pair) => inner.persist(pair),
+      withLock: (fn) => inner.withLock(fn),
+    },
     refreshHttp: refreshStub(rejected(401)).fn,
   });
   await machine.getAccessToken();

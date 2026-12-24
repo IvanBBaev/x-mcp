@@ -37,6 +37,8 @@ import type { ListPageParams } from '../api/endpoints/lists.js';
 import { createHandleLookup, getMe as getUsersMe } from '../api/endpoints/users.js';
 import { LIST_MANAGE_USD } from '../core/budget.js';
 import { XError, apiError, notFoundError, validationError } from '../core/errors.js';
+import { PAGE_DEFAULTS, pageCost } from '../core/pagecost.js';
+import type { PageSpec } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
 import {
   billableUnits,
@@ -153,6 +155,12 @@ interface PreparedPage {
   readonly params: ListPageParams;
   readonly notes: readonly string[];
 }
+
+/** Every list read pages alike; X documents 100 as the default size. */
+const LIST_PAGE: PageSpec = {
+  bounds: PAGE_BOUNDS.engagementList,
+  fallback: PAGE_DEFAULTS.list,
+};
 
 /**
  * Normalize the shared paging inputs: clamp `max_results` into the 1-100 window (PAGE-3)
@@ -447,7 +455,7 @@ export const xListsOwned = defineTool({
   policy: 'read:content',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read', 'list.read'],
-  cost: 'owned',
+  cost: (input) => pageCost('owned', input, LIST_PAGE),
   annotations: { title: 'List owned lists', readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: ownedInput,
@@ -532,7 +540,7 @@ export const xListMembers = defineTool({
   policy: 'read:content',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read', 'list.read'],
-  cost: 'r:user',
+  cost: (input) => pageCost('r:user', input, LIST_PAGE),
   annotations: { title: 'List members of a list', readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: membersInput,
@@ -568,7 +576,7 @@ export const xListTimeline = defineTool({
   policy: 'read:content',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read', 'list.read'],
-  cost: 'r:post',
+  cost: (input) => pageCost('r:post', input, LIST_PAGE),
   annotations: { title: "Read a list's timeline", readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: timelineInput,

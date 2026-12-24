@@ -8,6 +8,7 @@
 import { z } from 'zod';
 
 import { defineTool } from '../core/tooldef.js';
+import { PAGE_DEFAULTS, pageCost } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
 import { notFoundError } from '../core/errors.js';
 import {
@@ -104,7 +105,11 @@ export const xSearchRecent = defineTool({
   policy: 'read:content',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read'],
-  cost: 'r:post',
+  cost: (input) =>
+    pageCost('r:post', input, {
+      bounds: PAGE_BOUNDS.searchRecent,
+      fallback: PAGE_DEFAULTS.search,
+    }),
   annotations: { title: 'Search recent posts', readOnlyHint: true, openWorldHint: true },
   phase: 1,
   input: searchInput,
@@ -326,7 +331,11 @@ export const xNewsSearch = defineTool({
   policy: 'read:content',
   availability: 'app+user',
   scopes: ['tweet.read', 'users.read'],
-  cost: 'r:post',
+  cost: (input) =>
+    pageCost('r:post', input, {
+      bounds: PAGE_BOUNDS.engagementList,
+      fallback: PAGE_DEFAULTS.search,
+    }),
   annotations: { title: 'Search news stories', readOnlyHint: true, openWorldHint: true },
   phase: 3,
   input: newsSearchInput,
