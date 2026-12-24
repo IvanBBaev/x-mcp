@@ -294,11 +294,11 @@ client's current documentation and treat §7 as the acceptance test.
 
 | Requirement | Value | Evidence |
 |---|---|---|
-| Node.js | **>= 22**. Declared in `package.json` `engines`; enforced at launch by `bin/x-mcp-ai.cjs` before any `node:`-prefixed import, so an old runtime gets one readable fatal line rather than a parse error. | `protocol-verified` — [`test/mcp/launcher.test.ts:26`](../test/mcp/launcher.test.ts); CI job `launcher probe (Node 12)` at [`.github/workflows/ci.yml:95`](../.github/workflows/ci.yml) |
+| Node.js | **>= 22**. Declared in `package.json` `engines`; enforced at launch by `bin/x-mcp-ai.cjs` before any `node:`-prefixed import, so an old runtime gets one readable fatal line rather than a parse error. | `protocol-verified` — [`test/mcp/launcher.test.ts:26`](../test/mcp/launcher.test.ts); CI job `launcher probe (Node 12)` at [`.github/workflows/ci.yml:151`](../.github/workflows/ci.yml) |
 | MCP protocol | `2025-03-26` and newer, up to `2025-11-25`. `2024-11-05` and `2024-10-07` are accepted and echoed too. A test runs the handshake and `tools/list` on all five. Revision 2026-07-28 is not served: its `server/discover` probe gets `-32601`, and a client that then sends `initialize` connects normally (§4.2.1). | `protocol-verified` — [`test/mcp/protocol.test.ts`](../test/mcp/protocol.test.ts) |
 | Transport | stdio only. No HTTP, no SSE, no WebSocket. A client that can only speak a remote transport cannot use this server. | `protocol-verified` — [`src/index.ts`](../src/index.ts) uses `StdioServerTransport` exclusively |
 | MCP SDK | `@modelcontextprotocol/server` `^2.6.0` declared, 2.6.0 installed and tested against (SDK v2 since 2026-12-24; the protocol versions above did not change). `npm run check` gates on `npm audit --omit=dev --audit-level=high`. Earlier, on SDK v1: `^1.23.0` declared (raised from `^1.12.0` by the zod 4 migration, 2026-08-29), 1.30.0 installed and tested against. Bumped from 1.29.0 on 2026-08-07 by a lockfile-only `npm audit fix` closing two **high** advisories in the SDK's own transitive tree (`fast-uri` host confusion, `ip-address` SSRF/trust-boundary) plus `js-yaml`, `hono` and `undici`. Neither high advisory is reachable from this server — both sit under the SDK's HTTP/SSE transport and JSON-Schema validator, and this server is stdio-only with hand-rolled Zod validation — but `npm run check` gates on `npm audit --omit=dev --audit-level=high` and does not grade reachability, deliberately: a "not reachable today" exception is a claim that has to be re-proved on every dependency change, and nobody re-proves it. | `package.json` |
-| Platforms | CI runs the full gate — including the spawned-stdio tests — on ubuntu (Node 22 and 24), macOS (Node 22) and Windows (Node 22). A packed-tarball smoke job checks that the shipped `files` set actually boots. | `protocol-verified` — [`.github/workflows/ci.yml:23`](../.github/workflows/ci.yml), [`:118`](../.github/workflows/ci.yml) |
+| Platforms | CI runs the full gate — including the spawned-stdio tests — on ubuntu (Node 22 and 24), macOS (Node 22) and Windows (Node 22), and the same gate without coverage on ubuntu with Node 26. A packed-tarball smoke job checks that the shipped `files` set actually boots. | `protocol-verified` — [`.github/workflows/ci.yml:31`](../.github/workflows/ci.yml), [`:175`](../.github/workflows/ci.yml) |
 | Client features required | Spawn a subprocess, pass `env`, `initialize`, `tools/list`, `tools/call`. Nothing else — except that `X_MCP_CONFIRM_WRITES` needs form elicitation and `X_MCP_SIGN_IN` needs URL-mode elicitation (§6). | §2 |
 
 ## 6. Client limitations worth knowing — all `spec-derived`
@@ -459,7 +459,7 @@ node18 /abs/path/to/x-mcp/bin/x-mcp-ai.cjs ; echo "exit=$?"
 **Expected:** exactly one line on stderr matching
 `x-mcp-ai: fatal: Node 18.x.x is not supported - Node >= 22 is required`, nothing on
 stdout, and `exit=1`. CI already asserts this on Node 12
-([`.github/workflows/ci.yml:95`](../.github/workflows/ci.yml)); this step exists so you can
+([`.github/workflows/ci.yml:151`](../.github/workflows/ci.yml)); this step exists so you can
 recognise the message when a client's bundled Node is old.
 
 ### 7.4 Caveat for anyone scripting a raw stdio check

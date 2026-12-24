@@ -21,11 +21,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The four OS legs (docs/05 §7). The Windows leg runs the full suite including the
+  # The OS legs (docs/05 §7). The Windows leg runs the full suite including the
   # token-store persistence/locking/perms tests — that platform is where the
   # highest-risk module is most likely to break, so it is never skipped.
   # engines is >=22 (+ engine-strict), so the matrix floor is Node 22, not the
-  # family's Node 20.
+  # family's Node 20. The Node 26 leg runs `verify`: c8 cannot measure coverage on Node 25
+  # and later (scripts/coverage-guard.mjs refuses it), so the full gate cannot pass there.
+  # The macOS image is pinned: jobs that ask for macos-latest often get no runner.
   check:
     name: check (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
@@ -35,12 +37,19 @@ jobs:
         include:
           - os: ubuntu-latest
             node: 22
+            gate: check
           - os: ubuntu-latest
             node: 24
-          - os: macos-latest
+            gate: check
+          - os: ubuntu-latest
+            node: 26
+            gate: verify
+          - os: macos-15
             node: 22
+            gate: check
           - os: windows-latest
             node: 22
+            gate: check
     steps:
       - uses: actions/checkout@v7
 
@@ -51,8 +60,8 @@ jobs:
           cache: npm
 
       - run: npm ci
-      # Full gate: verify (build+lint+format+tests) + coverage thresholds/floors + audit.
-      - run: npm run check
+      # check = verify (build+lint+format+tests) + coverage thresholds/floors + drift gates + audit.
+      - run: npm run ${{ matrix.gate }}
 
   # npm audit on every push/PR and weekly (docs/05 §7, F1f) — an advisory in a transitive
   # dep surfaces within a week at most, not at the next release attempt.
@@ -76,7 +85,7 @@ jobs:
   # against the live registry, the serialized `tools/list` payload against its context budget,
   # and server.json against package.json. They also run inside `npm run check` on every matrix
   # leg — this job exists so a failure says WHICH one broke, in under a minute, without waiting
-  # on the four-OS matrix.
+  # on the OS matrix.
   gates:
     name: drift gates (docs, context budget, manifest)
     runs-on: ubuntu-latest

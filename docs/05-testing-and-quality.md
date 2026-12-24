@@ -244,19 +244,20 @@ promotion checklist — is [14-live-testing.md](14-live-testing.md).
   transitive dep surfaces within a week even when nobody pushes, not at the next
   release attempt.
 
-**CI matrix** — the roadmap's **four OS legs incl. Windows** plus the launcher
+**CI matrix** — the roadmap's **OS legs incl. Windows**, a Node 26 leg and the launcher
 probe (docs/08 WP-1.1; T-101 owns `ci.yml`):
 
 | Leg | OS | Node | Runs |
 |---|---|---|---|
 | 1 | ubuntu-latest | 22 | full `check` |
 | 2 | ubuntu-latest | 24 | full `check` |
-| 3 | macOS-latest | 22 | full `check` |
+| 3 | macos-15 | 22 | full `check`. The image is pinned because jobs that ask for `macos-latest` often got no runner from 2026-12-23 on. |
 | 4 | **windows-latest** | 22 | full `check` **incl.** the token-store persistence / locking / perms suite — rotation, tmp+rename atomicity, `0600` warning, `.lock` semantics, two-process interleave (PLAT-1/2/3, AUTH-5/7/12, CONC-4). Not skipped — this is the platform where the highest-risk module is most likely to break. |
+| 5 | ubuntu-latest | 26 | `verify` (no coverage: c8 cannot measure it on Node 25 and later) |
 | probe | ubuntu-latest | **12** | **launcher-node12**: the CJS `bin` on ancient Node prints a human-readable version message, not a `SyntaxError` (MCP-6 / OPS-F1) — asserted, not assumed. |
 
-Node **22 / 24** are covered across legs 1–4 — `engines` is `>=22` with
-`engine-strict`, so the matrix floor is 22, not the family's 20. Every leg drives the
+Node **22 / 24 / 26** are covered across legs 1–5 — `engines` is `>=22` with
+`engine-strict`, so the matrix floor is 22, not the family's 20. Legs 1–4 drive the
 coverage-guard ratchet inside `check`; a separate ubuntu (Node 22) job uploads
 coverage to Codecov. One CI job additionally runs the §1 spawn smoke
 through the **packed tarball** (`npm pack` + run from the tarball) so the published
