@@ -275,13 +275,14 @@ test('AUTH-13: no secret ever reaches stdout, stderr, or the browser success pag
 
 // --- AUTH-13: CSRF state verification --------------------------------------------------
 
-test('AUTH-13: callback with a mismatching state is rejected — no exchange, no token persisted, exit 1', async () => {
-  const bag = makeDeps();
+test('AUTH-13: a callback with a foreign state is refused and never exchanged; the wait runs on to its timeout', async () => {
+  const bag = makeDeps({ sleep: instantSleep });
   let page: Delivered | undefined;
   const cli = createAuthorizeCli({
     ...bag.deps,
     openBrowser: (): Promise<boolean> => {
       page = bag.loopback.deliver(`${CALLBACK_PATH}?state=not-the-state&code=evil-code`);
+      bag.loopback.deliver(`${CALLBACK_PATH}?code=evil-code`); // no state at all
       return Promise.resolve(true);
     },
   });
@@ -296,18 +297,47 @@ test('AUTH-13: callback with a mismatching state is rejected — no exchange, no
   assert.equal(bag.store.persistCount(), 0, 'nothing is persisted');
   assert.equal(bag.loopback.closeCount(), 1, 'listener is shut down');
   const stderrText = bag.errs.join('\n');
-  assert.match(stderrText, /\[auth\]/);
-  assert.match(stderrText, /state/);
+  assert.match(stderrText, /\[auth\] timed out/);
+  assert.equal(bag.errs.filter((l) => l.includes('state')).length, 1, 'reported once');
   assert.ok(!stderrText.includes('evil-code'), 'attacker-supplied code is not echoed');
   assert.ok(!stderrText.includes('not-the-state'), 'attacker-supplied state is not echoed');
+});
+
+test('AUTH-13: forged callbacks cannot end the sign-in — the real redirect after them still lands', async () => {
+  const bag = makeDeps();
+  const statuses: number[] = [];
+  const cli = createAuthorizeCli({
+    ...bag.deps,
+    openBrowser: (url): Promise<boolean> => {
+      for (const query of [
+        'error=access_denied',
+        'error=access_denied&state=forged',
+        'code=evil-code&state=forged',
+        `code=good-code&state=${encodeURIComponent(stateOf(url))}`,
+      ]) {
+        statuses.push(bag.loopback.deliver(`${CALLBACK_PATH}?${query}`).status);
+      }
+      return Promise.resolve(true);
+    },
+  });
+
+  assert.equal(await cli([]), 0);
+  assert.deepEqual(statuses, [400, 400, 400, 200]);
+  assert.deepEqual(
+    bag.exchange.calls.map((c) => c.form.code),
+    ['good-code'],
+  );
+  assert.equal(bag.store.persistCount(), 1);
 });
 
 test('AUTH-13: provider error callback (access_denied) is reported without an exchange', async () => {
   const bag = makeDeps();
   const cli = createAuthorizeCli({
     ...bag.deps,
-    openBrowser: (): Promise<boolean> => {
-      bag.loopback.deliver(`${CALLBACK_PATH}?error=access_denied&state=whatever`);
+    openBrowser: (url): Promise<boolean> => {
+      bag.loopback.deliver(
+        `${CALLBACK_PATH}?error=access_denied&state=${encodeURIComponent(stateOf(url))}`,
+      );
       return Promise.resolve(true);
     },
   });

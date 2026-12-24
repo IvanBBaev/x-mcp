@@ -149,6 +149,12 @@ export interface LoopbackSignInOptions {
   /** Where the callback page sends the human back to, e.g. `the terminal`. */
   readonly returnTo: string;
   /**
+   * Called for every callback refused because its `state` is not this run's (a stale tab, or
+   * another page or process on this machine). The wait goes on. The received values are
+   * untrusted and are not passed on.
+   */
+  readonly onStateMismatch?: () => void;
+  /**
    * Show the human the authorization URL and keep waiting. It never resolves: it rejects when
    * the wait is over without a callback (timeout, refusal), and a callback that arrives first
    * wins. The listener is closed either way.
@@ -197,9 +203,7 @@ export function buildAuthorizationUrl(
 // --- Listener flow -------------------------------------------------------------------------
 
 type CallbackRejection =
-  | { readonly kind: 'denied'; readonly errorCode: string }
-  | { readonly kind: 'state-mismatch' }
-  | { readonly kind: 'missing-code' };
+  { readonly kind: 'denied'; readonly errorCode: string } | { readonly kind: 'missing-code' };
 
 type FlowOutcome = { readonly kind: 'code'; readonly code: string } | CallbackRejection;
 
@@ -214,9 +218,11 @@ export async function runLoopbackSignIn(
     resolveOutcome = resolve;
   });
 
-  // One-shot guard (AUTH-13): the FIRST request on the callback path decides the flow's
-  // outcome — valid or not — and every later request is refused. Requests to other paths
-  // (a browser's /favicon.ico probe) get a 404 without consuming the one shot.
+  // One-shot guard (AUTH-13): the first callback carrying THIS run's `state` decides the
+  // flow's outcome — a code, a denial or a missing code — and every later request is refused.
+  // Anyone who can reach the port can send a callback without it, so such a request is
+  // refused and changes nothing: it can neither inject a code nor end the sign-in. Requests
+  // to other paths (a browser's /favicon.ico probe) get a 404.
   let consumed = false;
   const onRequest = (request: LoopbackRequest): void => {
     const query = parseCallbackQuery(request.url);
@@ -231,6 +237,12 @@ export async function runLoopbackSignIn(
       );
       return;
     }
+    if (query.get('state') !== pkce.state) {
+      // The received value is never echoed back.
+      request.respond(400, 'State mismatch — this callback was rejected. Close this window.');
+      options.onStateMismatch?.();
+      return;
+    }
     consumed = true;
     const errorCode = query.get('error');
     if (errorCode !== null) {
@@ -239,12 +251,6 @@ export async function runLoopbackSignIn(
         `Authorization failed. Close this window and return to ${options.returnTo}.`,
       );
       resolveOutcome({ kind: 'denied', errorCode: sanitizeOAuthCode(errorCode) });
-      return;
-    }
-    if (query.get('state') !== pkce.state) {
-      // AUTH-13: never silently accepted — and the received value is never echoed back.
-      request.respond(400, 'State mismatch — this callback was rejected. Close this window.');
-      resolveOutcome({ kind: 'state-mismatch' });
       return;
     }
     const code = query.get('code');
@@ -303,10 +309,6 @@ function rejectionToError(rejection: CallbackRejection): XError {
     case 'denied':
       return authError(
         `the authorization request was refused (${rejection.errorCode}) — no tokens were issued`,
-      );
-    case 'state-mismatch':
-      return authError(
-        'the callback state did not match this run (possible CSRF, or a stale redirect) — the authorization was rejected; re-run `x-mcp-ai authorize`',
       );
     case 'missing-code':
       return authError(

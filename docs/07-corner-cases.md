@@ -145,8 +145,10 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
 - **AUTH-13 — Authorize flow security invariants** `P2` `[SEC-F3/T12]`
   `npx x-mcp-ai authorize`: cryptographically random `state` validated on callback;
   listener bound to `127.0.0.1` only, ephemeral port, one-shot with short timeout;
-  `code`/`code_verifier` never echoed to the browser page, argv, or logs. A `state`
-  mismatch or late callback is rejected and reported.
+  `code`/`code_verifier` never echoed to the browser page, argv, or logs. Only a callback
+  with this run's `state` uses the one shot, a denial included. A callback with another
+  `state`, or none, is rejected and reported once, and the wait goes on: whoever can reach
+  the port can neither inject a code nor end the sign-in. A late callback is rejected.
 
 - **AUTH-14 — Auth header is host-scoped** `P1` `[SEC-T10/F4]`
   The `Authorization` header is attached **only** when the resolved request host is
@@ -1412,11 +1414,11 @@ only: a dead refresh chain is still reported as before.
 
 - **SIGNIN-4 — A sign-in that does not complete refuses with zero charge** `P3` `[Q23]`
   A typed `auth` error with `sign_in`: `declined`, `cancelled`, `timeout` (5 minutes from the
-  question to the redirect) or `failed` (client error, denial on the X page, `state` mismatch,
-  port in use, refused exchange, tokens that cannot be persisted). Nothing is sent to the
+  question to the redirect) or `failed` (client error, denial on the X page, port in use,
+  refused exchange, tokens that cannot be persisted). Nothing is sent to the
   API or charged, the write-rate slot is released, the listener is closed, and a later call
   may ask again. Only our own typed messages are repeated in `failed`. With the port in use
-  the link is never shown.
+  the link is never shown. A callback without the right `state` is ignored, as in AUTH-13.
 
 - **SIGNIN-5 — Concurrency and cancellation** `P3` `[Q23]`
   Calls that need the token at the same time share one question and one listener. A call the

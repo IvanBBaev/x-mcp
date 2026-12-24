@@ -329,6 +329,7 @@ function composeSignIn(
     newId: () => random.uuid(),
     sleep: overrides.sleep ?? unrefSleep,
     run: async (present) => {
+      let mismatchReported = false;
       const { pair } = await runLoopbackSignIn(
         {
           oauth: {
@@ -348,6 +349,13 @@ function composeSignIn(
           port: SIGN_IN_PORT,
           bindHint: 'Free the port, or sign in with `x-mcp-ai authorize --port <n>`',
           returnTo: 'your MCP client',
+          onStateMismatch: () => {
+            if (mismatchReported) return;
+            mismatchReported = true;
+            logger.warn(
+              'Sign-in: rejected a callback whose state does not match this sign-in; still waiting for the real one.',
+            );
+          },
           present,
         },
       );

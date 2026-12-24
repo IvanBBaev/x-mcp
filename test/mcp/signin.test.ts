@@ -214,28 +214,18 @@ test('SIGNIN-4: a declined link refuses — nothing sent, charged or stored', as
   await h.close();
 });
 
-test('SIGNIN-4: a denial on the X page, a foreign state and a busy port are "failed"', async () => {
+test('SIGNIN-4: a denial on the X page and a busy port are "failed"', async () => {
   const denied = await harness({
-    human: (_asked, redirect) => {
+    human: (asked, redirect) => {
+      const state = new URL(asked.url).searchParams.get('state') ?? '';
       setImmediate(() => {
-        redirect('error=access_denied');
+        redirect(`error=access_denied&state=${encodeURIComponent(state)}`);
       });
       return { action: 'accept' };
     },
   });
   assert.equal(errorOf(await call(denied.client, 'x_post_create', POST)).sign_in, 'failed');
   await denied.close();
-
-  const forged = await harness({
-    human: (_asked, redirect) => {
-      setImmediate(() => {
-        redirect('code=the-code&state=forged');
-      });
-      return { action: 'accept' };
-    },
-  });
-  assert.equal(errorOf(await call(forged.client, 'x_post_create', POST)).sign_in, 'failed');
-  await forged.close();
 
   const busy = await harness({
     human: approve,
@@ -246,6 +236,27 @@ test('SIGNIN-4: a denial on the X page, a foreign state and a busy port are "fai
   assert.match(error.message, /127\.0\.0\.1:8371/);
   assert.equal(busy.asked.length, 0);
   await busy.close();
+});
+
+test('SIGNIN-4: callbacks without the right state are ignored; the real redirect still signs in', async () => {
+  const h = await harness({
+    human: (asked, redirect) => {
+      setImmediate(() => {
+        redirect('error=access_denied');
+        redirect('code=evil-code&state=forged');
+        approve(asked, redirect);
+      });
+      return { action: 'accept' };
+    },
+  });
+  interceptToken(h.mock);
+  interceptPost(h.mock);
+  const result = await call(h.client, 'x_post_create', POST);
+  assert.notEqual(result.isError, true, JSON.stringify(result.content));
+  const logged = h.lines.join('\n');
+  assert.equal(logged.match(/state does not match/g)?.length, 1, 'reported once');
+  assert.ok(!logged.includes('evil-code') && !logged.includes('forged'));
+  await h.close();
 });
 
 test('SIGNIN-4: tokens that cannot be stored refuse the call', async () => {

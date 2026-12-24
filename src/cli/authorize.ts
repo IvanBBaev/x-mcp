@@ -196,10 +196,18 @@ function reportFailure(deps: AuthorizeDeps, err: unknown): void {
 
 async function runListenerFlow(deps: AuthorizeDeps, args: AuthorizeArgs): Promise<number> {
   const timeoutMs = deps.oauth.callbackTimeoutMs ?? DEFAULT_CALLBACK_TIMEOUT_MS;
+  let mismatchReported = false;
   const exchanged = await runLoopbackSignIn(exchangeDeps(deps), {
     port: args.port ?? deps.oauth.callbackPort ?? 0,
     bindHint: 'Try --port <n> or --manual',
     returnTo: 'the terminal',
+    onStateMismatch: () => {
+      if (mismatchReported) return;
+      mismatchReported = true;
+      deps.stderr(
+        'Rejected a callback whose state does not match this run (a stale browser tab, or another program on this machine) — still waiting for the real one.',
+      );
+    },
     present: async (authorizationUrl, redirectUri) => {
       deps.stdout('Open this URL in your browser to authorize x-mcp-ai:');
       deps.stdout(`  ${authorizationUrl}`);
