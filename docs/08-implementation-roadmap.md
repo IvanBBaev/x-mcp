@@ -381,6 +381,56 @@ sign-in asked through `input_required` results. Not built.
 
 ---
 
+## Open work as of 2026-12-24
+
+A gap analysis of `main` (`a6628b5`) on 2026-12-24 compared the code with the checklist
+below, the Human checkpoints, the published package, X's OpenAPI document (2.175) and the
+repository setup. This section lists what it left open, brought up to `48b84fe`. The
+checklist and the Human checkpoints stay authoritative for 1.0.0; the items here are the
+work between today and them. None of the queue items changes `tools/list` (+0 B each).
+
+### Releases
+
+- **0.9.0 — interim release from `main`.** The upgrade notes are in the CHANGELOG; the
+  version bump is prepared and not yet on `main`. It needs none of H2–H4, which gate 1.0.0
+  only. npm serves 0.8.0
+  (2026-08-25), which has 41 tools and none of the fixes listed under "Fixed" and
+  "Security" in the CHANGELOG. Waits for the owner: the npm trusted-publisher
+  configuration for `publish.yml`, then the `v0.9.0` tag. The GitHub description and the
+  MCP Registry text ("41 typed tools") change with it.
+- **1.0.0** — unchanged: the four open checklist lines and H2–H5.
+
+### Queue items (agent work, no owner input)
+
+| ID | Item | Size | Feeds |
+|---|---|---|---|
+| Q31 | **Request contract check.** The server sends `tweet.fields`, the post fields `note_tweet`, `referenced_tweets`, `author_id`, the expansions `referenced_tweets.id` and `referenced_tweets.id.author_id`, `dm_event.fields=sender_id` and `list.fields=owner_id`. X's OpenAPI document declares `post.fields`, `note_post` and `referenced_posts` on the same routes and lists none of the other values; X's guides still use the old names and announce no deprecation. DRIFT-6 checks responses only. Add an offline test (docs/07 DRIFT-7) that compares the parameter names and enum values of every request builder with the OpenAPI extract and holds the known differences in an allowlist with a reason, so that a new one fails the build. Do not rename anything before the live answer (Q32, H2). | M | H2 |
+| Q32 | **More one-off probes.** The probes of [14-live-testing.md](14-live-testing.md) §7 (`1780463`) ask about the parameter name (`post.fields` against `tweet.fields`, with two fields both names share), user search under app-only, `/2/usage/credits`, the upload cost, a post with an image and the AI label, reply, like, quote, follow, and a direct message with an image. Still missing, each with a declared spend: the values of Q31 (`note_tweet` against `note_post`, `referenced_tweets.id` against `referenced_posts`, `author_id` as a field, `dm_event.fields=sender_id`, `list.fields=owner_id`); an upload under the `media` scope in place of `media.write`; `revoke` followed by a call with each token. | S | H2 |
+| Q33 | **Delta review of `1eae8a5..a6628b5`.** The fixes of 2026-12-24 changed the refresh state machine, the token-file lock reclaim, the budget reservation, the confirmation text and the media containment after the last audit had read them. Review the range; fix findings with tests. | M | 0.9.0 or the release after it |
+| Q34 | **Mutation survivors.** `npm run mutate` (seed 1) scores 86.5 % (133 mutants, 18 survivors), down from 92.7 % on 2026-12-21. Six survivors are the default page sizes in `src/core/pagecost.ts`, which the `hard` budget reserves when `max_results` is omitted; the rest are boundaries in `budget.ts`, `ledger.ts` and `writerate.ts` and single cases elsewhere. Pin them with tests. | S | — |
+| Q35 | **CI matrix.** Add a Node 26 leg that runs `npm run verify` (the suite passes there; the coverage gate cannot run on Node 25 or later because of c8). Settle the macOS leg: since 2026-12-23 its job often ends cancelled before a runner picks it up, so try a pinned runner label, or move the leg to the weekly run. | S | — |
+| Q36 | **Code-scanning alerts.** Resolve the two open alerts, both in test files (`test/mcp/audit.test.ts`, `test/api/oauth2/filestore.test.ts`): fix the test or dismiss with a reason. | S | — |
+| Q37 | **MCP Inspector re-probe.** The `--cli` row in [13-compatibility.md](13-compatibility.md) and the checklist line below describe the 42-tool surface of 2026-09-26. Re-probe at 49 tools on SDK v2. | S | H3 |
+
+Order: Q31 and Q32 come before the live session, because they decide what it records. Q33
+is worth doing before the 0.9.0 tag when the tag is not imminent; its range should then
+reach the tagged commit.
+
+### Waiting for the owner
+
+| Item | What it unlocks |
+|---|---|
+| npm trusted publisher, then the `v0.9.0` tag | 0.9.0 on npm and the registry; the `.mcpb` bundle on a release for the first time |
+| H2 live session with the one-off probes (docs/14 §7, Q32), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of Q31, write confirmation and sign-in seen in a client; then H4 can start |
+| [decisions/0004](decisions/0004-mcp-protocol-2026-07-28.md) (MCP 2026-07-28): accept or reject | The implementation, proposed for the release after 0.9.0 |
+| [decisions/0003](decisions/0003-streamable-http-transport.md) (HTTP transport): accept the recommendation to defer, or name a use case | Closes the open record |
+| Context budget: the c2 and c3 trims of [reviews/13](reviews/13-context-budget-headroom-2026-11-19.md) (about −2.2 kB) | Room for a credit balance in `x_usage_get` (`GET /2/usage/credits`) and for trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces. 2,160 B are left today |
+| Repository settings: Dependabot alerts and security updates; a ruleset for `v*` tags and against force-pushes on `main` | Advisories for development dependencies; a publish can start only from an owner's tag |
+| Small behaviour decisions: show the signed-in handle after `authorize` and after the in-session sign-in; print startup security warnings at every log level; count each post of a thread in the write-rate guard | Agent work after 0.9.0, each with a changelog note |
+| Housekeeping: GitHub milestones for Phases 1 and 2 are still open; stale branches of closed pull requests | — |
+
+---
+
 ## 1.0 acceptance checklist
 
 Consolidated definition of "done" for `v1.0.0` — everything here is covered by a WP
