@@ -822,6 +822,18 @@ test('LEDGER-10: a daily cap above the monthly one is accepted with a warning', 
   assert.ok(!fine.warnings.some((w) => /X_MCP_DAILY_BUDGET/.test(w)));
 });
 
+test('COST-8: hard mode without any cap warns that nothing is limited; one cap silences it', () => {
+  const nothing = /X_MCP_BUDGET_MODE=hard has nothing to enforce/;
+  const warned = (env: Record<string, string>): boolean =>
+    parseConfig(env).warnings.some((w) => nothing.test(w));
+  assert.ok(warned({ X_MCP_BUDGET_MODE: 'hard' }));
+  assert.ok(warned({ X_MCP_BUDGET_MODE: 'hard', X_MCP_CREDIT_BUDGET: '' }));
+  for (const cap of ['X_MCP_CREDIT_BUDGET', 'X_MCP_DAILY_BUDGET', 'X_MCP_MONTHLY_BUDGET']) {
+    assert.ok(!warned({ X_MCP_BUDGET_MODE: 'hard', [cap]: '1' }), cap);
+  }
+  assert.ok(!warned({}), 'warn mode promises no refusal');
+});
+
 test('LEDGER-10: the three ledger variables are known (no CFG-8 unknown-variable warning)', () => {
   const cfg = parseConfig({
     X_MCP_DAILY_BUDGET: '1',

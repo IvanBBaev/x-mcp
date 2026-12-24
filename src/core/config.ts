@@ -1021,6 +1021,18 @@ export function parseConfig(
       'X_MCP_DAILY_BUDGET is larger than X_MCP_MONTHLY_BUDGET — the daily cap can never be reached first',
     );
   }
+  // COST-8 — `hard` refuses calls over a cap; without a cap it silently limits nothing.
+  if (
+    budget.mode === 'hard' &&
+    budget.creditUsd === undefined &&
+    budget.dailyUsd === undefined &&
+    budget.monthlyUsd === undefined
+  ) {
+    warnings.push(
+      'X_MCP_BUDGET_MODE=hard has nothing to enforce — set X_MCP_CREDIT_BUDGET, ' +
+        'X_MCP_DAILY_BUDGET or X_MCP_MONTHLY_BUDGET, otherwise spend is not limited',
+    );
+  }
   // WRATE-8 — a write cap that can never bind before another one.
   warnings.push(...writeLimitWarnings(limitList));
   // SIGNIN-1 — app-only mode has no user to sign in.

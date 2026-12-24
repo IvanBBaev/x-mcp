@@ -90,6 +90,8 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
   `X_MCP_ALLOW_INSECURE_BASE_URL is enabled` — these should never appear in production.
 - `X_MCP_DAILY_BUDGET is larger than X_MCP_MONTHLY_BUDGET — the daily cap can never be
   reached first` — likely a swapped pair.
+- `X_MCP_BUDGET_MODE=hard has nothing to enforce` — `hard` refuses calls over a cap, and no cap
+  is set. Set `X_MCP_CREDIT_BUDGET`, `X_MCP_DAILY_BUDGET` or `X_MCP_MONTHLY_BUDGET`.
 - `X_MCP_CONFIRM_FALLBACK is set but X_MCP_CONFIRM_WRITES is not — the fallback is ignored`.
 - `X_MCP_SIGN_IN=1 needs X_MCP_AUTH_MODE=oauth2 — it is ignored` — app-only mode has no user
   to sign in.

@@ -305,6 +305,11 @@ credits, not tiers, for post-2026-02-06 developers.)*
   Tested exactly at the boundaries; the check-and-increment is atomic (CONC-2), so
   two interleaved calls at remaining ≈ 1 credit cannot both pass in `hard` mode.
 
+- **COST-8 — `hard` mode without any cap is loud** `P1` `[gap analysis 2026-12]`
+  `X_MCP_BUDGET_MODE=hard` limits nothing unless a session, daily or monthly budget is
+  set. That combination is a startup warning (and a `doctor` `[warn] config` line), not a
+  refusal; any one cap silences it.
+
 - **COST-6 — Platform credit exhaustion (`402 credits-depleted`)** `P1→live`
   `[X-F1]`
   Documented since the X API changelog of 2026-12-02 (docs.x.com
