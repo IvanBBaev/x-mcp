@@ -31,7 +31,7 @@ import { toolInputSchema } from './schema.js';
 import { renderStructuredResult, toolOutputSchema } from './structured.js';
 
 export const SERVER_NAME = 'x-mcp-ai';
-/** Kept in sync with package.json manually — NodeNext offers no assert-free JSON import. */
+/** Kept in sync with package.json by hand (no assert-free JSON import); `gate:manifest` checks it. */
 export const SERVER_VERSION = '0.8.0';
 
 /**

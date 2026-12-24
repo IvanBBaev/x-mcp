@@ -15,8 +15,9 @@
 //
 // WHAT IS CHECKED
 //
-//   1. Version lockstep — `server.json` `version`, `packages[0].version` and `package.json`
-//      `version` are one number written three times.
+//   1. Version lockstep — `server.json` `version`, `packages[0].version`, `package.json`
+//      `version` and `SERVER_VERSION` in `src/mcp/server.ts` (what the server reports in the
+//      MCP handshake) are one number written four times.
 //   2. Identity lockstep — `packages[0].identifier` is the npm package name, and the manifest
 //      `name` matches `package.json` `mcpName` (npm's own registry validation compares those
 //      two; a mismatch fails at publish time, which is the worst moment to find out).
@@ -72,6 +73,7 @@ const REPO = new URL('../', import.meta.url);
 const MANIFEST = 'server.json';
 const MANIFEST_PACKAGE = 'package.json';
 const CONFIG = 'src/core/config.ts';
+const SERVER = 'src/mcp/server.ts';
 
 /**
  * The registry's hard cap on the manifest description, learned the honest way: the v0.8.0
@@ -103,6 +105,11 @@ function readJson(relative) {
   }
 }
 
+/** The version the running server reports, or `undefined` when the declaration moved. */
+function serverVersion() {
+  return /^export const SERVER_VERSION = '([^']+)';$/m.exec(readRepoFile(SERVER))?.[1];
+}
+
 // --- Checks -------------------------------------------------------------------------------
 
 function checkLockstep(findings, manifest, pkg, entry) {
@@ -110,6 +117,7 @@ function checkLockstep(findings, manifest, pkg, entry) {
     [`${MANIFEST} version`, manifest.version],
     [`${MANIFEST} packages[0].version`, entry?.version],
     [`${MANIFEST_PACKAGE} version`, pkg.version],
+    [`${SERVER} SERVER_VERSION`, serverVersion()],
   ];
   const distinct = new Set(versions.map(([, value]) => value));
   if (distinct.size !== 1) {
