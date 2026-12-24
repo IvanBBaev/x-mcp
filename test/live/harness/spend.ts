@@ -41,8 +41,8 @@
 // SCOPE, stated plainly because it is easy to misread: `node --test` runs each test FILE in
 // its own process, so the cap is per live test file, not per `npm run test:live` invocation.
 // The read spot-checks use 4 units, the write e2e 5 and the capture 1. The probe files are
-// bigger: at most 5, 16 and 10 units for the read, write and peer probes, pinned in
-// probes.test.ts. A new live file gets its own fresh 20, and that is the number to keep an
+// bigger: at most 5, 7, 16, 11 and 15 units for the read, names, write, peer and sign-in
+// probes, pinned in probes.test.ts and probe-signin.test.ts. A new live file gets its own fresh 20, and that is the number to keep an
 // eye on.
 // docs/14-live-testing.md §2 carries the same warning for operators.
 

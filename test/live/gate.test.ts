@@ -18,6 +18,7 @@ import {
   LIVE_PROBE_ENV,
   LIVE_TEST_ENV,
   PROBE_PEER_CELLS,
+  PROBE_SIGNIN_CELLS,
   PROBE_WRITE_CELLS,
   WRITE_TIER_CELLS,
   gateFor,
@@ -59,7 +60,7 @@ const PROBE_READY: EnvSnapshot = {
   X_MCP_POLICY_ALLOW: 'write:social-graph,write:dm',
 };
 
-const PROBE_TIERS = ['probe', 'probe-write', 'probe-peer'] as const;
+const PROBE_TIERS = ['probe', 'probe-write', 'probe-peer', 'probe-signin'] as const;
 const ALL_TIERS: readonly LiveTier[] = ['read', 'write', 'capture', ...PROBE_TIERS];
 
 // --- The master switch -------------------------------------------------------------
@@ -282,7 +283,7 @@ test('the read probes run app-only and without an account; the writing ones do n
   const unnamed = resolveLive({ ...PROBE_READY, [LIVE_ACCOUNT_ENV]: undefined });
   assert.equal(gateFor(appOnly, 'probe').open, true);
   assert.equal(gateFor(unnamed, 'probe').open, true);
-  for (const tier of ['probe-write', 'probe-peer'] as const) {
+  for (const tier of ['probe-write', 'probe-peer', 'probe-signin'] as const) {
     assert.match(gateFor(appOnly, tier).reason, /user-context auth/);
     assert.match(gateFor(unnamed, tier).reason, /X_MCP_LIVE_ACCOUNT/);
   }
@@ -293,6 +294,7 @@ test('a probe tier needs every policy cell it writes under, each one checked', (
   const tiers = [
     ['probe-write', PROBE_WRITE_CELLS],
     ['probe-peer', PROBE_PEER_CELLS],
+    ['probe-signin', PROBE_SIGNIN_CELLS],
   ] as const;
   for (const [tier, cells] of tiers) {
     for (const cell of cells) {

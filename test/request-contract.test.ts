@@ -57,10 +57,10 @@ const OTHER = '783214';
 const POST = '1346889436626259968';
 const LIST = '84839422';
 const MEDIA = '1146654567674912769';
-const TOKEN = 'zldwlmafwtzwgqd4';
+const PAGE_CURSOR = 'next-page-next-page';
 const SINCE = '2026-12-01T00:00:00Z';
 const UNTIL = '2026-12-02T00:00:00Z';
-const PAGE = { maxResults: 50, paginationToken: TOKEN };
+const PAGE = { maxResults: 50, paginationToken: PAGE_CURSOR };
 
 type Call = (http: EndpointInvoker) => Promise<unknown>;
 
@@ -78,7 +78,7 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
           archive.searchArchive(http, {
             query: 'x',
             maxResults: 50,
-            nextToken: TOKEN,
+            nextToken: PAGE_CURSOR,
             startTime: SINCE,
             endTime: UNTIL,
             sortOrder,
@@ -95,7 +95,7 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
             granularity,
             startTime: SINCE,
             endTime: UNTIL,
-            nextToken: TOKEN,
+            nextToken: PAGE_CURSOR,
           }),
     ),
   ],
@@ -160,7 +160,7 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
   ],
   'graph.searchUsers': [
     (http) => graph.searchUsers(http, { query: 'x' }),
-    (http) => graph.searchUsers(http, { query: 'x', maxResults: 50, nextToken: TOKEN }),
+    (http) => graph.searchUsers(http, { query: 'x', maxResults: 50, nextToken: PAGE_CURSOR }),
   ],
   'lists.createList': [
     (http) => lists.createList(http, { name: 'Friends' }),
@@ -242,7 +242,7 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
           search.searchRecent(http, {
             query: 'x',
             maxResults: 50,
-            nextToken: TOKEN,
+            nextToken: PAGE_CURSOR,
             startTime: SINCE,
             endTime: UNTIL,
             sinceId: POST,
@@ -260,7 +260,7 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
             granularity,
             startTime: SINCE,
             endTime: UNTIL,
-            nextToken: TOKEN,
+            nextToken: PAGE_CURSOR,
           }),
     ),
   ],

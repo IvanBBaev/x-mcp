@@ -22,6 +22,7 @@ import {
   runWriteProbes,
   withProbeSession,
 } from './harness/probes.js';
+import { runNameProbes } from './harness/probe-names.js';
 import type { Prober } from './harness/probes.js';
 import { LIVE_READ_UNIT_CAP, LIVE_USD_CAP, createLiveSpendGuard } from './harness/spend.js';
 import type { LiveSpendGuard } from './harness/spend.js';
@@ -108,6 +109,7 @@ const FOLLOW = 'POST /2/users/1/following';
 const UNFOLLOW = 'DELETE /2/users/1/following/2';
 const PEER = 'GET /2/users/by/username/secondtestbed';
 const DM = 'POST /2/dm_conversations/with/2/messages';
+const DM_READ = 'GET /2/dm_events/900';
 const DM_DELETE = 'DELETE /2/dm_events/900';
 const UPLOAD = ['POST /2/media/upload/initialize', 'POST /2/media/upload/55/append'];
 const FINALIZE = 'POST /2/media/upload/55/finalize';
@@ -131,6 +133,7 @@ function acceptingX(overrides: Routes = {}): Routes {
     [FOLLOW]: { body: { data: { following: true } } },
     [UNFOLLOW]: { body: { data: { following: false } } },
     [DM]: { status: 201, body: { data: { dm_event_id: '900', dm_conversation_id: '1-2' } } },
+    [DM_READ]: { body: { data: { id: '900', sender_id: '1' } } },
     [DM_DELETE]: { body: { data: { deleted: true } } },
     ...deletes,
     ...overrides,
@@ -206,9 +209,9 @@ test('nothing is sent once the spend guard refuses', async (t) => {
 });
 
 test('a very long body is cut', async (t) => {
-  const x = fakeX(t, { 'GET /2/ping': { status: 400, body: { detail: 'y'.repeat(5000) } } });
+  const x = fakeX(t, { 'GET /2/ping': { status: 400, body: { detail: 'y'.repeat(9000) } } });
   await x.prober.probe('ping', { class: 'r:user' }, (http) => http.send(PING));
-  assert.ok((x.lines[0] ?? '').length < 1200);
+  assert.ok((x.lines[0] ?? '').length < 4200);
   assert.match(x.lines[0] ?? '', /\(cut\)$/);
 });
 
@@ -384,7 +387,17 @@ test('a refused cleanup fails the run, and the other cleanups still happen', asy
 test('the peer probes follow, message with an image, delete the message and unfollow', async (t) => {
   const x = fakeX(t, acceptingX());
   await runPeerProbes(x.prober, WITH_PEER);
-  assert.deepEqual(x.sent, [ME, PEER, FOLLOW, ...UPLOAD, FINALIZE, DM, DM_DELETE, UNFOLLOW]);
+  assert.deepEqual(x.sent, [
+    ME,
+    PEER,
+    FOLLOW,
+    ...UPLOAD,
+    FINALIZE,
+    DM,
+    DM_READ,
+    DM_DELETE,
+    UNFOLLOW,
+  ]);
   const initialize = x.bodies[x.sent.indexOf(UPLOAD[0] ?? '')] ?? '';
   assert.match(initialize, /"media_category":"dm_image"/);
   assert.match(x.bodies[x.sent.indexOf(DM)] ?? '', /"media_id":"55"/);
@@ -427,6 +440,102 @@ test('a message that got no clear answer still leads to the unfollow', async (t)
   assert.equal(x.sent.at(-1), UNFOLLOW);
 });
 
+test('the sender_id verdict, and the message is deleted whatever the lookup answers', async (t) => {
+  const cases = [
+    [{ body: { data: { id: '900', sender_id: '1' } } }, 'sender_id: HONOURED'],
+    [{ body: { data: { id: '900' } } }, 'sender_id: ACCEPTED, NOT RETURNED'],
+    [REFUSED, 'sender_id: REFUSED'],
+  ] as const;
+  for (const [reply, verdict] of cases) {
+    const x = fakeX(t, acceptingX({ [DM_READ]: reply }));
+    await runPeerProbes(x.prober, WITH_PEER);
+    assert.ok(logged(verdict, x), verdict);
+    assert.ok(x.sent.includes(DM_DELETE));
+  }
+  const broken = fakeX(t, acceptingX({ [DM_READ]: BROKEN }));
+  await assert.rejects(runPeerProbes(broken.prober, WITH_PEER));
+  assert.deepEqual(broken.sent.slice(-2), [DM_DELETE, UNFOLLOW]);
+});
+
+// --- Name probes ----------------------------------------------------------------------
+
+const SEARCH = 'GET /2/tweets/search/recent';
+const LIST = 'GET /2/lists/84839422';
+const FOUND: Reply = {
+  body: { data: [{ id: '30' }, { id: '31', note_tweet: { text: 'long' } }, { id: '32' }] },
+};
+const OLDER = { id: '31', note_tweet: {}, referenced_tweets: [{ id: '9' }] };
+const NEWER = { id: '31', note_post: {}, referenced_posts: [{ id: '9' }] };
+
+/** X as the name probes see it; each lookup is told apart by the field it asks for. */
+function namesX(replies: Partial<Record<'older' | 'newer' | 'author' | 'nonsense', Reply>>) {
+  const one = (post: object): Reply => ({ body: { data: [post] } });
+  return {
+    [SEARCH]: FOUND,
+    [LIST]: { body: { data: { id: '84839422', owner_id: '5' } } },
+    [LOOKUP]: (query: URLSearchParams): Reply => {
+      const asked = query.get('post.fields');
+      if (asked === null) return replies.older ?? one(OLDER);
+      if (asked.includes('note_post')) return replies.newer ?? one(NEWER);
+      if (asked === 'author_id') return replies.author ?? one({ id: '31', author_id: '5' });
+      return replies.nonsense ?? { status: 400, body: { title: 'Invalid Request' } };
+    },
+  } satisfies Routes;
+}
+
+test('the name probes ask about a long quote post and report every name', async (t) => {
+  const ids: (string | null)[] = [];
+  const routes = namesX({});
+  const x = fakeX(t, {
+    ...routes,
+    [LOOKUP]: (query) => {
+      ids.push(query.get('ids'));
+      return routes[LOOKUP](query);
+    },
+  });
+  await runNameProbes(x.prober);
+  assert.deepEqual(x.sent, [SEARCH, LOOKUP, LOOKUP, LOOKUP, LOOKUP, LIST]);
+  assert.deepEqual(ids, ['31', '31', '31', '31']);
+  for (const name of [
+    'tweet.fields=note_tweet',
+    'tweet.fields=referenced_tweets',
+    'post.fields=note_post',
+    'post.fields=referenced_posts',
+    'post.fields=author_id',
+    'list.fields=owner_id',
+  ]) {
+    assert.ok(logged(`${name}: HONOURED`, x), name);
+  }
+  assert.ok(logged('unknown field values are REFUSED', x));
+});
+
+test('a name that is accepted but not returned counts only when the control had it', async (t) => {
+  const bare: Reply = { body: { data: [{ id: '31' }] } };
+  const dropped = fakeX(t, namesX({ newer: bare, author: bare, nonsense: bare }));
+  await runNameProbes(dropped.prober);
+  assert.ok(logged('post.fields=note_post: ACCEPTED, NOT RETURNED', dropped));
+  assert.ok(logged('post.fields=author_id: ACCEPTED, NOT RETURNED', dropped));
+  assert.ok(logged('unknown field values are ACCEPTED', dropped));
+
+  const unknown = fakeX(t, namesX({ older: bare, newer: bare }));
+  await runNameProbes(unknown.prober);
+  assert.ok(logged('post.fields=note_post: INCONCLUSIVE', unknown));
+  assert.ok(logged('post.fields=referenced_posts: INCONCLUSIVE', unknown));
+});
+
+test('refused names, a refused search and a missing list do not stop the name probes', async (t) => {
+  const x = fakeX(t, {
+    ...namesX({ newer: REFUSED }),
+    [SEARCH]: REFUSED,
+    [LIST]: { status: 404, body: { title: 'Not Found Error' } },
+  });
+  await runNameProbes(x.prober);
+  assert.equal(x.sent.length, 6);
+  assert.ok(logged('no quote post was found', x));
+  assert.ok(logged('post.fields=note_post: REFUSED 403', x));
+  assert.ok(logged('list.fields=owner_id: INCONCLUSIVE', x));
+});
+
 // --- Spend and session ------------------------------------------------------------------
 
 test('the longest run of each probe file fits both live caps, end-of-run summary included', async (t) => {
@@ -438,7 +547,8 @@ test('the longest run of each probe file fits both live caps, end-of-run summary
       run: (p: Prober) => runWriteProbes(p, WRITE),
       routes: firstPostRefused(),
     },
-    { units: 10, run: (p: Prober) => runPeerProbes(p, WITH_PEER), routes: {} },
+    { units: 11, run: (p: Prober) => runPeerProbes(p, WITH_PEER), routes: {} },
+    { units: 7, run: runNameProbes, routes: { [SEARCH]: FOUND, [LOOKUP]: FULL_POST } },
   ];
   for (const { units, run, routes } of runs) {
     const x = fakeX(t, acceptingX(routes));

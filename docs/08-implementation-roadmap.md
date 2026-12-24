@@ -402,12 +402,11 @@ work between today and them. None of the queue items changes `tools/list` (+0 B 
 
 ### Queue items (agent work, no owner input)
 
-| ID | Item | Size | Feeds |
-|---|---|---|---|
-| Q32 | **More one-off probes.** The probes of [14-live-testing.md](14-live-testing.md) §7 (`1780463`) ask about the parameter name (`post.fields` against `tweet.fields`, with two fields both names share), user search under app-only, `/2/usage/credits`, the upload cost, a post with an image and the AI label, reply, like, quote, follow, and a direct message with an image. Still missing, each with a declared spend: the values of the DRIFT-7 allowlist (`note_tweet` against `note_post`, `referenced_tweets.id` against `referenced_posts`, `author_id` as a field, `dm_event.fields=sender_id`, `list.fields=owner_id`); an upload under the `media` scope in place of `media.write`; `revoke` followed by a call with each token. | S | H2 |
+None open. Closed since:
 
-Closed since:
-
+- Q32: the one-off probes of [14-live-testing.md](14-live-testing.md) §7 also ask about the names
+  of the DRIFT-7 allowlist, an upload under the `media` scope, and what still works after each
+  token is revoked. They are tested offline; the answers come with the live session (H2).
 - Q31: an offline test compares every request the server builds with X's OpenAPI document
   (docs/07 DRIFT-7). Only the differences known before were found; they are an allowlist in the
   test, and nothing is renamed before the live answer (Q32, H2).
@@ -421,8 +420,7 @@ Closed since:
 - Q37: MCP Inspector 2.20.0 re-probed at 49 tools on SDK v2
   ([13-compatibility.md](13-compatibility.md) §4.5.1).
 
-Order: Q32 comes before the live session, because it decides what the session records. The
-Q33 fixes should reach the commit that is tagged 0.9.0.
+Order: the Q33 fixes should reach the commit that is tagged 0.9.0.
 
 ### Waiting for the owner
 

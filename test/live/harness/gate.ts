@@ -75,8 +75,10 @@ export const LIVE_ENV_VARS: readonly string[] = [
  *   `probe` — one-off read questions about the API's behaviour (harness/probes.ts).
  *   `probe-write` — the same for posts, uploads and likes; everything `write` needs, and more.
  *   `probe-peer` — follows and messages a second account, which the operator names.
+ *   `probe-signin` — signs in on its own, uploads an image and revokes that sign-in.
  */
-export type LiveTier = 'read' | 'write' | 'capture' | 'probe' | 'probe-write' | 'probe-peer';
+export type LiveTier =
+  'read' | 'write' | 'capture' | 'probe' | 'probe-write' | 'probe-peer' | 'probe-signin';
 
 /** A gate decision. `reason` is non-empty exactly when `open` is false. */
 export interface LiveGate {
@@ -196,11 +198,15 @@ export const PROBE_PEER_CELLS: readonly PolicyClass[] = [
   'write:dm',
 ];
 
+/** The cell the sign-in probe needs: its one write is an image upload. */
+export const PROBE_SIGNIN_CELLS: readonly PolicyClass[] = ['write:content'];
+
 /** The policy cells a tier needs; empty for the tiers that only read. */
 function cellsFor(tier: LiveTier): readonly PolicyClass[] {
   if (tier === 'write') return WRITE_TIER_CELLS;
   if (tier === 'probe-write') return PROBE_WRITE_CELLS;
   if (tier === 'probe-peer') return PROBE_PEER_CELLS;
+  if (tier === 'probe-signin') return PROBE_SIGNIN_CELLS;
   return [];
 }
 

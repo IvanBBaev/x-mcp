@@ -425,8 +425,10 @@ the run stays green. The run fails when a request got no usable answer (a networ
 | File | Questions |
 |---|---|
 | `probe-read` | Does the post lookup honour `post.fields` as it does `tweet.fields`? Does user search accept an app-only token? What does `/2/usage/credits` return? |
+| `probe-names` | Which of the older and newer names does X accept, and return: `note_tweet` and `note_post`, `referenced_tweets` and `referenced_posts`, `author_id` and `owner_id` as fields? Is an unknown field value refused? |
 | `probe-write` | Does the credit balance move after an image upload? Is a post with an image and the AI label accepted? Are a reply, a like and a quote of an own post accepted? |
-| `probe-peer` | Are a follow and an unfollow accepted? Is a direct message with an image accepted, and can it be deleted? |
+| `probe-peer` | Are a follow and an unfollow accepted? Is a direct message with an image accepted, and can it be deleted? Does the message lookup return `sender_id` as a field? |
+| `probe-signin` | Is a sign-in with the `media` scope granted, and does an image upload work with it? After the refresh token is revoked, does the access token still work? Does a revoked token stop working? Does the stored sign-in survive? |
 
 The probes call the endpoints directly, so the server's own policy check never sees them. The
 gate checks the policy cells instead, and every request is authorized on the spend guard before
@@ -443,7 +445,8 @@ X_MCP_AUTH_MODE=app-only X_MCP_BEARER_TOKEN=… \
 node --test build/test/live/probe-read.live.test.js
 ```
 
-With `X_MCP_AUTH_MODE=oauth2` the same file skips the user-search question, which is only
+`probe-names` runs with the same variables; it searches for one recent quote post and asks about
+that one. With `X_MCP_AUTH_MODE=oauth2` the `probe-read` file skips the user-search question, which is only
 about app-only tokens. The write probes, on the dedicated account:
 
 ```bash
@@ -468,10 +471,29 @@ The peer must be an account you control: it really is followed and really gets a
 follow question is skipped when the account already follows the peer, or when the peer is
 protected.
 
+The sign-in probes need a person at the browser. Run them last, because revoking their tokens
+may also end the stored sign-in; if it does, the output says so and `npx x-mcp-ai authorize`
+brings it back. Before the run, check that `http://127.0.0.1:8371/callback` is registered in the
+X app and that the browser is signed in to the dedicated account:
+
+```bash
+X_MCP_LIVE_TEST=1 X_MCP_LIVE_PROBE=1 \
+X_MCP_LIVE_ACCOUNT=@my-testbed \
+X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… \
+X_MCP_POLICY=manage \
+node --test build/test/live/probe-signin.live.test.js
+```
+
+The probe asks for a sign-in with the `media` scope. When X refuses it, or nobody approves it in
+5 minutes, a second sign-in asks for `media.write`, so that the revocation questions still get
+an answer. The tokens stay in memory and are never printed. The refresh token is revoked before
+the access token; the reverse order is not covered.
+
 ### What can be left behind
 
 Posts, the like and the follow are removed on every exit path, and a failed removal fails the
-run. Three things need your eye:
+run. The tokens of the sign-in probe are revoked on every exit path too; when that fails, the
+output says to remove the app under Connected apps in the X settings. Three things need your eye:
 
 - **`CHECK BY HAND` in the output.** A post got no clear answer, so there is no id to delete
   by. The line gives the text to look for on the account.

@@ -83,8 +83,11 @@ export interface ProberOptions {
   readonly dispatcher?: Dispatcher;
 }
 
-/** Longest printed body; an error page can be arbitrarily long. */
-const MAX_BODY_CHARS = 1000;
+/**
+ * Longest printed body. An error page can be arbitrarily long, but a refused field value is
+ * answered with the list of every accepted one, and that list is the finding.
+ */
+const MAX_BODY_CHARS = 4000;
 
 function printable(body: unknown): string {
   const text = typeof body === 'string' ? body : (JSON.stringify(body) ?? '(no body)');
@@ -150,7 +153,7 @@ export function createProber(options: ProberOptions): Prober {
 
 /** Open a session, run `body` with a prober on its guard, always print the summary and close. */
 export async function withProbeSession(
-  body: (prober: Prober) => Promise<void>,
+  body: (prober: Prober, guard: LiveSpendGuard) => Promise<void>,
   options: LiveSessionOptions = {},
 ): Promise<void> {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -163,6 +166,7 @@ export async function withProbeSession(
         log,
         ...(options.dispatcher !== undefined ? { dispatcher: options.dispatcher } : {}),
       }),
+      session.guard,
     );
   } finally {
     await session.printSummary();
@@ -188,7 +192,7 @@ function credits(prober: Prober, label: string): Promise<ProbeOutcome<unknown>> 
 }
 
 /** The signed-in account's id, once it is proven to be the account the operator named. */
-async function signedInId(prober: Prober, account: string | undefined): Promise<string> {
+export async function signedInId(prober: Prober, account: string | undefined): Promise<string> {
   const me = await prober.must('who am I', { class: 'r:user' }, getMe);
   assertDedicatedAccount(account, me.data?.username);
   const id = me.data?.id;
@@ -250,7 +254,10 @@ export function probePng(): Buffer {
 }
 
 /** Upload the generated image. Undefined when X refused a step; the log says which one. */
-async function uploadPng(prober: Prober, category: MediaCategory): Promise<string | undefined> {
+export async function uploadPng(
+  prober: Prober,
+  category: MediaCategory,
+): Promise<string | undefined> {
   const png = probePng();
   const opened = await prober.probe(`${category} upload: initialize`, UPLOAD, (http) =>
     initializeUpload(http, {
@@ -275,7 +282,7 @@ async function uploadPng(prober: Prober, category: MediaCategory): Promise<strin
 // --- Read probes --------------------------------------------------------------------
 
 /** The oldest public post on X: it will not be edited or deleted. */
-const STABLE_POST_ID = '20';
+export const STABLE_POST_ID = '20';
 
 const EXTRA_FIELDS = 'created_at,public_metrics';
 
@@ -421,7 +428,10 @@ interface PeerLookup {
   };
 }
 
-/** Follow and unfollow a second account, then send it one image message and delete that. */
+/**
+ * Follow and unfollow a second account, then send it one image message, read that back and
+ * delete it.
+ */
 export async function runPeerProbes(prober: Prober, options: PeerProbeOptions): Promise<void> {
   const { peer } = options;
   if (peer === undefined) throw new Error('no peer account was named');
@@ -463,15 +473,33 @@ export async function runPeerProbes(prober: Prober, options: PeerProbeOptions): 
       );
       const eventId = sent.ok ? sent.value.data?.dm_event_id : undefined;
       if (eventId === undefined) return;
-      // A question of its own, not a cleanup: whether the delete is accepted is the answer.
-      // It is not claimed to remove the message from the peer's side.
-      await prober.probe('delete the direct message', UNDO_INTERACTION, (http) =>
-        http.send<unknown>({
-          method: 'DELETE',
-          path: `/2/dm_events/${encodeURIComponent(eventId)}`,
-          scopes: ['dm.write', 'dm.read'],
-        }),
-      );
+      try {
+        // X's OpenAPI document lists sender_id as an expansion only; the server sends it as a field.
+        const read = await prober.probe(
+          'message lookup with sender_id',
+          { class: 'r:dm' },
+          (http) =>
+            http.send<{ readonly data?: { readonly sender_id?: string } }>({
+              method: 'GET',
+              path: `/2/dm_events/${encodeURIComponent(eventId)}`,
+              query: { 'dm_event.fields': 'sender_id' },
+              scopes: ['dm.read', 'tweet.read', 'users.read'],
+            }),
+        );
+        const sender = read.ok ? read.value.data?.sender_id : undefined;
+        const accepted = sender === undefined ? 'ACCEPTED, NOT RETURNED' : 'HONOURED';
+        prober.log(`dm_event.fields=sender_id: ${read.ok ? accepted : 'REFUSED'}`);
+      } finally {
+        // A question of its own, not a cleanup: whether the delete is accepted is the answer.
+        // It is not claimed to remove the message from the peer's side.
+        await prober.probe('delete the direct message', UNDO_INTERACTION, (http) =>
+          http.send<unknown>({
+            method: 'DELETE',
+            path: `/2/dm_events/${encodeURIComponent(eventId)}`,
+            scopes: ['dm.write', 'dm.read'],
+          }),
+        );
+      }
     },
     { log: prober.log },
   );
