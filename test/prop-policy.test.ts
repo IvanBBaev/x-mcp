@@ -8,7 +8,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { POLICY_CELLS } from '../src/core/tooldef.js';
 import type { PolicyClass } from '../src/core/tooldef.js';
@@ -19,8 +19,8 @@ const presetArb = fc.constantFrom(...POLICY_PRESETS);
 // canonical — resolution must not care about either).
 const cellsArb = fc.subarray([...POLICY_CELLS]);
 
-test('POL-2 property: deny wins over allow and preset for every combination', () => {
-  fc.assert(
+test('POL-2 property: deny wins over allow and preset for every combination', async () => {
+  await fc.assert(
     fc.property(presetArb, cellsArb, cellsArb, (preset, allow, deny) => {
       const r = resolvePolicy({ preset, allow, deny });
       for (const cell of deny) {
@@ -32,8 +32,8 @@ test('POL-2 property: deny wins over allow and preset for every combination', ()
   );
 });
 
-test('POL-2/3 property: resolution equals (preset ∪ allow) \\ deny, partitioned in canonical order', () => {
-  fc.assert(
+test('POL-2/3 property: resolution equals (preset ∪ allow) \\ deny, partitioned in canonical order', async () => {
+  await fc.assert(
     fc.property(presetArb, cellsArb, cellsArb, (preset, allow, deny) => {
       // Independent model of the precedence law.
       const expected = new Set<PolicyClass>(
@@ -55,8 +55,8 @@ test('POL-2/3 property: resolution equals (preset ∪ allow) \\ deny, partitione
   );
 });
 
-test('POL-2 property: a resolved policy is a fixed point (re-resolving its own views changes nothing)', () => {
-  fc.assert(
+test('POL-2 property: a resolved policy is a fixed point (re-resolving its own views changes nothing)', async () => {
+  await fc.assert(
     fc.property(presetArb, cellsArb, cellsArb, (preset, allow, deny) => {
       const r = resolvePolicy({ preset, allow, deny });
       // Feed the resolved matrix back in as explicit overrides: the outcome the server
@@ -69,9 +69,9 @@ test('POL-2 property: a resolved policy is a fixed point (re-resolving its own v
   );
 });
 
-test('POL-3/F14 property: DM cells open only via explicit allow, under EVERY preset including full', () => {
+test('POL-3/F14 property: DM cells open only via explicit allow, under EVERY preset including full', async () => {
   const DM_CELLS: readonly PolicyClass[] = ['read:dm', 'write:dm'];
-  fc.assert(
+  await fc.assert(
     fc.property(presetArb, cellsArb, cellsArb, (preset, allow, deny) => {
       const r = resolvePolicy({ preset, allow, deny });
       for (const dm of DM_CELLS) {

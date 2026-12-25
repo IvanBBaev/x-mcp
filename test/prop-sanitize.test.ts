@@ -8,7 +8,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import {
   DEFAULT_MAX_LENGTH,
@@ -28,8 +28,8 @@ const capArb = fc.constantFrom(
   DEFAULT_MAX_LENGTH,
 );
 
-test('REND-6 property: output never carries a forbidden code point, a lone surrogate, or more than the cap', () => {
-  fc.assert(
+test('REND-6 property: output never carries a forbidden code point, a lone surrogate, or more than the cap', async () => {
+  await fc.assert(
     fc.property(dirtyText(), capArb, (input, cap) => {
       const out = sanitizeText(input, { maxLength: cap });
       assert.equal(
@@ -44,8 +44,8 @@ test('REND-6 property: output never carries a forbidden code point, a lone surro
   );
 });
 
-test('REND-6 property: sanitization is idempotent — already-safe text is a fixed point', () => {
-  fc.assert(
+test('REND-6 property: sanitization is idempotent — already-safe text is a fixed point', async () => {
+  await fc.assert(
     fc.property(dirtyText(), capArb, (input, cap) => {
       const once = sanitizeText(input, { maxLength: cap });
       assert.equal(sanitizeText(once, { maxLength: cap }), once);
@@ -70,8 +70,8 @@ const cleanChar = fc.constantFrom(
   '\u{1F642}',
 );
 
-test('REND-6 property: clean text under the cap passes through byte-identical (no over-stripping)', () => {
-  fc.assert(
+test('REND-6 property: clean text under the cap passes through byte-identical (no over-stripping)', async () => {
+  await fc.assert(
     fc.property(fc.array(cleanChar, { maxLength: 100 }), (chars) => {
       const input = chars.join('');
       assert.equal(sanitizeText(input), input);
@@ -79,8 +79,8 @@ test('REND-6 property: clean text under the cap passes through byte-identical (n
   );
 });
 
-test('REND-6 property: over-cap text lands exactly on the cap, ends with the marker, keeps a true prefix', () => {
-  fc.assert(
+test('REND-6 property: over-cap text lands exactly on the cap, ends with the marker, keeps a true prefix', async () => {
+  await fc.assert(
     fc.property(
       fc.array(cleanChar, { minLength: 51, maxLength: 120 }),
       fc.integer({ min: MARKER_POINTS, max: 50 }),
@@ -97,8 +97,8 @@ test('REND-6 property: over-cap text lands exactly on the cap, ends with the mar
   );
 });
 
-test('REND-6 property: sanitizeOptional never yields an empty string — absent instead', () => {
-  fc.assert(
+test('REND-6 property: sanitizeOptional never yields an empty string — absent instead', async () => {
+  await fc.assert(
     fc.property(fc.option(dirtyText(), { nil: undefined }), (input) => {
       const out = sanitizeOptional(input);
       if (input === undefined) {

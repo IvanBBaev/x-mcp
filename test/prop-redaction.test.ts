@@ -16,7 +16,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { MAX_DETAIL_CHARS, scrubSecrets } from '../src/api/oauth2/keychain.js';
 import { isCredentialEgressHost } from '../src/core/egress.js';
@@ -32,8 +32,8 @@ const secretArb = fc
 // may survive scrubbing (40 mirrors the private SECRET_RUN_MIN).
 const TOKEN_RUN_RE = /[A-Za-z0-9+/=_.-]{40,}/;
 
-test('KEY-redaction property: a token-shaped secret never survives, named or unnamed; output bounded and one-line', () => {
-  fc.assert(
+test('KEY-redaction property: a token-shaped secret never survives, named or unnamed; output bounded and one-line', async () => {
+  await fc.assert(
     fc.property(
       dirtyText(30),
       secretArb,
@@ -62,8 +62,8 @@ const labelArb = fc
   .tuple(fc.constantFrom(...LETTERS), fc.string({ unit: fc.constantFrom(...ALNUM), maxLength: 6 }))
   .map(([head, tail]) => head + tail);
 
-test('T10 §4.4 property: any true x.com subdomain is accepted over https and rejected over http', () => {
-  fc.assert(
+test('T10 §4.4 property: any true x.com subdomain is accepted over https and rejected over http', async () => {
+  await fc.assert(
     fc.property(fc.array(labelArb, { maxLength: 3 }), (labels) => {
       const host = [...labels, 'x', 'com'].join('.');
       assert.equal(isCredentialEgressHost(new URL(`https://${host}/2/tweets`)), true);
@@ -73,8 +73,8 @@ test('T10 §4.4 property: any true x.com subdomain is accepted over https and re
   );
 });
 
-test('T10 §4.4 property: look-alike hosts are rejected — x.com.<anything> suffixes and dot-less merges', () => {
-  fc.assert(
+test('T10 §4.4 property: look-alike hosts are rejected — x.com.<anything> suffixes and dot-less merges', async () => {
+  await fc.assert(
     fc.property(labelArb, fc.array(labelArb, { maxLength: 2 }), (label, middle) => {
       // x.com.evil.example — the credential domain as a PREFIX of a foreign host.
       const suffixed = ['x', 'com', ...middle, `${label}example`].join('.');

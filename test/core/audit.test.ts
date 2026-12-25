@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import {
   auditAction,
@@ -95,8 +95,8 @@ test('AUDIT-3: bounds — at most 25 ids per key and 12 keys', () => {
   assert.equal(Object.keys(targetIds(wide) ?? {}).length, 12);
 });
 
-test('AUDIT-3: property — no non-id string ever survives the filter', () => {
-  fc.assert(
+test('AUDIT-3: property — no non-id string ever survives the filter', async () => {
+  await fc.assert(
     fc.property(
       fc.dictionary(fc.string({ maxLength: 12 }), fc.oneof(fc.string(), fc.array(fc.string()))),
       (input) => {

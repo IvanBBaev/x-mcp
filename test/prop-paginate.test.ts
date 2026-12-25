@@ -7,7 +7,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { PAGE_BOUNDS, buildPage, clampMaxResults, toCursor } from '../src/core/paginate.js';
 import { XError } from '../src/core/errors.js';
@@ -15,8 +15,8 @@ import { ZERO_RESULTS_NOTE } from '../src/core/render-shapes.js';
 
 const boundsArb = fc.constantFrom(...Object.values(PAGE_BOUNDS));
 
-test('PAGE-3 property: any integer clamps into [min, max]; clamped/note flags agree; re-clamping is identity', () => {
-  fc.assert(
+test('PAGE-3 property: any integer clamps into [min, max]; clamped/note flags agree; re-clamping is identity', async () => {
+  await fc.assert(
     fc.property(fc.integer(), boundsArb, (requested, bounds) => {
       const r = clampMaxResults(requested, bounds);
       assert.ok(Number.isInteger(r.value));
@@ -33,12 +33,12 @@ test('PAGE-3 property: any integer clamps into [min, max]; clamped/note flags ag
   );
 });
 
-test('PAGE-3 property: every non-integer max_results raises a typed validation error, never a coercion', () => {
+test('PAGE-3 property: every non-integer max_results raises a typed validation error, never a coercion', async () => {
   const nonInteger = fc.oneof(
     fc.double({ noInteger: true, noNaN: true }),
     fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(nonInteger, boundsArb, (requested, bounds) => {
       assert.throws(
         () => clampMaxResults(requested, bounds),
@@ -48,8 +48,8 @@ test('PAGE-3 property: every non-integer max_results raises a typed validation e
   );
 });
 
-test('PAGE-1 property: page tokens round-trip verbatim; blank means first page', () => {
-  fc.assert(
+test('PAGE-1 property: page tokens round-trip verbatim; blank means first page', async () => {
+  await fc.assert(
     fc.property(fc.string({ unit: 'binary' }), (token) => {
       const cursor = toCursor(token);
       if (token.trim().length === 0) {
@@ -63,11 +63,11 @@ test('PAGE-1 property: page tokens round-trip verbatim; blank means first page',
   assert.equal(toCursor(undefined), undefined);
 });
 
-test('PAGE-4 property: the Page envelope — count, verbatim next_token iff non-empty, notes iff warranted', () => {
+test('PAGE-4 property: the Page envelope — count, verbatim next_token iff non-empty, notes iff warranted', async () => {
   const itemsArb = fc.array(fc.record({ id: fc.string() }));
   const tokenArb = fc.option(fc.string(), { nil: undefined });
   const extraNoteArb = fc.option(fc.string({ minLength: 1 }), { nil: undefined });
-  fc.assert(
+  await fc.assert(
     fc.property(itemsArb, tokenArb, extraNoteArb, (items, nextToken, extraNote) => {
       const page = buildPage(items, nextToken, extraNote);
       assert.equal(page.result_count, items.length);

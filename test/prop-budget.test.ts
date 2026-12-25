@@ -10,7 +10,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { COST_TABLE, createSessionBudget, priceOf } from '../src/core/budget.js';
 import { XError } from '../src/core/errors.js';
@@ -31,8 +31,8 @@ const costArb = fc.oneof(
   }),
 );
 
-test('COST-1/CONC-2 property: in hard mode the cap is never exceeded and a refusal spends nothing', () => {
-  fc.assert(
+test('COST-1/CONC-2 property: in hard mode the cap is never exceeded and a refusal spends nothing', async () => {
+  await fc.assert(
     fc.property(
       fc.double({ min: 0.001, max: 0.2, noNaN: true }),
       fc.array(costArb, { minLength: 1, maxLength: 30 }),
@@ -61,8 +61,8 @@ test('COST-1/CONC-2 property: in hard mode the cap is never exceeded and a refus
   );
 });
 
-test('COST-1/5 property: warn mode never throws, the total is monotone and 6-dp stable, over-cap is always flagged', () => {
-  fc.assert(
+test('COST-1/5 property: warn mode never throws, the total is monotone and 6-dp stable, over-cap is always flagged', async () => {
+  await fc.assert(
     fc.property(
       fc.option(fc.double({ min: 0.001, max: 0.2, noNaN: true }), { nil: undefined }),
       fc.array(costArb, { maxLength: 30 }),
@@ -89,13 +89,13 @@ test('COST-1/5 property: warn mode never throws, the total is monotone and 6-dp 
   );
 });
 
-test('COST-4 property: a finite non-negative usd override wins; any junk override falls back to the table', () => {
-  fc.assert(
+test('COST-4 property: a finite non-negative usd override wins; any junk override falls back to the table', async () => {
+  await fc.assert(
     fc.property(costClassArb, fc.double({ min: 0, max: 1, noNaN: true }), (cls, usd) => {
       assert.equal(priceOf({ class: cls, usd }), usd);
     }),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       costClassArb,
       fc.constantFrom(Number.NaN, -0.5, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),

@@ -14,7 +14,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import {
   RAW_MAX_RESULTS,
@@ -186,8 +186,8 @@ const MEDIA_TYPES = new Set(['photo', 'video', 'animated_gif']);
 
 // --- Properties --------------------------------------------------------------------
 
-test('REND-4/5/6/9 property: renderPost is total and hygienic on any degraded tweet + includes', () => {
-  fc.assert(
+test('REND-4/5/6/9 property: renderPost is total and hygienic on any degraded tweet + includes', async () => {
+  await fc.assert(
     fc.property(rawTweetArb, includesArb, (raw, includes) => {
       const post = renderPost(raw, includes); // must never throw
       assert.equal(post.id, raw.id ?? '');
@@ -211,8 +211,8 @@ test('REND-4/5/6/9 property: renderPost is total and hygienic on any degraded tw
   );
 });
 
-test('REND-5/6/9 property: renderUser is total and hygienic on any degraded user', () => {
-  fc.assert(
+test('REND-5/6/9 property: renderUser is total and hygienic on any degraded user', async () => {
+  await fc.assert(
     fc.property(rawUserArb, (raw) => {
       const user = renderUser(raw);
       assert.equal(user.id, raw.id ?? '');
@@ -232,8 +232,8 @@ test('REND-5/6/9 property: renderUser is total and hygienic on any degraded user
   );
 });
 
-test('REND-5/6/9 property: renderDm and renderList are total and hygienic', () => {
-  fc.assert(
+test('REND-5/6/9 property: renderDm and renderList are total and hygienic', async () => {
+  await fc.assert(
     fc.property(rawDmArb, rawListArb, includesArb, (dmRaw, listRaw, includes) => {
       const dm = renderDm(dmRaw, includes);
       assert.equal(dm.id, dmRaw.id ?? '');
@@ -257,7 +257,7 @@ test('REND-5/6/9 property: renderDm and renderList are total and hygienic', () =
   );
 });
 
-test('REND-7 property: missing[] reasons always come from the fixed vocabulary, ids sanitized and capped', () => {
+test('REND-7 property: missing[] reasons always come from the fixed vocabulary, ids sanitized and capped', async () => {
   const REASONS = new Set(['not-found', 'suspended', 'deleted', 'protected', 'unavailable']);
   const rawErrorArb = fc.record(
     {
@@ -271,7 +271,7 @@ test('REND-7 property: missing[] reasons always come from the fixed vocabulary, 
     },
     { requiredKeys: [] },
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.option(fc.array(rawErrorArb, { maxLength: 5 }), { nil: undefined }),
       (errors) => {
@@ -286,8 +286,8 @@ test('REND-7 property: missing[] reasons always come from the fixed vocabulary, 
   );
 });
 
-test('REND-10 property: capRawMaxResults maps any number into [1, 25] and is identity in-range', () => {
-  fc.assert(
+test('REND-10 property: capRawMaxResults maps any number into [1, 25] and is identity in-range', async () => {
+  await fc.assert(
     fc.property(
       fc.oneof(
         fc.double(),
@@ -300,7 +300,7 @@ test('REND-10 property: capRawMaxResults maps any number into [1, 25] and is ide
       },
     ),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.integer({ min: 1, max: RAW_MAX_RESULTS }), (n) => {
       assert.equal(capRawMaxResults(n), n);
     }),

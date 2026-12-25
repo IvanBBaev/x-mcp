@@ -25,11 +25,32 @@ export default tseslint.config(
     extends: [tseslint.configs.disableTypeChecked],
   },
   // node:test files legitimately float the promise returned by `test(...)` — the runner
-  // tracks it — so the floating-promises rule does not apply here.
+  // tracks it. Every other promise must be awaited: fast-check 5's `fc.assert` is async, and
+  // a property that nobody awaits can pass without having been checked.
   {
     files: ['test/**/*.ts'],
     rules: {
-      '@typescript-eslint/no-floating-promises': 'off',
+      '@typescript-eslint/no-floating-promises': [
+        'error',
+        {
+          allowForKnownSafeCalls: [
+            {
+              from: 'package',
+              package: 'node:test',
+              name: [
+                'test',
+                'it',
+                'describe',
+                'suite',
+                'before',
+                'after',
+                'beforeEach',
+                'afterEach',
+              ],
+            },
+          ],
+        },
+      ],
     },
   },
 );

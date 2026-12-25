@@ -13,7 +13,7 @@
 // the oracle with it. Everything is spelled with explicit \uXXXX escapes (same rule as
 // sanitize.ts) so this file stays ASCII-only and diff-safe.
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 /** Matches any code point the docs/02 §5.2 contract says must never survive sanitization. */
 export const FORBIDDEN_OUTPUT_RE =
