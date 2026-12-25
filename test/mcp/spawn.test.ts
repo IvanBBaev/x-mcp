@@ -171,6 +171,41 @@ test('MCP-1: a round trip through the real CJS bin at the most verbose log level
   assert.equal(stderr(), '', `unexpected stderr at debug log level: ${stderr()}`);
 });
 
+for (const level of ['silent', 'error']) {
+  test(`LOG-11: at ${level} the startup security warnings are written once, other notices are not`, async (t) => {
+    const dir = await fsp.mkdtemp(join(tmpdir(), 'x-mcp-log11-'));
+    t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+    const tokenFile = join(dir, 'tokens.json');
+    await fsp.writeFile(tokenFile, '{}');
+    await fsp.chmod(tokenFile, 0o644);
+    const child = spawnServer(['serve'], {
+      X_MCP_AUTH_MODE: 'oauth2',
+      X_MCP_CLIENT_ID: 'client',
+      X_MCP_TOKEN_FILE: tokenFile,
+      X_MCP_BASE_URL: 'https://api.staging.x.com',
+      X_MCP_ALLOW_INSECURE_BASE_URL: '1',
+      X_MCP_NO_SUCH_VARIABLE: '1',
+      X_MCP_LOG_LEVEL: level,
+    });
+    const stderr = collect(child.stderr);
+    const reader = lineReader(child.stdout);
+    child.stdin.write(frame(INITIALIZE));
+    await responseWithId(reader, 1);
+    child.stdin.end();
+    await once(child, 'close');
+
+    const messages = stderr()
+      .trim()
+      .split('\n')
+      .map((line) => (JSON.parse(line) as { level: string; msg: string }).msg);
+    const count = (part: string): number => messages.filter((m) => m.includes(part)).length;
+    assert.equal(count(tokenFile), 1, stderr());
+    assert.equal(count('non-default X API base URL'), 1);
+    assert.equal(count('X_MCP_ALLOW_INSECURE_BASE_URL is enabled'), 1);
+    assert.equal(messages.length, 3, 'the unknown-variable notice follows the threshold');
+  });
+}
+
 test('LOG-10/MCP-1: an X request at debug writes JSON request lines to stderr and nothing to stdout', async () => {
   // A real tools/call whose X request cannot connect (a closed local port behind the dev-only
   // base-URL flag), so the request path runs end to end in a real process: every stdout line

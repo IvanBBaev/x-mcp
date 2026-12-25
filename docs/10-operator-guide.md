@@ -581,8 +581,10 @@ context, at the cost of the self-documenting "(disabled by policy …)" annotati
 ([04-security.md](04-security.md) §6). At the default `info` every X HTTP request writes one
 line — method, route template (`/2/users/by/username/:username`), status, milliseconds — plus
 the startup notices; `error` keeps only failed requests; `debug` adds the attempt number,
-rate-limit bucket, X's request id and the `x-rate-limit-*` numbers; `silent` writes nothing
-but the `fatal:` startup line. No level ever logs a query string, a body, a header, a token,
+rate-limit bucket, X's request id and the `x-rate-limit-*` numbers; `silent` writes no
+request lines or notices. Two things are written at every level: the `fatal:` startup line and
+the startup security warnings (a token or profiles file other users can read, a non-default
+base URL, an untrusted proxy). No level ever logs a query string, a body, a header, a token,
 a handle or any post or DM text. The `authorize` and `revoke` commands log their token-endpoint
 requests the same way.
 

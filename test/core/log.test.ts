@@ -76,6 +76,23 @@ test('LOG-1: the convenience methods write their own severity', () => {
   assert.equal(logger.level, 'debug');
 });
 
+test('LOG-11: a security warning is a redacted warn line at every threshold', () => {
+  for (const level of LOG_LEVELS) {
+    const lines: string[] = [];
+    const logger = createLogger({
+      level,
+      sink: (line) => void lines.push(line),
+      clock: { now: () => 0 },
+      secrets: ['known-secret-value'],
+    });
+    logger.security('readable by others: known-secret-value');
+    assert.equal(lines.length, 1, level);
+    const record = JSON.parse(lines[0]!) as Record<string, unknown>;
+    assert.equal(record.level, 'warn');
+    assert.equal(record.msg, 'readable by others: [redacted]');
+  }
+});
+
 test('LOG-1: a request line is info for ok and cancelled, error for every failure outcome', () => {
   assert.equal(requestSeverity('ok'), 'info');
   assert.equal(requestSeverity('cancelled'), 'info');

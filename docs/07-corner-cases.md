@@ -1423,7 +1423,7 @@ read-only report over the Q15 ledger and the Q16 audit file; it never calls X.
   request line is `info` for a 2xx or a cancellation and `error` for every other outcome, so
   `error` still shows each failed request. Startup and runtime notices are `warn`; the write
   audit's append failure is `error`. The CFG-5 `fatal:` line is outside the layer and printed
-  at every level.
+  at every level; so are the startup security warnings (LOG-11).
 
 - **LOG-2 — The line format** `P3` `[Q22]`
   Every line is one JSON record `{"ts","level","msg", ...fields}` in that key order, ending in
@@ -1481,6 +1481,14 @@ read-only report over the Q15 ledger and the Q16 audit file; it never calls X.
   A spawned server at `debug` that makes a real (failing) X request writes only JSON-RPC
   frames to stdout and only JSON records to stderr, with the route template and neither the
   query nor the bearer token.
+
+- **LOG-11 — Startup security warnings ignore the level** `P3` `[Q40]`
+  At `silent` and `error` the server still writes, as `warn` lines, the startup findings about
+  credentials: a token or profiles file that other users can read (AUTH-12, CFG-6), a
+  non-default or insecure base URL and an untrusted env proxy (CFG-7). `authorize`, `revoke`
+  and `spend` do the same for the profiles file. Every other notice, such as an unknown
+  variable, follows the threshold. A finding is still printed once, not repeated by the token
+  store, and is still redacted.
 
 ## 27. SIGNIN — In-session sign-in *(Q23, Phase 4)*
 

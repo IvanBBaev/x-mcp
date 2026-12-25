@@ -27,7 +27,8 @@ in the fixed key order `{"ts": "<ISO-8601>", "level": "…", "msg": "<text>", �
 `X_MCP_LOG_LEVEL` filters them: `silent` nothing, `error` only failed requests (and the
 write-audit failure), `info` (default) adds notices and successful requests, `debug` adds the
 attempt number, rate-limit bucket, X's `request_id` and the `x-rate-limit-*` numbers to each
-request line — the first thing to turn on when a call is slow or rate-limited.
+request line — the first thing to turn on when a call is slow or rate-limited. Startup security
+warnings (file permissions, base URL, proxy) are written at every level, `silent` included.
 **stdout is JSON-RPC only** — if you see anything else there, something in your wrapper is
 polluting it and the client will fail to parse the stream.
 

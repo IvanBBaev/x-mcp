@@ -404,6 +404,8 @@ work between today and them. None of the queue items changes `tools/list` (+0 B 
 
 None open. Closed since:
 
+- Q40: the startup security warnings are printed at every `X_MCP_LOG_LEVEL`, `silent` included
+  (docs/07 LOG-11).
 - Q32: the one-off probes of [14-live-testing.md](14-live-testing.md) §7 also ask about the names
   of the DRIFT-7 allowlist, an upload under the `media` scope, and what still works after each
   token is revoked. They are tested offline; the answers come with the live session (H2).
@@ -432,7 +434,7 @@ Order: the Q33 fixes should reach the commit that is tagged 0.9.0.
 | [decisions/0003](decisions/0003-streamable-http-transport.md) (HTTP transport): accept the recommendation to defer, or name a use case | Closes the open record |
 | Context budget: the c2 and c3 trims of [reviews/13](reviews/13-context-budget-headroom-2026-11-19.md) (about −2.2 kB) | Room for a credit balance in `x_usage_get` (`GET /2/usage/credits`) and for trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces. 2,160 B are left today |
 | Repository settings: Dependabot alerts and security updates; a ruleset for `v*` tags and against force-pushes on `main` | Advisories for development dependencies; a publish can start only from an owner's tag |
-| Small behaviour decisions: show the signed-in handle after `authorize` and after the in-session sign-in; print startup security warnings at every log level; count each post of a thread in the write-rate guard | Agent work after 0.9.0, each with a changelog note |
+| Small behaviour decisions: show the signed-in handle after `authorize` and after the in-session sign-in; count each post of a thread in the write-rate guard | Agent work after 0.9.0, each with a changelog note |
 | Housekeeping: GitHub milestones for Phases 1 and 2 are still open; stale branches of closed pull requests | — |
 
 ---

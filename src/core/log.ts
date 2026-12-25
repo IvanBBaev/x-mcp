@@ -35,7 +35,10 @@ export type LogSeverity = 'error' | 'warn' | 'info' | 'debug';
 /** A line's extra fields. `undefined` values are dropped; strings are redacted. */
 export type LogFields = Readonly<Record<string, string | number | boolean | null | undefined>>;
 
-/** The lowest severity each threshold still writes (`silent` writes nothing). */
+/**
+ * The lowest severity each threshold still writes. `silent` writes none of them; only the
+ * startup security warnings ({@link Logger.security}) ignore the threshold.
+ */
 const SEVERITY_RANK: Readonly<Record<LogSeverity, number>> = {
   error: 0,
   warn: 1,
@@ -386,6 +389,11 @@ export interface Logger {
   warn(msg: string, fields?: LogFields): void;
   info(msg: string, fields?: LogFields): void;
   debug(msg: string, fields?: LogFields): void;
+  /**
+   * A startup security warning (LOG-11): a `warn` line written at EVERY threshold, `silent`
+   * included. Quieter logs are a choice about noise, not consent to a readable token file.
+   */
+  security(msg: string): void;
   /** One request line ({@link requestSeverity}, {@link requestFields}). */
   request(record: RequestRecord): void;
 }
@@ -408,14 +416,16 @@ export function createLogger(options: LoggerOptions): Logger {
     (secret): secret is string => typeof secret === 'string' && secret !== '',
   );
   const enabled = (severity: LogSeverity): boolean => shouldLog(options.level, severity);
-  const log = (severity: LogSeverity, msg: string, fields?: LogFields): void => {
-    if (!enabled(severity)) return;
+  const write = (severity: LogSeverity, msg: string, fields?: LogFields): void => {
     try {
       const ts = new Date(options.clock.now()).toISOString();
       options.sink(formatLogLine(severity, msg, ts, fields, secrets));
     } catch {
       // A log line is never worth a failed call.
     }
+  };
+  const log = (severity: LogSeverity, msg: string, fields?: LogFields): void => {
+    if (enabled(severity)) write(severity, msg, fields);
   };
   return {
     level: options.level,
@@ -425,6 +435,7 @@ export function createLogger(options: LoggerOptions): Logger {
     warn: (msg, fields) => log('warn', msg, fields),
     info: (msg, fields) => log('info', msg, fields),
     debug: (msg, fields) => log('debug', msg, fields),
+    security: (msg) => write('warn', msg),
     request(record) {
       try {
         const severity = requestSeverity(record.outcome);

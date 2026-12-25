@@ -175,21 +175,25 @@ async function serve(): Promise<void> {
   const permissionWarnings = tokenFileWarnings(config);
 
   // Non-fatal startup notices (CFG-6/CFG-7/CFG-8, AUTH-12) are `warn` lines on stderr ONLY,
-  // so stdout stays protocol-pure (MCP-1) at every log level; `silent` and `error` drop them.
+  // so stdout stays protocol-pure (MCP-1) at every log level. `silent` and `error` drop the
+  // ordinary ones; the security ones (file permissions, base URL, proxy) are always written
+  // (LOG-11).
   // The file-permission findings come first: "your credentials file is world-readable"
   // outranks "unknown X_MCP_* variable".
-  for (const warning of [...warnings, ...permissionWarnings, ...config.warnings]) {
-    logger.warn(warning);
+  for (const warning of [...warnings, ...permissionWarnings]) logger.security(warning);
+  for (const warning of config.warnings) {
+    if (config.securityWarnings.includes(warning)) logger.security(warning);
+    else logger.warn(warning);
   }
 
-  // AUTH-12 — when the check above actually printed a too-wide/ACL-unenforced token-file
-  // finding, tell the real file-backed store not to print the identical finding again the
+  // AUTH-12 — when the check above found a too-wide/ACL-unenforced token file (always
+  // printed, LOG-11), tell the real file-backed store not to print the identical finding again the
   // first time it loads (previously a genuine duplicate: this line, then the store's own
-  // load()-time check). Tied to whether we printed, not just to whether oauth2/file mode
+  // load()-time check). Tied to the finding, not just to whether oauth2/file mode
   // is in play, so a file that only becomes too-wide AFTER startup is still caught by the
   // store's own check.
   const { server } = composeServer(config, {
-    tokenFilePermissionAlreadyReported: logger.enabled('warn') && permissionWarnings.length > 0,
+    tokenFilePermissionAlreadyReported: permissionWarnings.length > 0,
     logSink: stderrSink,
   });
 
@@ -266,7 +270,7 @@ const writeLine =
 async function runAuthorize(rest: readonly string[]): Promise<number> {
   const { config, warnings } = loadConfig();
   const logger = loggerFor(config);
-  for (const warning of warnings) logger.warn(warning);
+  for (const warning of warnings) logger.security(warning);
   // Whichever backend the server will READ from is the one authorize must WRITE to — the
   // selector is shared with mcp/compose precisely so the two cannot disagree. app-only
   // mode resolves nothing, and minting a user token there would be meaningless.
@@ -333,7 +337,7 @@ async function runDoctor(rest: readonly string[]): Promise<number> {
 async function runRevoke(rest: readonly string[]): Promise<number> {
   const { config, warnings } = loadConfig();
   const logger = loggerFor(config);
-  for (const warning of warnings) logger.warn(warning);
+  for (const warning of warnings) logger.security(warning);
   const tokenStore = createConfiguredTokenStore(config, cliClock, cliSleep, {
     warn: (message) => logger.warn(message),
   });
@@ -360,7 +364,7 @@ async function runRevoke(rest: readonly string[]): Promise<number> {
 async function runSpend(rest: readonly string[]): Promise<number> {
   const { config, warnings } = loadConfig();
   const logger = loggerFor(config);
-  for (const warning of warnings) logger.warn(warning);
+  for (const warning of warnings) logger.security(warning);
   const { ledgerFile, mode, dailyUsd, monthlyUsd } = config.budget;
   const auditFile = config.auditFile;
   const run = createSpendCli({

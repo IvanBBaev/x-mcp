@@ -217,6 +217,11 @@ export interface Config {
   readonly logLevel: LogLevel;
   /** Non-fatal startup notices for the composition root to log (CFG-7, CFG-8). */
   readonly warnings: readonly string[];
+  /**
+   * The {@link warnings} about where credentials and requests go (CFG-7: base URL, env
+   * proxy). The composition root writes these at every log level (LOG-11).
+   */
+  readonly securityWarnings: readonly string[];
 }
 
 /** Node's built-in env proxying is active for this process (see {@link envProxyInUse}). */
@@ -1000,6 +1005,7 @@ export function parseConfig(
 
   // --- Non-fatal warnings ----------------------------------------------------------
   const warnings: string[] = [];
+  const securityWarnings: string[] = [];
 
   // CFG-8 — unknown X_MCP_* vars (typo detection); never a refusal.
   for (const key of Object.keys(env)) {
@@ -1050,10 +1056,10 @@ export function parseConfig(
   warnings.push(...(resolved?.warnings ?? []));
   // CFG-7 — a non-default base URL is loud (banner + auth_status upstream).
   if (baseUrl !== DEFAULT_BASE_URL) {
-    warnings.push(`Using non-default X API base URL: ${baseUrl}`);
+    securityWarnings.push(`Using non-default X API base URL: ${baseUrl}`);
   }
   if (allowInsecureBaseUrl) {
-    warnings.push(
+    securityWarnings.push(
       'X_MCP_ALLOW_INSECURE_BASE_URL is enabled — a non-x.com base URL is permitted. ' +
         `Credentials are NOT: they travel to *.${CREDENTIAL_DOMAIN} only, so requests to any other ` +
         'host go out unauthenticated (docs/04 T10).',
@@ -1063,12 +1069,13 @@ export function parseConfig(
   // unless NO_PROXY already exempts every host that traffic goes to (nothing to warn about
   // then — doctor reports the exemption instead, see cli/doctor.ts).
   if (envProxy !== undefined && !envProxy.allowed && envProxy.noProxyExempt !== true) {
-    warnings.push(
+    securityWarnings.push(
       `Node env proxying is enabled (NODE_USE_ENV_PROXY / --use-env-proxy) and ${envProxy.variable} is set — ` +
         'API requests, including their Authorization header, go through that proxy. ' +
         'Unset it, or set X_MCP_ALLOW_PROXY=1 if the proxy is trusted.',
     );
   }
+  warnings.push(...securityWarnings);
 
   const config: Config = {
     authMode,
@@ -1091,6 +1098,7 @@ export function parseConfig(
     timeoutMs,
     logLevel: d.X_MCP_LOG_LEVEL,
     warnings,
+    securityWarnings,
   };
 
   return deepFreeze(config);

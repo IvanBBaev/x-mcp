@@ -13,7 +13,7 @@ development chronology lives in `WORKLOG.md`.
 What an existing setup will notice without changing any setting:
 
 - The server writes one JSON line per X request to stderr. `X_MCP_LOG_LEVEL=error` keeps only
-  the failed requests, but it also hides the startup security warnings.
+  the failed requests; the startup security warnings are still written at every level.
 - With `X_MCP_BUDGET_MODE=hard`, a list, timeline or search read is refused when its whole
   page could pass the cap. It used to be charged only after the response arrived. Ask for a
   smaller `max_results`, or raise the cap.
@@ -64,9 +64,9 @@ What an existing setup will notice without changing any setting:
   request on stderr**: at the default `X_MCP_LOG_LEVEL=info` each request (every attempt,
   including the OAuth token-endpoint refresh and the `authorize`/`revoke` exchanges) writes
   `{"ts","level":"info","msg":"X API request","method","path","status","ms"}`; set
-  `X_MCP_LOG_LEVEL=error` to keep only failed requests or `silent` for nothing. The level now
+  `X_MCP_LOG_LEVEL=error` to keep only failed requests or `silent` for none. The level now
   means what it says: `error` writes only error lines (failed requests, the write-audit
-  failure) and drops the startup warnings; `debug` adds the attempt number, rate-limit bucket,
+  failure) and drops the ordinary startup warnings; `debug` adds the attempt number, rate-limit bucket,
   X's `request_id` and the `x-rate-limit-*` numbers. Paths are route templates
   (`/2/users/by/username/:username`, `/2/users/:id/likes/:id`); query strings, bodies,
   headers, tokens, handles and post or DM text are never logged at any level, errors are

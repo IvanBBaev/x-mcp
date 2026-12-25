@@ -378,7 +378,10 @@ result — then states plainly what these controls do **not** do.
   line stays plain text.
 - **Levels via `X_MCP_LOG_LEVEL`** (`silent` | `error` | `info` | `debug`, default `info`) are a
   threshold over line severities `error` > `warn` > `info` > `debug`: `silent` writes nothing,
-  `error` only `error` lines, `info` everything but `debug`, `debug` everything. Startup and
+  `error` only `error` lines, `info` everything but `debug`, `debug` everything. The startup
+  security warnings are the exception: a token or profiles file other users can read, a
+  non-default or insecure base URL, and an untrusted env proxy are written at every level,
+  `silent` included (LOG-11). Startup and
   runtime notices (CFG-6/8/9, AUTH-12, PLAT-2, the keychain lock notice, the confirm fallback)
   are `warn`; the write-audit append failure is `error`.
 - **One line per X HTTP request** — every attempt, so a retried GET writes two — from api/http,

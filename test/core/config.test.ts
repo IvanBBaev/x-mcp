@@ -573,6 +573,8 @@ test('CFG-7: a non-x.com host is refused unless the insecure flag is set', () =>
   assert.ok(cfg.warnings.some((w) => /ALLOW_INSECURE_BASE_URL is enabled/.test(w)));
   // The warning must be honest about the split: requests may leave x.com, credentials may not.
   assert.ok(cfg.warnings.some((w) => /Credentials are NOT.*unauthenticated/s.test(w)));
+  // LOG-11 — both are in the subset written at every log level.
+  assert.deepEqual(cfg.securityWarnings, cfg.warnings);
 });
 
 // --- T10: the credential-egress allowlist is independent of the base URL ---------------

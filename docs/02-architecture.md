@@ -599,7 +599,8 @@ guess invalid combinations and bloats every schema; two presets cover ~all agent
   (`core/ports.ts`); the composition root (`src/index.ts`, `mcp/compose.ts`) wires the sink to
   `process.stderr`. `X_MCP_LOG_LEVEL` (`silent|error|info|debug`, default `info`) is a
   threshold: `silent` nothing, `error` only error lines, `info` adds notices (`warn`) and
-  request lines, `debug` adds the debug detail.
+  request lines, `debug` adds the debug detail. Startup security warnings ignore the
+  threshold (LOG-11).
 - `info` logs one line per X HTTP request (each attempt; also the OAuth token and revoke
   endpoints): method, route **template** (`/2/users/:id/tweets`,
   `/2/users/by/username/:username`), status, ms. `debug` adds attempt, rate-limit bucket,
