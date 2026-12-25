@@ -212,6 +212,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > `paid_partnership` per thread post (2026-12-24, Q39): no new tool, +128 B (**77,840 B**);
 > model-visible +128 B (**40,930 B** of 44,000 B).
+>
+> `summary` and the raw branch documented once (2026-12-25, Q43, review 13 c2 + c3): no tool or
+> parameter change, −2,604 B (**75,236 B**); model-visible +0 B.
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -409,6 +412,8 @@ None open. Closed since:
 - Q41: the write-rate guard counts each post of a thread (docs/07 WRATE-10).
 - Q42: `authorize` prints the handle it signed in (docs/07 AUTH-20). The in-session sign-in
   leaves that to `x_auth_status`.
+- Q43: the output schemas no longer declare `summary` or describe the raw branch; docs/03
+  "Result shape" does it once (review 13 c2 + c3). 4,764 B of `tools/list` are free.
 - Q32: the one-off probes of [14-live-testing.md](14-live-testing.md) §7 also ask about the names
   of the DRIFT-7 allowlist, an upload under the `media` scope, and what still works after each
   token is revoked. They are tested offline; the answers come with the live session (H2).
@@ -435,7 +440,7 @@ Order: the Q33 fixes should reach the commit that is tagged 0.9.0.
 | H2 live session with the one-off probes (docs/14 §7, Q32), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of DRIFT-7, write confirmation and sign-in seen in a client; then H4 can start |
 | [decisions/0004](decisions/0004-mcp-protocol-2026-07-28.md) (MCP 2026-07-28): accept or reject | The implementation, proposed for the release after 0.9.0 |
 | [decisions/0003](decisions/0003-streamable-http-transport.md) (HTTP transport): accept the recommendation to defer, or name a use case | Closes the open record |
-| Context budget: the c2 and c3 trims of [reviews/13](reviews/13-context-budget-headroom-2026-11-19.md) (about −2.2 kB) | Room for a credit balance in `x_usage_get` (`GET /2/usage/credits`) and for trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces. 2,160 B are left today |
+| Context budget: what to spend the 4,764 B on that are free after Q43 | A credit balance in `x_usage_get` (`GET /2/usage/credits`), or trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces |
 | Repository settings: Dependabot alerts and security updates; a ruleset for `v*` tags and against force-pushes on `main` | Advisories for development dependencies; a publish can start only from an owner's tag |
 | Housekeeping: GitHub milestones for Phases 1 and 2 are still open; stale branches of closed pull requests | — |
 
@@ -481,7 +486,8 @@ above; this is the single list to walk before tagging:
       (**77,469 B**, 3.2% headroom). The Q08/Q09 trims and the Q10–Q15
       additions (see the Phase 4 note) put it at **77,015 B** after Q15; Q16–Q19 added +0 B,
       and the `x_user_search` `query` cap (2026-12-22) +15 B (77,030 B); Q20 then
-      added 429 B, Q21 253 B and Q39 128 B: **77,840 B** (2.7% headroom).
+      added 429 B, Q21 253 B and Q39 128 B (77,840 B);
+      the Q43 trims took off 2,604 B: **75,236 B** (6.0% headroom).
       From Q13 (2026-11-21) the same gate also caps the model-visible sub-measure at
       44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, now **40,930 B / 44,000 B** after Q20, Q21 and Q39; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
       baseline (49); see the Phase 4 note.*
@@ -526,7 +532,7 @@ above; this is the single list to walk before tagging:
       probe-verified** — re-probed 2026-12-24 at the 49-tool surface on SDK v2 (§4.5.1): 49 tools
       all carrying `outputSchema` and `annotations`, 24 marked disabled under `read-only`,
       a `tools/call` denial that names the cell and no environment variable, and a
-      serialized payload of the size `gate:context` reports (77,840 B). The
+      serialized payload of the size `gate:context` reports (77,840 B that day). The
       other three rows need a GUI client a human has to drive; every one of them is
       labelled `unverified` on that page rather than assumed working.*
 - [ ] Scenario suite (walkthroughs A–C) green; ≥ 1 week dogfood without a P1 issue.

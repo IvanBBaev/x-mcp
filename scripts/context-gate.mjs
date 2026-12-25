@@ -74,7 +74,11 @@
 // **77,459 bytes** — ~2,541 B of headroom. Q21 then added the
 // optional `media_id` to x_dm_send (text optional with it) and the three `dm_*` media
 // categories to x_media_upload (+253 B, model-visible +253 B): **77,712 bytes** — ~2,288 B of
-// headroom. The
+// headroom. Q39 then added `paid_partnership` to each x_thread_create post (+128 B,
+// model-visible +128 B): **77,840 bytes**. Q43 (review 13 c2 + c3) then dropped the `summary`
+// declaration from all 49 outputSchemas (−1,372 B) and the description of the raw branch from
+// 22 (−1,232 B); both are documented once in docs/03 "Result shape", model-visible +0 B:
+// **75,236 bytes** — ~4,764 B of headroom. The
 // nine remaining design-catalogue rows were already cut for the same reason (docs/decisions/
 // 0002); landing anything else means trimming descriptions first, or raising the cap as a
 // deliberate, reviewable act — state in the PR what grew and why the agent should pay for it.
@@ -118,7 +122,7 @@ const BUILD = new URL('build/src/', REPO);
 const BUDGET_BYTES = 80_000;
 
 /** The measurement this budget was set from — printed so drift against it is visible. */
-const BASELINE_BYTES = 77_840;
+const BASELINE_BYTES = 75_236;
 
 /** The enforced cap, in UTF-8 bytes, on the model-visible view (header, Q13 / e1). */
 const MODEL_VISIBLE_BUDGET_BYTES = 44_000;

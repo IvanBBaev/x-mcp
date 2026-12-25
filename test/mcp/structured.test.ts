@@ -155,7 +155,8 @@ function validate(schema: Schema, value: unknown, root: Schema, path: string): s
 /**
  * Render `{ data, summary?, meta }` through the REAL renderer and validate it — with the
  * in-test validator against the source schema, and with the SDK's Ajv validator against the
- * schema tools/list serves, once per `meta` variant (with and without `budget_warning`).
+ * schema tools/list serves, once per `meta` variant (with and without `budget_warning`). The
+ * second pass always carries a `summary`: the schemas declare neither (Q09, Q43).
  */
 function assertConforms(toolName: string, data: unknown, summary?: string): void {
   const schema = toolOutputSchema(toolName);
@@ -164,8 +165,9 @@ function assertConforms(toolName: string, data: unknown, summary?: string): void
   assert.ok(served !== undefined, `${toolName} is not served by tools/list`);
   const check = AJV.getValidator(served);
   for (const meta of [META, META_WARN]) {
+    const digest = summary ?? (meta === META_WARN ? 'A digest.' : undefined);
     const rendered = renderStructuredResult(
-      summary !== undefined ? { data, summary, meta } : { data, meta },
+      digest !== undefined ? { data, summary: digest, meta } : { data, meta },
     );
     const content = rendered.structuredContent as Record<string, unknown>;
     assert.equal(content['meta'], meta, `${toolName}: structuredContent must carry meta`);
@@ -230,7 +232,9 @@ test('REND-11/T-310: every tool the real composition registers has an outputSche
     assert.deepEqual(schema.required, ['data'], name);
     // Q09 (review 13 c1): `meta` is documented once (docs/03), not declared per tool, and the
     // root stays open so the `meta` every result carries still conforms.
-    assert.ok(!Object.hasOwn(schema.properties ?? {}, 'meta'), `${name} declares meta`);
+    // Q43 (c2, c3): the same holds for `summary` and for what the raw branch is.
+    assert.deepEqual(Object.keys(schema.properties ?? {}), ['data'], name);
+    assert.ok(!JSON.stringify(schema).includes('raw: true'), `${name} describes the raw branch`);
     assert.ok(!('additionalProperties' in schema), `${name}: the envelope root must stay open`);
   }
 });

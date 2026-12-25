@@ -180,12 +180,9 @@ test('MCP-2: tools/list exposes the registered tools with object input schemas',
     assert.ok(!('$schema' in tool.inputSchema), `${tool.name} inputSchema carries $schema`);
     if (tool.outputSchema !== undefined) {
       assert.ok(!('$schema' in tool.outputSchema), `${tool.name} outputSchema carries $schema`);
-      // Q09 (review 13 c1): `meta` is documented once, not declared per tool; the open root
-      // keeps every result (which still carries meta) conforming.
-      assert.ok(
-        !Object.hasOwn(tool.outputSchema.properties ?? {}, 'meta'),
-        `${tool.name} declares meta`,
-      );
+      // Q09 and Q43 (review 13 c1, c2): `meta` and `summary` are documented once, not declared
+      // per tool; the open root keeps every result that carries them conforming.
+      assert.deepEqual(Object.keys(tool.outputSchema.properties ?? {}), ['data'], tool.name);
       assert.ok(!('additionalProperties' in tool.outputSchema), `${tool.name} closes the root`);
     }
   }

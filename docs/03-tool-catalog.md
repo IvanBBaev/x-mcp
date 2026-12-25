@@ -113,18 +113,21 @@ Every catalogued tool is registered.
     assumption until X prices Articles (ART-5).
 - **Result shape**: every successful call returns one object, `{ data, summary?, meta }`,
   both as the JSON text block and as `structuredContent` (the same object, REND-11).
-  `data` is the tool's compact result and `summary` is an optional one-line digest.
+  `data` is the tool's compact result. With `raw: true` it is X's own response envelope
+  instead, uncompacted, in X's field names (REND-9, REND-10). `summary` (string, optional)
+  is a one-line digest; on a `raw` read it also carries the untrusted-content warning (REND-6).
   `meta` is the per-call cost block, present on **every** result (COST-3):
   - `cost_usd` (number) — USD this call reserved (`0` for `local` tools);
   - `session_total_usd` (number) — running session spend after this call;
   - `budget_warning` (string, optional) — present once the session reaches the
     credit-budget warning threshold, or 90% of a persisted daily/monthly cap (Q15).
 
-  Each tool's `outputSchema` declares `data` and `summary` only. `meta` is documented
-  here once rather than repeated in every schema (−8,106 B of the `tools/list` budget at 42 tools, Q09,
-  [reviews/13](reviews/13-context-budget-headroom-2026-11-19.md) c1). The schema root is
-  open (no `additionalProperties: false`), so `structuredContent` carrying `meta`
-  conforms. Errors are text-only (`isError: true`, no `structuredContent`).
+  Each tool's `outputSchema` declares `data` only; on a tool that takes `raw`, the second
+  `anyOf` branch, a bare `{"type": "object"}`, is the raw envelope. `meta` and `summary` are
+  documented here once rather than repeated in every schema (Q09: −8,106 B of the `tools/list`
+  budget at 42 tools; Q43: −2,604 B at 49;
+  [reviews/13](reviews/13-context-budget-headroom-2026-11-19.md) c1–c3). The schema root is
+  open (no `additionalProperties: false`), so `structuredContent` carrying them conforms. Errors are text-only (`isError: true`, no `structuredContent`).
 - **Phase** column — the roadmap phase a tool ships in (docs/08). `P1` read-only
   core, `P2` auth + writes, `P3` full surface. Registration is gated by phase and by
   availability independently. Retagged 2026-07-31 (exit-gate-2 audit, T-214):

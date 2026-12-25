@@ -42,11 +42,11 @@ const STR: SchemaNode = { type: 'string' };
 const NUM: SchemaNode = { type: 'number' };
 const BOOL: SchemaNode = { type: 'boolean' };
 
-/** The `raw: true` branch (REND-9/REND-10): the exact, uncompacted X API envelope. */
-const RAW_ENVELOPE: SchemaNode = {
-  type: 'object',
-  description: 'Uncompacted X API envelope (raw: true).',
-};
+/**
+ * The `raw: true` branch (REND-9/REND-10): the exact, uncompacted X API envelope. It carries no
+ * description (Q43, review 13 c3): docs/03 ("Result shape") says once what the branch is.
+ */
+const RAW_ENVELOPE: SchemaNode = { type: 'object' };
 
 /** `anyOf` of the compact shape and the raw envelope, for raw-capable read tools. */
 function compactOrRaw(compact: SchemaNode): SchemaNode {
@@ -122,14 +122,15 @@ function batchOf(item: SchemaNode): SchemaNode {
  * `meta` (ResultMeta, core/tooldef, COST-3: `cost_usd`, `session_total_usd`, optional
  * `budget_warning`) is on EVERY result but is deliberately NOT declared here (Q09, review 13
  * c1): the identical block cost ~8 kB of the `tools/list` context budget across 42 tools. It
- * is documented once in docs/03 ("Result shape"). The root stays open (no
- * `additionalProperties: false`), so `structuredContent` carrying `meta` still conforms —
- * never close this object without declaring `meta` again.
+ * is documented once in docs/03 ("Result shape"). `summary` (an optional string) is left out
+ * for the same reason (Q43, c2). The root stays open (no `additionalProperties: false`), so
+ * `structuredContent` carrying `meta` and `summary` still conforms — never close this object
+ * without declaring both again.
  */
 function envelope(data: SchemaNode, defs?: Readonly<Record<string, SchemaNode>>): OutputSchema {
   return {
     type: 'object',
-    properties: { data, summary: STR },
+    properties: { data },
     required: ['data'],
     ...(defs !== undefined ? { $defs: defs } : {}),
   };

@@ -49,8 +49,7 @@ What an existing setup will notice without changing any setting:
   +429 B of `tools/list`.
 - `paid_partnership: true` on a thread post labels that post as a paid promotion, as on
   `x_post_create`. It is per post, so set it on every post that needs the label. It costs
-  +128 B of `tools/list`, which now stands at 77,840 of 80,000 B (model-visible 40,930 of
-  44,000 B).
+  +128 B of `tools/list`, to 77,840 of 80,000 B (model-visible 40,930 of 44,000 B).
 - Media in Direct Messages. `x_dm_send` takes an optional `media_id`, sent as the documented
   `attachments: [{"media_id": …}]` body on both send routes and shown in the dry-run preview;
   X allows one attachment per message, so it is a single id. `text` is optional when
@@ -255,6 +254,12 @@ What an existing setup will notice without changing any setting:
   block is now documented once, in docs/03 "Result shape", instead of 42 times. Clients that
   generated types from `outputSchema` should take `meta`'s shape from there. `tools/list` is
   8,106 B smaller (74,863 → 66,757 B worst case).
+- **Declared output schema change, for programmatic consumers:** no tool's `outputSchema`
+  declares `summary` any more, and the `raw: true` branch no longer has a description (review
+  13 c2 and c3). The data is unchanged: `summary` is still an optional string next to `data` in
+  both the text block and `structuredContent`, and results still conform, because the schema
+  root stays open. docs/03 "Result shape" describes both once. `tools/list` is 2,604 B smaller
+  and now stands at 75,236 of 80,000 B; what a model sees of it is unchanged.
 - `tools/list` is 3,022 B smaller (77,885 → 74,863 B worst case, review 13 H1 + H2). Every
   `inputSchema` drops the converter's `"$schema": "http://json-schema.org/draft-07/schema#"`
   stamp, which MCP makes optional (the outputSchemas never had it). The annotations drop

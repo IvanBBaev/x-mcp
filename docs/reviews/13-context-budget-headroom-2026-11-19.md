@@ -300,6 +300,8 @@ H3 is the only part of A with a real (small) exposure. The owner can take H1 + H
 - **c2/c3** (`summary` −1,176 B; raw-branch description −1,008 B) are the same kind of
   change, but smaller. The raw-branch description is the only place a schema-reading
   client learns what `raw: true` returns, so c3 is a weaker candidate than c1.
+  *Done 2026-12-25 (Q43) at 49 tools: −1,372 B and −1,232 B; docs/03 "Result shape" now says
+  what the raw branch is.*
 - **c4–c6 (−25 to −38 kB)** remove the typed `data` contract:
   - These shapes are public API: they are pinned by
     `test/fixtures/structured/output-schemas.json`, and the semver policy counts
