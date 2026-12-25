@@ -45,9 +45,11 @@ import type {
   LoopbackListen,
   LoopbackSignInDeps,
   TokenExchangeHttp,
+  TokenExchangeLog,
 } from '../api/oauth2/signin.js';
-import type { Clock, Random, Sleep, TokenStore } from '../core/ports.js';
+import type { Clock, Dispatcher, Random, Sleep, TokenStore } from '../core/ports.js';
 import { XError, authError, validationError } from '../core/errors.js';
+import { HANDLE_RE } from '../core/resolve.js';
 
 // The sign-in core lives in api/oauth2/signin.ts; its surface stays importable from here.
 export {
@@ -117,6 +119,12 @@ export interface AuthorizeDeps {
    * own opener — no `open`-style npm dependency exists or is wanted.
    */
   readonly openBrowser?: (url: string) => Promise<boolean>;
+  /**
+   * Optional: the handle behind the new access token (AUTH-20), asked once the tokens are
+   * persisted. `undefined` or a rejection only means the account is not named; the run still
+   * succeeds. The production adapter is {@link createHandleLookup}.
+   */
+  readonly lookUpHandle?: (accessToken: string) => Promise<string | undefined>;
 }
 
 // --- CLI entry ---------------------------------------------------------------------------
@@ -344,10 +352,72 @@ async function persistAndReport(deps: AuthorizeDeps, exchanged: ExchangeResult):
   }
   deps.stdout('Authorization complete — tokens persisted to the token store.');
   if (exchanged.scope !== undefined) deps.stdout(`Granted scopes: ${exchanged.scope}`);
+  if (deps.lookUpHandle !== undefined) {
+    const handle = await deps.lookUpHandle(exchanged.pair.access_token).catch(() => undefined);
+    deps.stdout(
+      handle === undefined
+        ? 'X did not say which account this is; `x_auth_status` in your MCP client shows it.'
+        : `Signed in as @${handle}. Not the account you meant? Run \`x-mcp-ai revoke\`, switch accounts on x.com, then authorize again.`,
+    );
+  }
   return 0;
 }
 
 // --- Production adapters (composed by the integrator; NOT wired here) ------------------------
+
+/** How long {@link createHandleLookup} waits; the tokens are already stored by then. */
+const HANDLE_LOOKUP_TIMEOUT_MS = 10_000;
+
+/**
+ * Production handle lookup (AUTH-20): one `GET /2/users/me` with the new access token, sent
+ * only to `baseUrl`; a redirect is not followed and nothing is retried. Anything but a 200
+ * with a well-formed handle is `undefined`, so no foreign text reaches the terminal. The
+ * request log line carries the path and status, never the token or the handle.
+ */
+export function createHandleLookup(
+  baseUrl: string,
+  dispatcher?: Dispatcher,
+  requestLog?: TokenExchangeLog,
+): (accessToken: string) => Promise<string | undefined> {
+  return async (accessToken) => {
+    const url = new URL('/2/users/me', baseUrl);
+    const startedAt = requestLog?.clock.now() ?? 0;
+    const log = (status: number | null, error?: unknown): void => {
+      requestLog?.logger.request({
+        method: 'GET',
+        path: url.pathname,
+        status,
+        ms: requestLog.clock.now() - startedAt,
+        outcome: status === null ? 'network' : status === 200 ? 'ok' : 'http_error',
+        ...(error !== undefined ? { error } : {}),
+      });
+    };
+    let status: number;
+    let text: string;
+    try {
+      const response = await fetch(url, {
+        headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(HANDLE_LOOKUP_TIMEOUT_MS),
+        ...(dispatcher !== undefined ? { dispatcher } : {}),
+      });
+      status = response.status;
+      text = await response.text();
+    } catch (err) {
+      log(null, err);
+      return undefined;
+    }
+    log(status);
+    if (status !== 200) return undefined;
+    try {
+      const body = JSON.parse(text) as { data?: { username?: unknown } } | null;
+      const username = body?.data?.username;
+      return typeof username === 'string' && HANDLE_RE.test(username) ? username : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+}
 
 /** Production stdin reader for `--manual` over `node:readline`. One question, one answer. */
 export function createStdinReadLine(): (prompt: string) => Promise<string> {

@@ -270,6 +270,9 @@ initial tokens). Invariants:
   the `state`), and PKCE keeps an intercepted `code` useless without the verifier. Its lifetime is bounded by a short timeout so the capture window cannot
   stay open.
 - **Single-use code.** The authorization code is exchanged exactly once.
+- **The account is named (AUTH-20).** The browser decides which account is authorized, so
+  `authorize` ends by printing the handle behind the new token, from one `GET /2/users/me` to
+  the configured API host. Only a well-formed handle is printed, and it is never logged.
 - **`--manual` no-browser mode (AUTH-16).** On SSH sessions and containers there is no
   local browser and the loopback redirect never reaches the listener.
   `authorize --manual` prints the authorization URL and accepts the **full redirect URL

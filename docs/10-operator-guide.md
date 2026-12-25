@@ -87,6 +87,10 @@ node build/src/index.js authorize
 - `--manual` — no local listener: print the URL, then paste the **full redirect URL** back.
   A bare authorization code is rejected, because the `state` must be verifiable.
 - The callback wait times out after 5 minutes; nothing is written on timeout.
+- It ends with `Signed in as @handle`. X authorizes whichever account the browser is logged
+  in to, so check it. For another account run `revoke`, switch on x.com and authorize again.
+  The handle comes from one `GET /2/users/me`, a user read of about $0.01 that is not in the
+  spend ledger. If it fails, the sign-in still counts.
 - Refresh tokens rotate. The server refreshes on its own from then on; you only re-run
   `authorize` if the refresh chain breaks (see
   [11-troubleshooting.md](11-troubleshooting.md) §4).
@@ -101,6 +105,7 @@ your approval, stores the tokens in the same place `authorize` does, and then go
   server use `authorize --manual`.
 - It asks only when **no** token is stored. A revoked or expired grant is still repaired with
   `authorize`. `x_auth_status`, local-only tools and dry runs never ask.
+- It does not print the account. Ask for `x_auth_status` to see which one is signed in.
 - You have 5 minutes. A client with a shorter tool-call timeout ends the call earlier;
   raise its timeout, or run `authorize` once instead.
 - If you decline, dismiss the link or run out of time, nothing is sent or charged; the call

@@ -213,6 +213,16 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   the lock cannot be taken the pair is stored without it: the authorization code is spent,
   and refusing would lose the grant. A failed write is an error and is not repeated.
 
+- **AUTH-20 — `authorize` names the account it signed in** `P2` `[Q42]`
+  X signs in whichever account the browser is logged in to, so the wrong one is easy to
+  authorize (T6). Once the tokens are stored, `authorize` sends one `GET /2/users/me` and
+  prints `Signed in as @handle`, with how to switch. The lookup never fails the run: on any
+  error, or a value that is not a well-formed handle, it prints that the account is unknown
+  and points at `x_auth_status`, and the exit code stays 0. The token is never printed, and
+  neither the token nor the handle is logged. When the tokens could not be stored, nothing
+  is looked up. The in-session sign-in makes no such request; there `x_auth_status` names
+  the account.
+
 ## 3. OA1 — OAuth 1.0a signing *(dropped — decision NO-GO)*
 
 > **Resolved 2026-07-31 (T-307):** OAuth 1.0a is **dropped** — see

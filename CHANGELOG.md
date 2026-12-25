@@ -217,6 +217,10 @@ What an existing setup will notice without changing any setting:
   tool now requests `tweet.fields=paid_partnership` and surfaces `paid_partnership: true`
   on a disclosed post; the key is omitted otherwise. Costs 416 B of the `tools/list`
   context budget (77,885 / 80,000 B).
+- `x-mcp-ai authorize` ends with `Signed in as @handle`, so a sign-in with the wrong browser
+  account is seen before anything is posted. It costs one `GET /2/users/me` (about $0.01, not
+  in the spend ledger). When the lookup fails the sign-in still succeeds, and
+  `x_auth_status` shows the account.
 
 ### Changed
 

@@ -18,6 +18,7 @@ import { tokenFileStartupWarnings } from './api/oauth2/filestore.js';
 import { createConfiguredTokenStore } from './api/oauth2/store.js';
 import {
   createAuthorizeCli,
+  createHandleLookup,
   createFetchTokenExchangeHttp,
   createNodeLoopbackListen,
   createStdinReadLine,
@@ -298,6 +299,7 @@ async function runAuthorize(rest: readonly string[]): Promise<number> {
     stdout: writeLine(process.stdout),
     stderr: writeLine(process.stderr),
     openBrowser: createSystemBrowserOpener(),
+    lookUpHandle: createHandleLookup(config.baseUrl, undefined, { logger, clock: cliClock }),
   });
   return run(rest);
 }

@@ -18,7 +18,7 @@ import { notFoundError, validationError } from './errors.js';
 // --- Syntax ----------------------------------------------------------------------
 
 /** X handle: 1–15 chars of `[A-Za-z0-9_]`. Handles are case-insensitive. */
-const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
+export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
 /** A snowflake id is a run of decimal digits (up to 19 for int64, allow 20 for slack). */
 const NUMERIC_ID_RE = /^\d{1,20}$/;
 /** Protocol-less inputs we still treat as X URLs, e.g. `x.com/user/status/1`. */
