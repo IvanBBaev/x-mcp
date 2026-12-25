@@ -72,6 +72,7 @@ src/
     writerate.ts      #   persisted write-rate guard over a WriteCountStore seam (Q19)
     confirm.ts        #   human confirmation of writes: message, refusals (Q18)
     signin.ts         #   in-session sign-in gate: single-flight, refusals (Q23)
+    inputneeded.ts    #   signal that ends a call with a question (MCP 2026-07-28, Q44)
   api/                # the X API adapter (the only module that talks HTTP)
     http.ts           #   undici client, host-scoped auth injection, retry/backoff policy
     ratelimit.ts      #   per-endpoint-class limit tracking from response headers
@@ -100,6 +101,7 @@ src/
   mcp/                # MCP adapter
     compose.ts        #   serve-path wiring: ports, gates, tools, registry from a Config
     server.ts         #   McpServer wiring, capability negotiation, tool registration
+    rounds.ts         #   open questions and sealed requestState on MCP 2026-07-28 (Q44)
     schema.ts         #   zod → JSON-schema input definitions shared by tools
     structured.ts     #   outputSchema + structuredContent parity (Phase 3, WP-3.8)
     gates.ts          #   production policy/budget/rate-limit gates onto the registry seams
@@ -523,6 +525,14 @@ X-F4; cases COST-1…7):
   `api/oauth2/signin`, the same code `authorize` runs. Concurrent calls share one sign-in; a
   failed one is a typed `auth` refusal (`data.sign_in`) with nothing sent or charged
   ([07 §27](07-corner-cases.md)).
+- **Two protocol revisions (Q44).** `serveStdio` picks 2025-11-25 or 2026-07-28 from the client's
+  first message and builds the protocol adapter per connection; everything stateful is built once
+  in `mcp/compose`. A 2026-07-28 request cannot be asked while it runs, so its two channels throw
+  `InputNeeded`: the registry releases the write-rate slot, charges and audits nothing, and the
+  adapter returns an `input_required` result. The client's retry runs the whole pipeline again.
+  `mcp/rounds` accepts an answer once, within 5 minutes, and only for the same tool and
+  arguments; the sign-in listener stays open between the calls
+  ([decisions/0004](decisions/0004-mcp-protocol-2026-07-28.md), [07 §28](07-corner-cases.md)).
 - **Reads are priced per resource returned, writes per request** ([01 §3.1](01-api-landscape.md)).
   A handler reports how many billable resources its response carried (`ToolOutput.units`);
   the registry hands that count to the budget's settle step, and the price is

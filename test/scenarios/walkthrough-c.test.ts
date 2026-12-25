@@ -62,7 +62,10 @@ function composeFor(mock: MockHttp, extraEnv: Record<string, string> = {}): Comp
 async function connect(composition: Composition): Promise<Client> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'walkthrough-c', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   return client;
 }
 

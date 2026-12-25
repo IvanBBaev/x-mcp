@@ -30,7 +30,10 @@ async function connect(extra: Record<string, string> = {}): Promise<{
   const composition = compose(extra);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'prompts-test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   return { client, composition };
 }
 

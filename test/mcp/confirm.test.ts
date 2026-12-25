@@ -87,7 +87,10 @@ async function harness(
       return answer();
     });
   }
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   return {
     client,
     composition,

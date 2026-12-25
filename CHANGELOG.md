@@ -8,6 +8,16 @@ development chronology lives in `WORKLOG.md`.
 
 ## [Unreleased]
 
+### Added
+
+- MCP revision 2026-07-28 over stdio, next to 2025-11-25; the client's first message decides. On
+  the new revision a write confirmation or a sign-in link is returned as an `input_required`
+  result and the client calls again with the answer. An answer counts once, within 5 minutes and
+  only for the same tool and arguments; anything else is refused (`confirmation: "stale"`, or
+  `-32602` for an altered state) with nothing sent or charged. A sign-in no longer needs the
+  first call to stay open. Clients on 2025-11-25 and older see no change. No new setting, no tool
+  or schema change (0 B `tools/list`). The dialogs are not yet verified in a real client.
+
 ## [0.9.0] - 2026-12-25
 
 The first release since 0.8.0: 49 tools, up from 41. There is no recorded run against the live

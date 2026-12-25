@@ -59,7 +59,10 @@ async function servedOutputSchemas(): Promise<ReadonlyMap<string, Record<string,
   const composition = composeServer(config);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'structured-test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   const { tools } = await client.listTools();
   await client.close();
   const served = new Map<string, Record<string, unknown>>();

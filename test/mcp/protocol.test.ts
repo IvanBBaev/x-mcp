@@ -115,7 +115,7 @@ async function rawPeer(composition: Composition): Promise<RawPeer> {
     for (const wake of waiters.splice(0)) wake();
   };
   await clientTransport.start();
-  await composition.server.connect(serverTransport);
+  await composition.createServer().connect(serverTransport);
   return {
     send: (message) => clientTransport.send(message),
     async response(id) {
@@ -366,7 +366,10 @@ test('MCP-9: notifications/cancelled tears down the in-flight HTTP request, reje
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'protocol-probe', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   try {
     const controller = new AbortController();
     const pending = client.callTool(

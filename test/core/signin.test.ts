@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 
 import { XError, validationError } from '../../src/core/errors.js';
+import { InputNeeded } from '../../src/core/inputneeded.js';
 import { SIGN_IN_TIMEOUT_MS, createSignInGate } from '../../src/core/signin.js';
 import type { SignInAnswer, SignInChannel, SignInGateDeps } from '../../src/core/signin.js';
 import { defineTool } from '../../src/core/tooldef.js';
@@ -206,4 +207,112 @@ test('SIGNIN-5: a call that is already cancelled asks nothing', async () => {
   const err = await refused(gate.ensure(TOOL, channel().it, AbortSignal.abort()));
   assert.equal(err.kind, 'network');
   assert.equal(log.runs, 0);
+});
+
+// --- 2026-07-28: the question ends the call (docs/07 §28 MODERN-9, MODERN-10) ------------
+
+const unanswered = { answered: undefined };
+const answering = (id: string, answer: 'accept' | 'decline' | 'cancel') => ({
+  answered: { id, answer },
+});
+
+/** The id of the question a call ended with. */
+async function askedBy(call: Promise<void>): Promise<string> {
+  try {
+    await call;
+  } catch (err) {
+    assert.ok(err instanceof InputNeeded, String(err));
+    assert.equal(err.question.kind, 'sign_in');
+    return err.question.id;
+  }
+  return assert.fail('the call did not ask');
+}
+
+test('MODERN-9: a deferred sign-in needs no waiting call and is asked once', async () => {
+  const s = setup();
+  const id = await askedBy(s.gate.ensure(TOOL, unanswered, undefined));
+  assert.equal(await askedBy(s.gate.ensure(TOOL, unanswered, undefined)), id);
+  assert.equal(s.log.runs, 1);
+  s.finish();
+  await settle();
+  await s.gate.ensure(TOOL, answering(id, 'accept'), undefined);
+  await s.gate.ensure(TOOL, unanswered, undefined);
+  assert.equal(s.log.runs, 1);
+});
+
+test('MODERN-9: after an accept every call waits for the redirect; a cancelled one stops only itself', async () => {
+  const s = setup();
+  const id = await askedBy(s.gate.ensure(TOOL, unanswered, undefined));
+  const accepted = s.gate.ensure(TOOL, answering(id, 'accept'), undefined);
+  await settle();
+  const cancelled = new AbortController();
+  const gone = s.gate.ensure(TOOL, unanswered, cancelled.signal);
+  const joined = s.gate.ensure(TOOL, unanswered, undefined);
+  await settle();
+  cancelled.abort();
+  assert.equal((await refused(gone)).data?.sign_in, 'cancelled');
+  s.finish();
+  await accepted;
+  await joined;
+  assert.equal(s.log.runs, 1);
+});
+
+test('MODERN-9: a deferred sign-in ends at the time limit, and the late answer is told so', async () => {
+  let expire: () => void = () => undefined;
+  const s = setup({
+    sleep: (ms) => {
+      assert.equal(ms, SIGN_IN_TIMEOUT_MS);
+      return new Promise((resolve) => {
+        expire = resolve;
+      });
+    },
+  });
+  const id = await askedBy(s.gate.ensure(TOOL, unanswered, undefined));
+  expire();
+  await settle();
+  const late = await refused(s.gate.ensure(TOOL, answering(id, 'accept'), undefined));
+  assert.equal(late.data?.sign_in, 'timeout');
+  assert.notEqual(await askedBy(s.gate.ensure(TOOL, unanswered, undefined)), id);
+});
+
+test('MODERN-10: a "no" ends the deferred sign-in for everybody; an unknown id starts nothing', async () => {
+  const s = setup();
+  const unknown = await refused(s.gate.ensure(TOOL, answering('id-9', 'accept'), undefined));
+  assert.equal(unknown.data?.sign_in, 'failed');
+  assert.equal(s.log.runs, 0);
+  const id = await askedBy(s.gate.ensure(TOOL, unanswered, undefined));
+  // An answer to some other question is not an answer to this one.
+  assert.equal(await askedBy(s.gate.ensure(TOOL, answering('id-9', 'decline'), undefined)), id);
+  const accepted = refused(s.gate.ensure(TOOL, answering(id, 'accept'), undefined));
+  await settle();
+  const declined = await refused(s.gate.ensure(TOOL, answering(id, 'decline'), undefined));
+  assert.equal(declined.data?.sign_in, 'declined');
+  assert.equal((await accepted).data?.sign_in, 'declined');
+});
+
+test('MODERN-10: a listener that cannot start refuses the deferred call instead of asking', async () => {
+  const s = setup({ run: () => Promise.reject(validationError('port 8371 is in use')) });
+  const err = await refused(s.gate.ensure(TOOL, unanswered, undefined));
+  assert.equal(err.data?.sign_in, 'failed');
+  assert.match(err.message, /port 8371 is in use/);
+});
+
+test('MODERN-10: a token stored elsewhere lets the call on and closes the unanswered sign-in', async () => {
+  let stored = false;
+  let ended = false;
+  const s = setup({
+    hasToken: () => Promise.resolve(stored),
+    run: async (present) => {
+      try {
+        await present(URL_SHOWN);
+      } finally {
+        ended = true;
+      }
+    },
+  });
+  await askedBy(s.gate.ensure(TOOL, unanswered, undefined));
+  stored = true;
+  await s.gate.ensure(TOOL, unanswered, undefined);
+  await settle();
+  assert.equal(ended, true);
 });

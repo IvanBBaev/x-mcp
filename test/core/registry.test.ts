@@ -29,6 +29,7 @@ import {
   validationError,
   markUnansweredAttempt,
 } from '../../src/core/errors.js';
+import { InputNeeded } from '../../src/core/inputneeded.js';
 import type {
   AnyToolDef,
   AvailabilityClass,
@@ -1668,6 +1669,36 @@ for (const [answer, refusal] of [
     );
   });
 }
+
+test('MODERN-5: a stale answer refuses the write, agent-fixed, uncharged', async () => {
+  const seen: string[] = [];
+  const reg = createRegistry([confirmTool(seen)], confirmDeps(seen));
+  const err = await rejected(
+    reg.call('x_post_create', { text: 'x' }, callCtx({ confirm: askingChannel([], 'stale') })),
+  );
+  assert.equal(err.fix, 'agent');
+  assert.deepEqual(err.data, { cell: 'write:content', confirmation: 'stale' });
+  assert.deepEqual(seen, []);
+});
+
+test('MODERN-7: a question that ends the call passes through untouched — no charge, no slot, no audit line', async () => {
+  const seen: string[] = [];
+  const lines: WriteCountEntry[] = [];
+  const events: AuditEvent[] = [];
+  const reg = createRegistry([confirmTool(seen)], {
+    ...confirmDeps(seen),
+    writeRate: writeGuard('total=5/h', lines),
+    audit: { record: (event) => events.push(event) },
+  });
+  const needed = new InputNeeded({ kind: 'confirm', id: 'q', message: 'Really?' });
+  await assert.rejects(
+    reg.call('x_post_create', { text: 'x' }, callCtx({ confirm: askingChannel([], needed) })),
+    (err: unknown) => err === needed,
+  );
+  assert.deepEqual(seen, []);
+  assert.equal(net(lines), 0);
+  assert.equal(events.length, 0);
+});
 
 test('CONFIRM-3: a failing elicitation request refuses as "failed", operator-fixed, uncharged', async () => {
   const seen: string[] = [];

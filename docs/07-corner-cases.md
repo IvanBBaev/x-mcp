@@ -775,9 +775,9 @@ credits, not tiers, for post-2026-02-06 developers.)*
   SDK, so an SDK bump can change them without a change in `src/`. Pinned over raw
   frames: the exact list of supported protocol versions; each one is echoed and gets
   the full tool list; an unknown version gets the newest one, not an error; a method
-  behind an unadvertised capability is `-32601` and the session survives; a
-  `server/discover` probe for 2026-07-28 is `-32601` and a following `initialize`
-  connects; `notifications/cancelled` tears down the in-flight HTTP request and the
+  behind an unadvertised capability is `-32601` and the session survives; on a server
+  connected straight to a transport a `server/discover` probe for 2026-07-28 is `-32601`
+  and a following `initialize` connects (the shipped stdio entry answers that probe, §28); `notifications/cancelled` tears down the in-flight HTTP request and the
   session stays usable.
 
 ## 15. PLAT — Cross-platform
@@ -1561,3 +1561,71 @@ only: a dead refresh chain is still reported as before.
   The URL carries `client_id`, scopes, `state` and the PKCE challenge. The verifier, the code,
   the tokens and the client secret never appear in a message to the client, in the tool result
   or in a log line.
+
+## 28. MODERN — MCP revision 2026-07-28 *(Q44, Phase 4)*
+
+`[Q44]` = the Q44 item, designed in
+[decisions/0004](decisions/0004-mcp-protocol-2026-07-28.md). The stdio entry serves two protocol
+revisions; the client's first message decides which one. On 2026-07-28 there is no `initialize`,
+every request declares the client's capabilities, and the server cannot send a request of its
+own. So a question to the human **ends** the call with an `input_required` result, and the client
+calls again with the answer. The signal is `core/inputneeded`, the open questions are
+`mcp/rounds`, and the longer-lived sign-in is in `core/signin`. No tool, parameter or setting
+changes (0 B `tools/list`).
+
+- **MODERN-1 — Discovery, lists and calls without a handshake** `P3` `[Q44]`
+  `server/discover` answers with 2026-07-28; `tools/list`, `prompts/list` and `tools/call` work
+  with no `initialize`. The tool list equals the one a 2025-11-25 client gets, and is marked
+  `private` with `ttlMs: 0`, because it depends on the operator's policy.
+
+- **MODERN-2 — Probe, then fallback** `P3` `[Q44]`
+  A client that probes and then sends `initialize` is served on 2025-11-25. The adapter built
+  for the probe is discarded; budget, ledger, gates and caches exist once per process.
+
+- **MODERN-3 — Confirmation: accept** `P3` `[Q44]`
+  A covered write returns the question of CONFIRM-2 as a form elicitation without fields. The
+  retry with `accept` sends the write once. Nothing is sent or charged before it.
+
+- **MODERN-4 — Confirmation: everything but accept** `P3` `[Q44]`
+  `decline`, `cancel`, a malformed answer, and an answer later than 5 minutes give the typed
+  `policy` refusals of CONFIRM-*, with nothing sent or charged.
+
+- **MODERN-5 — An answer counts for its own call only** `P3` `[Q44]`
+  `requestState` travels through the client, so it is untrusted. It is sealed with a key of this
+  process: an altered or invented state, or one from another process, is `-32602` before any
+  handler runs. The question is tied to the tool and to a digest of the validated arguments
+  (key order does not matter); with other arguments or another tool the answer is refused as
+  `stale`. An `accept` without a state asks again; a state without an answer repeats the same
+  question.
+
+- **MODERN-6 — One answer, one write** `P3` `[Q44]`
+  The question is used up before the charge. A second or parallel retry with the same answer is
+  refused as `stale`. At most 100 questions are open; the oldest is dropped for a new one.
+
+- **MODERN-7 — The first round leaves nothing behind** `P3` `[Q44]`
+  No charge, no write-rate slot and no audit line; the retry is the audited call. It passes every
+  check again, so a cap reached while the human decided refuses a confirmed write.
+
+- **MODERN-8 — A client that cannot be asked** `P3` `[Q44]`
+  Capabilities are read from each request. Without form elicitation `X_MCP_CONFIRM_FALLBACK`
+  decides, as in CONFIRM-*.
+
+- **MODERN-9 — The sign-in outlives its call** `P3` `[Q44]`
+  The first call returns X's link and the listener stays open, for 5 minutes at most, with no
+  call waiting. `accept` only means that the link was opened: the retry waits for the redirect,
+  or finds it already done. Before an answer, other calls get the same link; after an `accept`
+  they wait for the same result. A retry that is cancelled does not end the sign-in.
+
+- **MODERN-10 — A sign-in that does not complete** `P3` `[Q44]`
+  `decline` or `cancel` closes the listener. The refusals are those of SIGNIN-4, with nothing
+  sent or charged. An answer to an unknown or finished sign-in does not count. Without URL-mode
+  elicitation the call fails with the usual "run `authorize`" error.
+
+- **MODERN-11 — Two questions in one call** `P3` `[Q44]`
+  Sign-in first, then confirmation, each in a round of its own. The state of one kind does not
+  answer the other. No code, verifier, token or client secret reaches the client.
+
+- **MODERN-12 — 2025-11-25 clients see no change** `P3` `[Q44]`
+  They are still asked while the call waits. Requests written just before stdin closes are
+  answered, and stdin EOF or SIGTERM ends the process with code 0 on either revision, also with
+  a sign-in listener open.

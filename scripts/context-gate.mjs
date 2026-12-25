@@ -216,7 +216,10 @@ async function measure(build, label, env) {
   };
 
   const client = new build.Client({ name: 'context-gate', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   await client.listTools();
   await client.close();
 

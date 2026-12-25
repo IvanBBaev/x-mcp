@@ -118,7 +118,10 @@ async function run(
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'log-test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   for (const [name, args] of calls) await client.callTool({ name, arguments: args });
   await client.close();
   await mock.close();
@@ -253,7 +256,10 @@ test('LOG-6: a throwing log sink never fails a tool call', async () => {
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'log-test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   const result = await client.callTool({ name: 'x_search_recent', arguments: { query: 'cats' } });
   assert.notEqual(result.isError, true, JSON.stringify(result));
   await client.close();

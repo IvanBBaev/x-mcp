@@ -12,7 +12,7 @@ import { promises as fsp, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
 
 import { tokenFileStartupWarnings } from './api/oauth2/filestore.js';
 import { createConfiguredTokenStore } from './api/oauth2/store.js';
@@ -170,7 +170,7 @@ function tokenFileWarnings(config: Config): string[] {
   return tokenFileStartupWarnings(config.tokenFile);
 }
 
-async function serve(): Promise<void> {
+function serve(): void {
   const { config, warnings } = loadConfig();
   const logger = loggerFor(config);
   const permissionWarnings = tokenFileWarnings(config);
@@ -193,7 +193,7 @@ async function serve(): Promise<void> {
   // load()-time check). Tied to the finding, not just to whether oauth2/file mode
   // is in play, so a file that only becomes too-wide AFTER startup is still caught by the
   // store's own check.
-  const { server } = composeServer(config, {
+  const { createServer } = composeServer(config, {
     tokenFilePermissionAlreadyReported: permissionWarnings.length > 0,
     logSink: stderrSink,
   });
@@ -224,11 +224,16 @@ async function serve(): Promise<void> {
       process.stdout.write('', settle);
     });
 
+  // Serves both protocol revisions; the client's first message decides which one (ADR 0004).
+  const connection = serveStdio(createServer, {
+    onerror: (error) => logger.warn(`MCP connection: ${oneLine(error.message)}`),
+  });
+
   let closing = false;
   const shutdown = (code: number): void => {
     if (closing) return;
     closing = true;
-    void server
+    void connection
       .close()
       .catch(() => undefined)
       .then(flushStdout)
@@ -244,8 +249,6 @@ async function serve(): Promise<void> {
     if (error.code === 'EPIPE') process.exit(0);
     fatal(`stdout error — ${errorMessage(error)}`);
   });
-
-  await server.connect(new StdioServerTransport());
 }
 
 // --- CLI subcommand composition (INT-7) ------------------------------------------------
@@ -421,7 +424,9 @@ if (run !== undefined) {
       fatal(errorMessage(error));
     });
 } else {
-  serve().catch((error: unknown) => {
+  try {
+    serve();
+  } catch (error) {
     fatal(errorMessage(error));
-  });
+  }
 }

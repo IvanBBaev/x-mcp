@@ -31,7 +31,13 @@
 import type { AuditEvent, AuditOutcome, AuditSink } from './audit.js';
 import { auditAction, auditErrorClass, isAuditedCell, resultIds, targetIds } from './audit.js';
 import type { ConfirmChannel, ConfirmGate } from './confirm.js';
-import { confirmAbortedError, confirmMessage, confirmRefusalError } from './confirm.js';
+import {
+  CONFIRM_REFUSALS,
+  confirmAbortedError,
+  confirmMessage,
+  confirmRefusalError,
+} from './confirm.js';
+import { InputNeeded } from './inputneeded.js';
 import type { SignInChannel, SignInGate } from './signin.js';
 import type { Ports } from './ports.js';
 import type { WriteLimitReport, WriteRateGuard } from './writerate.js';
@@ -350,6 +356,8 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       });
       return result;
     } catch (err) {
+      // MODERN-7: the call ends with a question, not with an outcome; the retry is audited.
+      if (err instanceof InputNeeded) throw err;
       const failed = trace.sent === true;
       emitAudit(audit, tool, trace, failed ? 'failed' : 'refused', {
         cost_usd: failed ? (trace.charged?.cost_usd ?? 0) : 0,
@@ -741,17 +749,18 @@ async function confirmWrite(
   const price = budget.quote?.(estimate).projected;
   let answer: Awaited<ReturnType<ConfirmChannel['ask']>>;
   try {
-    answer = await channel.ask(confirmMessage(tool, input, price), ctx.signal);
-  } catch {
+    answer = await channel.ask(confirmMessage(tool, input, price), ctx.signal, {
+      tool: tool.name,
+      input,
+    });
+  } catch (err) {
+    if (err instanceof InputNeeded) throw err;
     if (ctx.signal?.aborted === true) throw confirmAbortedError(tool);
     throw confirmRefusalError(tool, 'failed');
   }
   if (ctx.signal?.aborted === true) throw confirmAbortedError(tool);
   if (answer === 'accept') return;
-  throw confirmRefusalError(
-    tool,
-    answer === 'decline' ? 'declined' : answer === 'cancel' ? 'cancelled' : 'timeout',
-  );
+  throw confirmRefusalError(tool, CONFIRM_REFUSALS[answer]);
 }
 
 function cancelledError(tool: AnyToolDef): XError {

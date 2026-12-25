@@ -445,11 +445,12 @@ src/
 ├── index.ts            # composition root + stdio wiring
 ├── core/               # config, policy, budget, errors, ports, tooldef, registry,
 │                       #   render, resolve, paginate, sanitize, ledger, writerate,
-│                       #   confirm, audit, egress, log, timebounds
+│                       #   confirm, signin, inputneeded, audit, egress, log, timebounds
 ├── api/                # http, ratelimit, errors, spendledger, writecounter, auditlog,
 │                       #   jsonltail, oauth2/, endpoints/
 ├── tools/              # one module per package (posts, search, graph, …)
-├── mcp/                # compose, server, schema, structured, gates, session, prompts, progress
+├── mcp/                # compose, server, rounds, schema, structured, gates, session, prompts,
+│                       #   progress
 └── cli/                # dispatch, authorize, doctor, revoke, spend
 ```
 

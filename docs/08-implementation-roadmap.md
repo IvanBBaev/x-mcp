@@ -374,13 +374,14 @@ gate use `@modelcontextprotocol/client` 2.6.0. The protocol stays at 2025-11-25,
 `tools/list` is byte-identical. Raw stdio traffic was compared between the two builds; two
 error replies differ: malformed `tools/call` params answer -32602 instead of -32603, and a
 prompt error no longer starts with "MCP error -32602:". express, hono, cors and jose left the
-install. Protocol 2026-07-28 is not adopted: a client that asks for it is still negotiated
-down to 2025-11-25.
+install. Protocol 2026-07-28 was not part of it; Q44 below adds it.
 
-**MCP protocol 2026-07-28 — design proposed 2026-12-24 (queue Q25):**
-[decisions/0004](decisions/0004-mcp-protocol-2026-07-28.md). Proposed, awaiting owner. It
-recommends serving 2026-07-28 next to 2025-11-25 over stdio, with write confirmation and
-sign-in asked through `input_required` results. Not built.
+**MCP protocol 2026-07-28 — built 2026-12-26 (queue Q44; design Q25):**
+[decisions/0004](decisions/0004-mcp-protocol-2026-07-28.md). The stdio entry serves 2026-07-28
+next to 2025-11-25. On the new revision write confirmation and sign-in are asked through
+`input_required` results; 2025-11-25 clients are served as before. Cases: docs/07 §28
+(MODERN-*). `tools/list` +0 B, 49 tools, no new setting or dependency. Meant for the release
+after 0.9.0. Not yet seen: the dialogs in a real client (H3).
 
 ---
 
@@ -438,7 +439,6 @@ Order: the Q33 fixes should reach the commit that is tagged 0.9.0.
 |---|---|
 | npm trusted publisher, then the `v0.9.0` tag | 0.9.0 on npm and the registry; the `.mcpb` bundle on a release for the first time |
 | H2 live session with the one-off probes (docs/14 §7, Q32), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of DRIFT-7, write confirmation and sign-in seen in a client; then H4 can start |
-| [decisions/0004](decisions/0004-mcp-protocol-2026-07-28.md) (MCP 2026-07-28): accept or reject | The implementation, proposed for the release after 0.9.0 |
 | [decisions/0003](decisions/0003-streamable-http-transport.md) (HTTP transport): accept the recommendation to defer, or name a use case | Closes the open record |
 | Context budget: what to spend the 4,764 B on that are free after Q43 | A credit balance in `x_usage_get` (`GET /2/usage/credits`), or trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces |
 | Repository settings: Dependabot alerts and security updates; a ruleset for `v*` tags and against force-pushes on `main` | Advisories for development dependencies; a publish can start only from an owner's tag |

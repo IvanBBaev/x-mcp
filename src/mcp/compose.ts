@@ -72,6 +72,7 @@ import { createUsageTools } from '../tools/usage.js';
 import { usersTools } from '../tools/users.js';
 import { createBudgetGate, createPolicyGate, createRateLimitGate } from './gates.js';
 import { createProgressBridge, mediaProgressListener } from './progress.js';
+import { createInputRounds } from './rounds.js';
 import { buildMcpServer } from './server.js';
 import { createSessionProvider } from './session.js';
 import { assertOutputSchemaCoverage } from './structured.js';
@@ -198,7 +199,8 @@ export interface ComposeOverrides {
 
 /** Everything the entrypoint (and the integrator) needs a handle on. */
 export interface Composition {
-  readonly server: Server;
+  /** A protocol adapter for one connection. Everything it serves from is shared (ADR 0004). */
+  readonly createServer: () => Server;
   readonly registry: Registry;
   readonly tracker: RateLimitTracker;
   readonly budget: SessionBudget;
@@ -585,13 +587,16 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     cache: createResolveCache(),
     lookup: createHandleLookup(invokerFor('x_user_get')),
   };
-  const server = buildMcpServer({
-    registry,
-    ports,
-    invokerFor,
-    resolveCache: resolver.cache,
-    progress,
-  });
+  const rounds = createInputRounds({ clock, random });
+  const createServer = (): Server =>
+    buildMcpServer({
+      registry,
+      ports,
+      invokerFor,
+      rounds,
+      resolveCache: resolver.cache,
+      progress,
+    });
 
-  return { server, registry, tracker, budget, logger, resolver };
+  return { createServer, registry, tracker, budget, logger, resolver };
 }

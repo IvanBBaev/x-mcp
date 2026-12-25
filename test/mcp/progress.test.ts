@@ -147,7 +147,10 @@ async function connectRecording(
     return send(message, options);
   };
   const client = new Client({ name: 'progress-harness', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   return { client, sent };
 }
 

@@ -14,10 +14,15 @@
 // Concurrent calls share one sign-in. A cancelled call only stops waiting; the sign-in itself
 // is abandoned when its last waiting call is gone.
 //
+// On revision 2026-07-28 the question ends the call (core/inputneeded) and the client calls
+// again, so nobody waits between the two calls. Such a sign-in outlives the call that started
+// it: it ends with the redirect, a "no", or the same time limit (MODERN-9).
+//
 // `core` does no I/O: the listener, the exchange and the persistence are behind
 // {@link SignInFlow} (mcp/compose), the question behind {@link SignInChannel} (mcp/server).
 
 import { XError, authError, networkError } from './errors.js';
+import { InputNeeded } from './inputneeded.js';
 import type { AnyToolDef } from './tooldef.js';
 
 /** How long the human has, from the question to the redirect. */
@@ -33,13 +38,27 @@ export type SignInRefusal = 'declined' | 'cancelled' | 'timeout' | 'failed';
  * The way to show the human a URL, built per `tools/call` by the protocol adapter and only
  * when the client declared URL-mode elicitation.
  */
-export interface SignInChannel {
-  ask(
-    question: { readonly id: string; readonly message: string; readonly url: string },
-    signal: AbortSignal,
-  ): Promise<SignInAnswer>;
+export type SignInChannel = WaitingSignInChannel | DeferredSignInChannel;
+
+/** The question of one sign-in. */
+export interface SignInQuestion {
+  readonly id: string;
+  readonly message: string;
+  readonly url: string;
+}
+
+/** 2025-11-25: the question is a request of its own, answered while the call waits. */
+export interface WaitingSignInChannel {
+  ask(question: SignInQuestion, signal: AbortSignal): Promise<SignInAnswer>;
   /** Tell the client the sign-in behind `id` is complete. Best effort; never rejects. */
   complete(id: string): Promise<void>;
+}
+
+/** 2026-07-28: the question ends the call, and its answer comes with the next one. */
+export interface DeferredSignInChannel {
+  /** The answer this call carries, and the id of the question it answers. */
+  readonly answered:
+    { readonly id: string; readonly answer: Exclude<SignInAnswer, 'timeout'> } | undefined;
 }
 
 /**
@@ -80,13 +99,86 @@ interface Flight {
   waiting: number;
 }
 
+/** A sign-in that no call has to wait for (2026-07-28). */
+interface DeferredFlight {
+  readonly done: Promise<void>;
+  /** The question, once the listener is up; rejects when the sign-in fails before that. */
+  readonly question: Promise<SignInQuestion>;
+  readonly answer: (answer: SignInAnswer) => void;
+  /** The human agreed to open the link, so later calls wait instead of asking again. */
+  accepted: boolean;
+}
+
 export function createSignInGate(deps: SignInGateDeps): SignInGate {
   // Latched: once a token was seen, the store is not read again on every call. A token that
   // disappears or is revoked later is the refresh machine's to report.
   let signedIn = false;
   let flight: Flight | undefined;
+  let deferred: DeferredFlight | undefined;
+  // How the last deferred sign-in ended, for the answer that arrives after the end.
+  let ended: { readonly id: string; readonly error: unknown } | undefined;
 
-  function start(channel: SignInChannel): Flight {
+  function startDeferred(): DeferredFlight {
+    let shown: (question: SignInQuestion) => void = () => undefined;
+    let answer: (answer: SignInAnswer) => void = () => undefined;
+    const question = new Promise<SignInQuestion>((resolve) => {
+      shown = resolve;
+    });
+    const answered = new Promise<SignInAnswer>((resolve) => {
+      answer = resolve;
+    });
+    let id: string | undefined;
+    const channel: WaitingSignInChannel = {
+      ask: (asked) => {
+        id = asked.id;
+        shown(asked);
+        return answered;
+      },
+      complete: () => Promise.resolve(),
+    };
+    const done = signInOnce(deps, channel, new AbortController().signal).then(
+      () => {
+        signedIn = true;
+        deferred = undefined;
+      },
+      (error: unknown) => {
+        deferred = undefined;
+        if (id !== undefined) ended = { id, error };
+        throw error;
+      },
+    );
+    // Nobody may be waiting when it settles.
+    done.catch(() => undefined);
+    // `done` settling first means the listener never came up.
+    const ready = Promise.race([question, done.then(() => question)]);
+    ready.catch(() => undefined);
+    return { done, question: ready, answer, accepted: false };
+  }
+
+  async function ensureDeferred(
+    tool: AnyToolDef,
+    channel: DeferredSignInChannel,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const aborted = (): XError => signInAbortedError(tool);
+    const answered = channel.answered;
+    if (deferred === undefined && answered !== undefined) {
+      if (ended?.id === answered.id) throw ended.error;
+      throw signInRefusalError('failed', 'that sign-in is no longer open');
+    }
+    deferred ??= startDeferred();
+    const joined = deferred;
+    const question = await untilAborted(joined.question, signal, aborted);
+    if (answered?.id === question.id) {
+      if (answered.answer === 'accept') joined.accepted = true;
+      else joined.answer(answered.answer);
+    } else if (!joined.accepted) {
+      throw new InputNeeded({ kind: 'sign_in', ...question });
+    }
+    await untilAborted(joined.done, signal, aborted);
+  }
+
+  function start(channel: WaitingSignInChannel): Flight {
     const abort = new AbortController();
     const started: Flight = {
       abort,
@@ -119,10 +211,13 @@ export function createSignInGate(deps: SignInGateDeps): SignInGate {
         }
         if (stored || signedIn) {
           signedIn = true;
+          // Signed in elsewhere (`authorize` in a terminal): nobody needs this listener.
+          if (deferred?.accepted === false) deferred.answer('cancel');
           return;
         }
         if (signal?.aborted === true) throw signInAbortedError(tool);
       }
+      if ('answered' in channel) return ensureDeferred(tool, channel, signal);
       flight ??= start(channel);
       const joined = flight;
       joined.waiting += 1;
@@ -142,7 +237,7 @@ export function createSignInGate(deps: SignInGateDeps): SignInGate {
 
 async function signInOnce(
   deps: SignInGateDeps,
-  channel: SignInChannel,
+  channel: WaitingSignInChannel,
   signal: AbortSignal,
 ): Promise<void> {
   const id = deps.newId();
@@ -189,11 +284,11 @@ async function signInOnce(
 }
 
 /** Settle with `work`, or reject as soon as `signal` fires. Removes its listener. */
-async function untilAborted(
-  work: Promise<void>,
+async function untilAborted<T>(
+  work: Promise<T>,
   signal: AbortSignal | undefined,
   error: () => XError,
-): Promise<void> {
+): Promise<T> {
   if (signal === undefined) return work;
   let onAbort: () => void = () => undefined;
   const aborted = new Promise<never>((_resolve, reject) => {
@@ -204,7 +299,7 @@ async function untilAborted(
     else signal.addEventListener('abort', onAbort, { once: true });
   });
   try {
-    await Promise.race([work, aborted]);
+    return await Promise.race([work, aborted]);
   } finally {
     signal.removeEventListener('abort', onAbort);
   }

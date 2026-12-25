@@ -59,7 +59,10 @@ async function harness(
   );
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'dry-run-test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   // The SDK client validates structuredContent against a tool's outputSchema only once it
   // has listed the tools, so list first: every dry run below is schema-checked by the SDK.
   await client.listTools();

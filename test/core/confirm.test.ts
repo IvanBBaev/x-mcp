@@ -226,6 +226,7 @@ test('CONFIRM-3/5: every refusal is typed, says nothing was sent or charged, and
     timeout: 'agent',
     unavailable: 'operator',
     failed: 'operator',
+    stale: 'agent',
   };
   for (const [refusal, fix] of Object.entries(fixes) as [ConfirmRefusal, string][]) {
     const err = confirmRefusalError(tool, refusal);

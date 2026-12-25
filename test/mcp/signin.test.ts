@@ -98,7 +98,10 @@ async function harness(
   client.setNotificationHandler('notifications/elicitation/complete', (note) => {
     completed.push(note.params.elicitationId);
   });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   return {
     client,
     composition,

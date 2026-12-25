@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { parseConfig } from '../../src/core/config.js';
 import { composeServer } from '../../src/mcp/compose.js';
 import type { Composition } from '../../src/mcp/compose.js';
+import type { InputRounds } from '../../src/mcp/rounds.js';
 import { buildMcpServer } from '../../src/mcp/server.js';
 import { defineTool } from '../../src/core/tooldef.js';
 import type { EndpointInvoker } from '../../src/core/tooldef.js';
@@ -71,7 +72,10 @@ function composeForUser(mock: MockHttp, extraEnv: Record<string, string> = {}): 
 async function connect(composition: Composition): Promise<Client> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test-harness', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   return client;
 }
 
@@ -909,6 +913,7 @@ test('MCP-2: a non-XError escapes as a JSON-RPC internal error, and a schema-les
     ports: {} as Ports,
     invokerFor: () =>
       (() => Promise.reject(new Error('unreachable'))) as unknown as EndpointInvoker,
+    rounds: {} as InputRounds,
   });
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

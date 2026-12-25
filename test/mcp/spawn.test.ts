@@ -502,3 +502,92 @@ test('Q17 REVOKE-2: revoke with no stored token sends nothing and exits 0', asyn
   assert.equal(code, 0, `stderr: ${stderr()}`);
   assert.equal(stdout(), 'No stored token: nothing to revoke.\n');
 });
+
+// MCP revision 2026-07-28 (ADR 0004): every request carries its own envelope, no `initialize`.
+const modernRequest = (id: number, method: string, capabilities: object = {}) => ({
+  jsonrpc: '2.0',
+  id,
+  method,
+  params: {
+    _meta: {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'spawn-probe', version: '0.0.0' },
+      'io.modelcontextprotocol/clientCapabilities': capabilities,
+    },
+  },
+});
+
+test('MODERN-1/MCP-1: the built server answers a 2026-07-28 client with JSON-RPC frames only', async () => {
+  const child = spawnServer(['serve'], VALID_ENV);
+  const reader = lineReader(child.stdout);
+  child.stdin.write(frame(modernRequest(1, 'server/discover')));
+  const discovered = (await responseWithId(reader, 1)) as {
+    result?: { supportedVersions?: string[] };
+  };
+  assert.deepEqual(discovered.result?.supportedVersions, ['2026-07-28']);
+  child.stdin.write(frame(modernRequest(2, 'tools/list')));
+  const listed = (await responseWithId(reader, 2)) as { result?: { tools?: unknown[] } };
+  assert.equal(listed.result?.tools?.length, 49);
+  child.stdin.end();
+  const [code] = (await once(child, 'exit')) as [number | null];
+  assert.equal(code, 0);
+  for (const line of reader.lines) {
+    assert.equal((JSON.parse(line) as { jsonrpc?: string }).jsonrpc, '2.0');
+  }
+});
+
+for (const stop of ['stdin EOF', 'SIGTERM'] as const) {
+  test(`MODERN-12/MCP-3: ${stop} exits cleanly while a sign-in listener is open`, async (t) => {
+    if (stop === 'SIGTERM' && process.platform === 'win32') {
+      t.skip('win32 kills unconditionally — no SIGTERM handler');
+      return;
+    }
+    const dir = await fsp.mkdtemp(join(tmpdir(), 'x-mcp-modern-'));
+    t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+    const child = spawnServer(['serve'], {
+      X_MCP_AUTH_MODE: 'oauth2',
+      X_MCP_CLIENT_ID: 'placeholder-client',
+      X_MCP_POLICY: 'publish',
+      X_MCP_SIGN_IN: '1',
+      X_MCP_TOKEN_FILE: join(dir, 'tokens.json'),
+    });
+    const reader = lineReader(child.stdout);
+    const request = modernRequest(1, 'tools/call', { elicitation: { url: {} } });
+    child.stdin.write(
+      frame({
+        ...request,
+        params: { ...request.params, name: 'x_post_create', arguments: { text: 'hello' } },
+      }),
+    );
+    const { result } = (await responseWithId(reader, 1)) as {
+      result?: { resultType?: string; content?: { text?: string }[] };
+    };
+    if (result?.content?.[0]?.text?.includes('8371') === true) {
+      child.kill('SIGKILL');
+      t.skip('port 8371 is in use on this machine');
+      return;
+    }
+    assert.equal(result?.resultType, 'input_required');
+
+    if (stop === 'SIGTERM') child.kill('SIGTERM');
+    else child.stdin.end();
+    const [code, signal] = (await once(child, 'exit')) as [number | null, string | null];
+    assert.equal(code, 0);
+    assert.equal(signal, null);
+  });
+}
+
+test('MODERN-12/MCP-3: requests written just before stdin EOF are still answered on 2025-11-25', async () => {
+  const child = spawnServer(['serve'], VALID_ENV);
+  const reader = lineReader(child.stdout);
+  child.stdin.end(
+    frame(INITIALIZE) +
+      frame({ jsonrpc: '2.0', method: 'notifications/initialized' }) +
+      frame({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+  );
+  const listed = (await responseWithId(reader, 2)) as { result?: { tools?: unknown[] } };
+  assert.equal(listed.result?.tools?.length, 49);
+  if (child.exitCode === null) await once(child, 'exit');
+  const code = child.exitCode;
+  assert.equal(code, 0);
+});

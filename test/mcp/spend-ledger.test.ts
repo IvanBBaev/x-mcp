@@ -57,7 +57,10 @@ async function harness(env: Record<string, string>, store?: LedgerStore): Promis
   );
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'spend-ledger-test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   await client.listTools();
   return {
     client,
@@ -174,7 +177,10 @@ test('LEDGER-2: through the real composition x_usage_get reports spend_ledger an
   );
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'spend-ledger-usage-test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
   await client.listTools(); // the SDK then validates structuredContent against the outputSchema
   mock.pool
     .intercept({ path: '/2/usage/tweets', method: 'GET', query: { 'usage.fields': USAGE_FIELDS } })

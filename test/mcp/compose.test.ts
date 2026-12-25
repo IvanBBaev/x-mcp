@@ -165,7 +165,7 @@ test('T-203: production defaults compose without overrides — pure wiring, no I
   });
   const composition = composeServer(config);
 
-  assert.ok(composition.server !== undefined);
+  assert.ok(composition.createServer() !== undefined);
   assert.ok(composition.registry.size > 0);
   assert.ok(composition.tracker !== undefined);
   assert.ok(composition.budget !== undefined);

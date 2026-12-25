@@ -10,8 +10,8 @@ at the end.
 
 **Update 2026-12-24 (queue Q24):** x-mcp now runs on SDK v2 (`@modelcontextprotocol/server`
 2.6.0), over stdio and still at protocol 2025-11-25. The SDK v1 facts below are kept as they
-were on 2026-11-19. SDK v2.6.0 also ships 2026-07-28 support, which x-mcp does not use yet, so
-the "SDK v2 migration" trigger is met and Q-1 is down to when to adopt that revision.
+were on 2026-11-19. SDK v2.6.0 also ships 2026-07-28 support, which x-mcp uses over stdio since 2026-12-26 (Q44), so
+the "SDK v2 migration" trigger and Q-1 are both settled.
 
 ## Context
 

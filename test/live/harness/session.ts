@@ -206,7 +206,10 @@ export async function openLiveSession(options: LiveSessionOptions = {}): Promise
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'x-mcp-live', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), composition.server.connect(serverTransport)]);
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
 
   async function raw(tool: string, args: object, spend: LiveSpend): Promise<CallToolResult> {
     // Authorization happens BEFORE the call, and throws — nothing is sent when it refuses.

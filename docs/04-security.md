@@ -496,7 +496,10 @@ path is treated as adversarial. Controls, in order:
   sent or charged; a client that cannot ask refuses by default ([07 §24](07-corner-cases.md)
   CONFIRM-*). It is a guard against an injected or confused agent, not a boundary against a
   compromised client: a client hook that auto-accepts elicitation (Claude Code's
-  `Elicitation` hook, for one) answers on your behalf.
+  `Elicitation` hook, for one) answers on your behalf. On MCP 2026-07-28 the answer comes back
+  with a repeated call, so it is checked against the question: the state is sealed with a key of
+  this process, and an answer counts once, within 5 minutes, for the same tool and arguments
+  ([07 §28](07-corner-cases.md) MODERN-5/6).
 - With `X_MCP_SIGN_IN=1` the server may show X's authorization link in the client when no token
   is stored ([07 §27](07-corner-cases.md) SIGNIN-*). Approve it only when you started the
   work and the page is `x.com`: like `authorize`, it requests every scope the tool catalog

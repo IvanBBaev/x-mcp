@@ -107,7 +107,8 @@ your approval, stores the tokens in the same place `authorize` does, and then go
   `authorize`. `x_auth_status`, local-only tools and dry runs never ask.
 - It does not print the account. Ask for `x_auth_status` to see which one is signed in.
 - You have 5 minutes. A client with a shorter tool-call timeout ends the call earlier;
-  raise its timeout, or run `authorize` once instead.
+  raise its timeout, or run `authorize` once instead. A client on MCP 2026-07-28 does not have
+  to keep the call open: approve within the 5 minutes, and the next call finds the token.
 - If you decline, dismiss the link or run out of time, nothing is sent or charged; the call
   fails with `kind: "auth"` and a `sign_in` field ([11](11-troubleshooting.md) §4).
 - No client has been verified with it yet ([13 §6](13-compatibility.md)).

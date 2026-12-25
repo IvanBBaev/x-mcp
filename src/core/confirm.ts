@@ -7,7 +7,9 @@
 // request. The question travels over MCP elicitation (form mode, spec 2025-11-25): the client
 // shows the message with its own accept / decline / cancel controls, and only `accept` lets
 // the call go on. Decline, cancel, no answer in time, a client error or a cancelled call all
-// end the call with a typed refusal and nothing charged.
+// end the call with a typed refusal and nothing charged. On revision 2026-07-28 the channel
+// ends the call with the question instead of waiting (core/inputneeded), and the retry is
+// checked against the exact call that was asked about (mcp/rounds).
 //
 // A client that did not declare form elicitation cannot be asked. `X_MCP_CONFIRM_FALLBACK`
 // then decides: `refuse` (the default — fail closed) or `proceed` (run the call unconfirmed,
@@ -28,18 +30,30 @@ import { WRITE_CELLS } from './writerate.js';
 
 /**
  * How the question ended: the client's `ElicitResult.action` (`accept` / `decline` /
- * `cancel`), or `timeout` when no answer came within {@link CONFIRM_TIMEOUT_MS}.
+ * `cancel`), or `timeout` when no answer came within {@link CONFIRM_TIMEOUT_MS}. `stale` is an
+ * answer that belongs to no open question for this very call (2026-07-28 only).
  */
-export type ConfirmAnswer = 'accept' | 'decline' | 'cancel' | 'timeout';
+export type ConfirmAnswer = 'accept' | 'decline' | 'cancel' | 'timeout' | 'stale';
 
 /**
  * The per-call way to ask the human, built fresh for each `tools/call` by the protocol
  * adapter, and only when the client declared form elicitation. `ask` resolves with the
  * answer, and rejects when the request fails otherwise (a JSON-RPC error, a malformed
- * result, a closed connection, or `signal` firing).
+ * result, a closed connection, or `signal` firing). It rejects with `InputNeeded` when the
+ * question has to leave as the result of the call. `call` is what the answer is good for.
  */
 export interface ConfirmChannel {
-  ask(message: string, signal?: AbortSignal): Promise<ConfirmAnswer>;
+  ask(
+    message: string,
+    signal: AbortSignal | undefined,
+    call: ConfirmedCall,
+  ): Promise<ConfirmAnswer>;
+}
+
+/** The call the human is asked about: the tool and its validated arguments. */
+export interface ConfirmedCall {
+  readonly tool: string;
+  readonly input: unknown;
 }
 
 /** `X_MCP_CONFIRM_FALLBACK` — what to do when the client cannot be asked. */
@@ -265,7 +279,12 @@ function cap(text: string, max: number): string {
 // --- The refusals -------------------------------------------------------------------------
 
 /** How a confirmation ended without a yes. */
-export type ConfirmRefusal = 'declined' | 'cancelled' | 'unavailable' | 'timeout' | 'failed';
+export type ConfirmRefusal =
+  'declined' | 'cancelled' | 'unavailable' | 'timeout' | 'stale' | 'failed';
+
+/** The refusal each answer other than `accept` ends in. */
+export const CONFIRM_REFUSALS: Readonly<Record<Exclude<ConfirmAnswer, 'accept'>, ConfirmRefusal>> =
+  { decline: 'declined', cancel: 'cancelled', timeout: 'timeout', stale: 'stale' };
 
 /**
  * The typed refusal. `policy` class: an operator-set rule stopped the call. Every variant
@@ -292,6 +311,13 @@ export function confirmRefusalError(tool: AnyToolDef, refusal: ConfirmRefusal): 
       return policyError(
         `${head}, and no answer came within ${CONFIRM_TIMEOUT_MS / 60000} minutes. ${tail} ` +
           'Ask the user before retrying.',
+        { fix: 'agent', data },
+      );
+    case 'stale':
+      return policyError(
+        `${head}, and the answer sent with this call belongs to no open question for it: it was ` +
+          `already used, or the arguments changed. ${tail} An earlier call may have used the ` +
+          'answer, so check whether the write already happened before calling again.',
         { fix: 'agent', data },
       );
     case 'unavailable':
