@@ -1216,15 +1216,17 @@ field (undeclared on an open root, 0 B `tools/list`).
   any request left the process (a hard budget or ledger cap, a handler's own local refusal),
   the slot is released with a `-1` entry dated to the reservation, so it lands in the window
   it was taken even when the hour has ended since. A call that sent a request stays counted,
-  whatever X answered. A thread is one call.
+  whatever X answered. A thread counts per post (WRATE-10).
 
 - **WRATE-5 — Shared file, restarts, bounded overshoot, rotation** `P3` `[Q19]`
-  Each counted call appends `{"t":<epoch ms>,"c":"<cell>","n":1}` (a release `n: -1`) to a
+  Each counted call appends `{"t":<epoch ms>,"c":"<cell>","n":1}` (a release `n: -1`; a thread
+  its post count, WRATE-10) to a
   file created `0600` in a `0700` directory, with `O_APPEND` and never through a symlink, the
   same rules as the ledger (LEDGER-5/6). Every process folds what anyone appended since its
   last read, so a restart or a second server process sees the counts already made. The check
   and the append are one synchronous step with no lock file: two processes that check in the
-  same instant can both pass, so a cap may be overshot by at most one call per other process.
+  same instant can both pass, so a cap may be overshot by at most one call (for a thread, its
+  posts) per other process.
   Malformed or foreign lines are skipped; a file that shrank, was replaced, removed or
   emptied in place resets the fold, which is how an operator starts over.
 
@@ -1255,6 +1257,15 @@ field (undeclared on an open root, 0 B `tools/list`).
   unchanged. `x_usage_get` runs app-only, so under an OAuth 2.0 user-context credential the
   counters are visible through the dry-run preview or an app-only process (the same gap as
   the Q15 `spend_ledger` block).
+
+- **WRATE-10 — Each post of a thread counts** `P2` `[Q41]`
+  `x_thread_create` makes one write per post, so it takes as many units as it has posts, in
+  one counter line (`"n":3`): all of them or none. A thread that does not fit is refused whole,
+  before the first post and before the charge, and the message adds *"This call makes 3, and 2
+  are left."* A thread longer than a whole cap never fits, so its refusal says to send fewer
+  posts and carries no reset time. A dry run applies the same check. When a thread stops
+  part-way, the posts that were never sent are handed back; the posts sent stay counted, the
+  failed one included. A counter line with a zero, fractional or absurd count is skipped.
 
 ## 24. CONFIRM — Human confirmation of writes *(Q18, Phase 4)*
 

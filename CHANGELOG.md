@@ -102,13 +102,14 @@ What an existing setup will notice without changing any setting:
   never through a symlink, shared by every process on the file), so counts survive
   restarts. A reached cap is refused before anything is sent or charged with a typed
   `rate-limit` error naming the limit and its reset time (`reset_at`,
-  `retry_after_seconds`) and `retryable: false`. A call refused locally after the check is un-counted; a thread
-  counts as one call. With a cap set, a counter that cannot be read or written fails
+  `retry_after_seconds`) and `retryable: false`. A call refused locally after the check is un-counted. Each
+  post of a thread counts as one: a thread that does not fit is refused whole, and the posts a
+  stopped thread never sent are un-counted. With a cap set, a counter that cannot be read or written fails
   closed. Dry runs report `write_limits` without counting, and `x_usage_get` shows this
   hour's and today's counts. Windows are fixed UTC hours and days, so up to twice an hourly
   cap can land around the top of an hour; across processes a cap can be overshot by at most
   one call per other process. A malformed value is a fatal configuration error.
-  `tools/list` +0 B. docs/07 WRATE-1..9.
+  `tools/list` +0 B. docs/07 WRATE-1..10.
 - Write audit log (opt-in): `X_MCP_AUDIT_FILE` appends one JSON line per call of a write
   tool — `ok` (settled cost and the ids it created), `refused` (stopped locally before
   anything was sent; cost 0), `failed` (failed after sending; the charged cost) or `dry_run`

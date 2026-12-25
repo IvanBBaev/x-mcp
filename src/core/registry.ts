@@ -409,14 +409,21 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     // (3b) write-rate guard (Q19, WRATE-3) — an operator cap reached -> typed `rate-limit`
     //      error, nothing counted, nothing charged. A real call takes its slot here (check +
     //      count in one synchronous step, CONC-2); the slot is handed back below on every
-    //      path that ends before a request was sent. A dry run only quotes (WRATE-6).
+    //      path that ends before a request was sent. A dry run only quotes (WRATE-6). A
+    //      thread takes one unit per post, all or nothing (WRATE-10).
     const writeRate =
       deps.writeRate !== undefined && isAuditedCell(tool.policy) ? deps.writeRate : undefined;
     const dryRun = tool.preview !== undefined && isDryRun(input);
-    const writeLimits = dryRun ? writeRate?.quote(tool.policy) : undefined;
-    const slot = dryRun ? undefined : writeRate?.reserve(tool.policy);
+    const writeUnits = tool.writeUnits?.(input) ?? 1;
+    const writeLimits = dryRun ? writeRate?.quote(tool.policy, writeUnits) : undefined;
+    const slot = dryRun ? undefined : writeRate?.reserve(tool.policy, writeUnits);
     const releaseSlot = (): void => {
       if (slot !== undefined) writeRate?.release(slot);
+    };
+    /** WRATE-10: hand back the writes a stopped thread never sent; the failed one stays. */
+    const releaseUnsent = (requests: number): void => {
+      const unsent = writeUnits - Math.max(1, requests);
+      if (slot !== undefined && unsent > 0) writeRate?.release(slot, unsent);
     };
 
     // (4) budget pre-flight — `hard` mode over cap -> typed `budget` error, nothing reserved.
@@ -490,8 +497,9 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     try {
       output = await invokeHandler(tool, input, buildToolContext(ctx, invoker.http), ctx.signal);
     } catch (err) {
-      if (invoker.sent()) {
+      if (invoker.sent() > 0) {
         trace.sent = true;
+        releaseUnsent(invoker.sent());
         // COST-3: a read holds its whole page. When X answered every request, what it
         // delivered is known, so a refused page is not kept at the price of a full one. It
         // never goes under one resource (INT-2), and a request without an answer (timeout,
@@ -506,6 +514,7 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       }
       throw err;
     }
+    releaseUnsent(invoker.sent());
 
     // (6) settle the credit cost against what the response actually carried (COST-3).
     //     WHO CHARGES, AND WHEN: the shipped gate takes the money at step 4's `check`
@@ -649,8 +658,8 @@ function resourceCount(body: unknown): number {
 }
 
 /**
- * Wrap the call's invoker so the pipeline can tell whether the handler sent ANY request.
- * The flag flips when `send` is entered, before the request is built or awaited, so a
+ * Wrap the call's invoker so the pipeline can tell how many requests the handler sent.
+ * The count rises when `send` is entered, before the request is built or awaited, so a
  * request that fails in transport (or is cancelled mid-flight) still counts as sent.
  *
  * `delivered` is how many resources X returned over all the call's requests, or `undefined`
@@ -660,16 +669,16 @@ function resourceCount(body: unknown): number {
  */
 function trackSends(inner: EndpointInvoker): {
   http: EndpointInvoker;
-  sent: () => boolean;
+  sent: () => number;
   delivered: () => number | undefined;
 } {
-  let sent = false;
+  let sent = 0;
   let unanswered = 0;
   let resources = 0;
   return {
     http: {
       async send<T>(req: XApiRequest): Promise<T> {
-        sent = true;
+        sent += 1;
         unanswered += 1;
         try {
           const body = await inner.send<T>(req);

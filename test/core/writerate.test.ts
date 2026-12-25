@@ -458,3 +458,50 @@ test('WRATE-3: a reset hours away reports hours, not minutes', () => {
   guard.reserve('write:content');
   assert.match(refusal(() => guard.reserve('write:content')).message, /\(in ~23 h\)/);
 });
+
+// --- WRATE-10: a call that makes several writes -----------------------------------------
+
+test('WRATE-10: units are counted together, up to exactly the cap, or not at all', () => {
+  const file = memFile();
+  const { guard } = guardOn(file, limits('write:content=5/h,total=9/d'));
+  const slot = guard.reserve('write:content', 3);
+  assert.equal(slot?.units, 3);
+  const err = refusal(() => guard.reserve('write:content', 3));
+  assert.match(err.message, /5 write:content write calls per UTC hour, and 3 have been made/);
+  assert.match(err.message, /This call makes 3, and 2 are left\./);
+  assert.equal(err.data.reset_at, '2026-11-29T13:00:00.000Z');
+  assert.equal(guard.quote('write:content', 2)[0]?.remaining, 2);
+  guard.reserve('write:content', 2); // exactly fills the cap
+  assert.deepEqual(
+    file.lines.map((l) => l.n),
+    [3, 2],
+  );
+});
+
+test('WRATE-10: a call larger than a whole cap is told to shrink, not to wait', () => {
+  const file = memFile();
+  const { guard } = guardOn(file, limits('write:content=4/h,total=6/d'));
+  const err = refusal(() => guard.reserve('write:content', 7));
+  assert.match(err.message, /makes 7 writes, and the operator allows 4 write:content/);
+  assert.match(err.message, /Send fewer posts per call/);
+  assert.equal(err.retryable, false);
+  assert.equal(err.data.cell, 'write:content');
+  assert.equal(err.data.reset_at, undefined);
+  const total = refusal(() => guard.reserve('write:dm', 7));
+  assert.match(total.message, /makes 7 writes, and the operator allows 6 /);
+  assert.equal(total.data.cell, undefined);
+  assert.equal(file.lines.length, 0);
+});
+
+test('WRATE-10: part of a slot can be handed back; the default is all of it', () => {
+  const file = memFile();
+  const { guard } = guardOn(file, limits('total=10/h'));
+  const slot = guard.reserve('write:content', 4);
+  assert.ok(slot);
+  guard.release(slot, 1);
+  assert.equal(guard.snapshot().hour.total, 3);
+  const other = guard.reserve('write:content', 2);
+  assert.ok(other);
+  guard.release(other);
+  assert.equal(guard.snapshot().hour.total, 3);
+});

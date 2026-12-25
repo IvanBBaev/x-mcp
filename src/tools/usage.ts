@@ -127,7 +127,7 @@ const LEDGER_NOTE =
 /** Added when the write-rate guard (Q19) is on. */
 const WRITE_LIMITS_NOTE =
   'write_limits counts write calls (posts, replies, DMs, deletes, list and bookmark changes — ' +
-  'a thread is one call) per UTC hour and UTC day, persisted across restarts and shared by ' +
+  'each post of a thread counts as one) per UTC hour and UTC day, persisted across restarts and shared by ' +
   'every process that uses the same counter file; its limits are operator-set too, and a call ' +
   'over one is refused before anything is sent or charged.';
 

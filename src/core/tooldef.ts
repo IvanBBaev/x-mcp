@@ -305,6 +305,12 @@ export interface ToolDef<I = unknown> {
    * do not show the human what becomes public.
    */
   readonly confirmNote?: string;
+  /**
+   * How many writes one call makes, for the write-rate guard (WRATE-10). Omitted means 1. A
+   * tool that sets it sends exactly one request per write, so the registry can hand back the
+   * ones a stopped call never sent.
+   */
+  readonly writeUnits?: (input: I) => number;
 }
 
 /** The registry holds heterogeneous tools; input types are erased at the collection boundary. */
@@ -331,6 +337,7 @@ export function defineTool<S extends z.ZodType>(def: {
   readonly credential?: 'app-only';
   readonly preview?: ToolPreviewer<z.infer<S>>;
   readonly confirmNote?: string;
+  readonly writeUnits?: (input: z.infer<S>) => number;
 }): ToolDef<z.infer<S>> {
   // zod v4's `ZodType` carries its internals in a third type parameter, so TypeScript
   // cannot prove the generic `S` is a `ZodType<z.infer<S>>` inside this body; the cast

@@ -415,14 +415,18 @@ $0 write still counts. A safety rail against a runaway loop:
   `rate-limit` error naming the cap, how many calls were made and when it resets (`reset_at`,
   `retry_after_seconds`); nothing is sent and the budget is untouched. A call refused locally
   later (a hard budget cap, an invalid media id) is un-counted; a call that reached X stays
-  counted. A thread is one call.
+  counted.
+- **Each post of a thread counts as one.** A thread that does not fit in what is left is
+  refused whole, before its first post. If a thread stops part-way, the posts it never sent
+  are un-counted. A cap below 25 therefore also limits how long a thread can be.
 - **Fixed UTC windows.** The hourly count resets at the top of each UTC hour, the daily one
   at 00:00 UTC. Up to twice an hourly cap can therefore land in the minutes around the top of
   an hour; set a daily cap as well if that matters.
 - **Fails closed.** With a cap set, a counter that cannot be read or written refuses writes
   until it is fixed (the error names the code, e.g. `EACCES`). Count-only mode carries on.
 - **Multi-process.** Several clients may share one counter, like the spend ledger. The check
-  is not a lock: a cap can be overshot by at most one call per other running process.
+  is not a lock: a cap can be overshot by at most one call (all posts of a
+  thread) per other running process.
 - **Seeing it.** `x_usage_get` reports `write_limits` (this hour's and today's counts per
   cell, each cap with `used`/`remaining`/`resets_at`), and a `dry_run: true` write shows the
   caps that apply to it without counting. `x_usage_get` needs the app-only credential; under

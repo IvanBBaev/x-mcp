@@ -32,7 +32,7 @@ function limits(spec: string): WriteLimit[] {
   return parsed.limits;
 }
 
-test('parseWriteCountLine accepts only {t,c,n} with a write cell and n = ±1', () => {
+test('parseWriteCountLine accepts only {t,c,n} with a write cell and a whole non-zero n', () => {
   assert.deepEqual(parseWriteCountLine('{"t":1,"c":"write:dm","n":1}'), {
     at: 1,
     cell: 'write:dm',
@@ -43,6 +43,9 @@ test('parseWriteCountLine accepts only {t,c,n} with a write cell and n = ±1', (
     cell: 'destructive:content',
     n: -1,
   });
+  // WRATE-10: a thread writes its post count in one line.
+  assert.equal(parseWriteCountLine('{"t":1,"c":"write:content","n":25}')?.n, 25);
+  assert.equal(parseWriteCountLine('{"t":1,"c":"write:content","n":-24}')?.n, -24);
   for (const bad of [
     '',
     'nope',
@@ -55,8 +58,11 @@ test('parseWriteCountLine accepts only {t,c,n} with a write cell and n = ±1', (
     '{"t":1,"c":"read:dm","n":1}',
     '{"t":1,"c":"write:anything","n":1}',
     '{"t":1,"c":7,"n":1}',
-    '{"t":1,"c":"write:dm","n":2}',
     '{"t":1,"c":"write:dm","n":0}',
+    '{"t":1,"c":"write:dm","n":1.5}',
+    '{"t":1,"c":"write:dm","n":"3"}',
+    '{"t":1,"c":"write:dm","n":1001}',
+    '{"t":1,"c":"write:dm","n":-1001}',
     '{"t":1,"c":"write:dm"}',
   ]) {
     assert.equal(parseWriteCountLine(bad), undefined, bad);

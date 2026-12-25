@@ -1496,6 +1496,41 @@ test('WRATE-4: a handler refusal before any send hands the slot back; after a se
   assert.equal(net(lines), 1, 'a call that may have reached X stays counted');
 });
 
+test('WRATE-10: a multi-write call takes all its units and hands back the ones never sent', async () => {
+  const lines: WriteCountEntry[] = [];
+  const okHttp: EndpointInvoker = { send: () => Promise.resolve({} as never) };
+  const thread = (sends: number, fail: boolean): AnyToolDef => ({
+    ...makeTool({
+      name: 'x_thread_create',
+      policy: 'write:content',
+      handler: async (_input, ctx) => {
+        for (let i = 0; i < sends; i += 1)
+          await ctx.http.send({ method: 'POST', path: '/2/tweets' });
+        if (fail) throw validationError('stopped');
+        return { data: {} };
+      },
+    }),
+    writeUnits: () => 4,
+  });
+  const run = async (sends: number, fail: boolean, budget?: BudgetGate): Promise<number[]> => {
+    lines.length = 0;
+    const reg = createRegistry([thread(sends, fail)], {
+      ...deps(budget === undefined ? {} : { budget }),
+      writeRate: writeGuard('total=5/h', lines),
+    });
+    const call = reg.call('x_thread_create', {}, { ...callCtx(), http: okHttp });
+    if (fail || budget !== undefined) await rejected(call);
+    else await call;
+    return lines.map((l) => l.n);
+  };
+  assert.deepEqual(await run(4, false), [4]);
+  assert.deepEqual(await run(2, false), [4, -2], 'stopped, with a partial result');
+  assert.deepEqual(await run(3, true), [4, -1], 'thrown after three requests');
+  assert.deepEqual(await run(0, true), [4, -4], 'refused before any request');
+  const over = fakeBudget({ checkError: budgetError('Over the session cap.') });
+  assert.deepEqual(await run(4, false, over), [4, -4]);
+});
+
 test('WRATE-6: a dry run reports the covering caps without counting; a reached cap refuses it', async () => {
   const lines: WriteCountEntry[] = [];
   const runs = { handler: 0, preview: 0 };

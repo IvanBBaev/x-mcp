@@ -653,7 +653,10 @@ test('WRATE-9: with the guard on, the report carries its counts and the summary 
     }).handler({}, makeCtx(http));
     const report = out.data as UsageReport;
     assert.deepEqual(report.write_limits, WRITE_SNAPSHOT);
-    assert.match(report.note, /write_limits counts write calls .* a thread is one call/);
+    assert.match(
+      report.note,
+      /write_limits counts write calls .* each post of a thread counts as one/,
+    );
     assert.equal(
       out.summary,
       '125000 of 2000000 posts read (6.3%); local session estimate $0.125' +

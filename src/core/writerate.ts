@@ -3,7 +3,8 @@
 // Optional operator-set caps on how many WRITE calls (every tool whose policy cell is not
 // `read:*`) may be made per UTC hour and per UTC day — in total, or per policy cell — counted
 // across restarts and across every process that shares the counter file. A safety rail
-// against a runaway agent, independent of the dollar budget: a $0 write still counts.
+// against a runaway agent, independent of the dollar budget: a $0 write still counts. A call
+// that makes several writes (a thread) counts each of them (WRATE-10).
 //
 // Windows are FIXED UTC calendar windows (hour `YYYY-MM-DDTHH`, day `YYYY-MM-DD`), like the
 // Q15 ledger's UTC day, so every refusal can name an exact reset instant. The price of fixed
@@ -16,8 +17,8 @@
 // ledger), and time comes from the Clock port. Like the ledger, `reserve` folds every entry
 // other processes appended, checks the caps and appends its own entry with no `await` in
 // between (CONC-2), and the cross-process bound is the ledger's: two processes that check in
-// the same instant can each pass, so a cap may be overshot by at most one call per other
-// process (WRATE-5).
+// the same instant can each pass, so a cap may be overshot by at most one call (for a thread,
+// its posts) per other process (WRATE-5).
 //
 // A refusal is a typed `rate-limit` XError (fix: operator) carrying `reset_at`,
 // `retry_after_seconds` and, for a per-cell cap, `cell` (WRATE-3). With at least one cap
@@ -29,7 +30,9 @@ import type { Clock } from './ports.js';
 import { POLICY_CELLS } from './tooldef.js';
 import type { PolicyClass } from './tooldef.js';
 
-/** One counter line: `at` = epoch ms of the call, `cell` = its policy cell, `n` = +1 / -1. */
+/**
+ * One counter line: `at` = epoch ms of the call, `cell` = its policy cell, `n` = writes made
+ * (positive) or handed back (negative); never 0. */
 export interface WriteCountEntry {
   readonly at: number;
   readonly cell: PolicyClass;
@@ -170,6 +173,8 @@ export function windowEnd(window: WriteWindow, at: number): number {
 export interface WriteSlot {
   readonly at: number;
   readonly cell: PolicyClass;
+  /** How many writes the slot holds: 1, or the number of posts of a thread. */
+  readonly units: number;
 }
 
 /** One cap's state, as `x_usage_get` and the dry-run preview report it. */
@@ -207,16 +212,20 @@ export interface WriteRateSnapshot {
 /** The registry seam (core/registry step 3b). Every method is synchronous. */
 export interface WriteRateGuard {
   /**
-   * Check `cell` against every cap that covers it and count the call — one synchronous step
-   * (CONC-2). Throws the typed `rate-limit` refusal BEFORE anything is written when a cap is
-   * reached, or (with caps configured) when the counter cannot be read or written. Returns
+   * Check `cell` against every cap that covers it and count the call's `units` writes (1 when
+   * omitted) in one entry — all of them or none (WRATE-10), one synchronous step
+   * (CONC-2). Throws the typed `rate-limit` refusal BEFORE anything is written when a cap
+   * would be passed, or (with caps configured) when the counter cannot be read or written. Returns
    * the slot to hand back with {@link release}; `undefined` when nothing was counted.
    */
-  reserve(cell: PolicyClass): WriteSlot | undefined;
+  reserve(cell: PolicyClass, units?: number): WriteSlot | undefined;
   /** What {@link reserve} would do, without counting (Q14 dry run). Same throws. */
-  quote(cell: PolicyClass): readonly WriteLimitReport[];
-  /** Un-count a slot whose call never reached X (a local refusal after step 3b). Never throws. */
-  release(slot: WriteSlot): void;
+  quote(cell: PolicyClass, units?: number): readonly WriteLimitReport[];
+  /**
+   * Un-count `units` writes of a slot (all of them when omitted) that never reached X: a local
+   * refusal after step 3b, or the posts a stopped thread did not send. Never throws.
+   */
+  release(slot: WriteSlot, units?: number): void;
   /** The current hour's and day's counts, folded from the store. Never throws. */
   snapshot(): WriteRateSnapshot;
 }
@@ -326,7 +335,7 @@ export function createWriteRateGuard(options: WriteRateGuardOptions): WriteRateG
   }
 
   /** Sync and check; throws the refusal. Returns the reports of the caps covering `cell`. */
-  function check(cell: PolicyClass, at: number): WriteLimitReport[] {
+  function check(cell: PolicyClass, at: number, units: number): WriteLimitReport[] {
     try {
       sync(at);
       lastFailure = undefined;
@@ -337,9 +346,25 @@ export function createWriteRateGuard(options: WriteRateGuardOptions): WriteRateG
     }
     const covering = limits.filter((l) => l.scope === 'total' || l.scope === cell);
     const reports = covering.map((l) => report(l, at));
+    // A thread longer than a whole cap never fits, so waiting for a reset is the wrong advice.
+    const tooSmall = reports.filter((r) => units > r.limit).sort((a, b) => a.limit - b.limit)[0];
+    if (tooSmall !== undefined) {
+      throw rateLimitError(
+        `Write limit too low for this call: it makes ${units} writes, and the operator allows ${
+          tooSmall.limit
+        } ${scopeLabel(tooSmall.scope)} per UTC ${
+          tooSmall.window
+        }, so it never fits, even after a reset. Send fewer posts per call. Nothing was sent or charged. ${OPERATOR_TAIL}`,
+        {
+          retryable: false,
+          fix: 'operator',
+          data: tooSmall.scope !== 'total' ? { cell: tooSmall.scope } : {},
+        },
+      );
+    }
     // The binding cap is the one whose window resets LAST: retrying before then is refused.
     const reached = reports
-      .filter((r) => r.used >= r.limit)
+      .filter((r) => r.used + units > r.limit)
       .sort((a, b) => b.resets_at.localeCompare(a.resets_at));
     const blocking = reached[0];
     if (blocking !== undefined) {
@@ -349,7 +374,9 @@ export function createWriteRateGuard(options: WriteRateGuardOptions): WriteRateG
           blocking.scope,
         )} per UTC ${blocking.window}, and ${blocking.used} have been made this ${
           blocking.window
-        } (${blocking.period}). It resets at ${blocking.resets_at} (in ~${inMinutes(
+        } (${blocking.period}).${
+          units > 1 ? ` This call makes ${units}, and ${blocking.remaining} are left.` : ''
+        } It resets at ${blocking.resets_at} (in ~${inMinutes(
           resetMs - at,
         )}). Nothing was sent or charged. ${OPERATOR_TAIL}`,
         {
@@ -382,13 +409,13 @@ export function createWriteRateGuard(options: WriteRateGuardOptions): WriteRateG
   }
 
   return {
-    reserve(cell) {
+    reserve(cell, units = 1) {
       const at = clock.now();
-      check(cell, at);
+      check(cell, at, units);
       if (lastFailure !== undefined) return undefined; // counter-only, unreadable: not counted
-      const slot: WriteSlot = { at, cell };
+      const slot: WriteSlot = { at, cell, units };
       try {
-        store.append({ at, cell, n: 1 });
+        store.append({ at, cell, n: units });
       } catch (err) {
         if (capped) throw unavailable(failureCode(err));
         return undefined;
@@ -402,16 +429,16 @@ export function createWriteRateGuard(options: WriteRateGuardOptions): WriteRateG
       }
       return slot;
     },
-    quote(cell) {
-      return check(cell, clock.now());
+    quote(cell, units = 1) {
+      return check(cell, clock.now(), units);
     },
-    release(slot) {
+    release(slot, units = slot.units) {
       try {
         // Dated to the slot, so the un-count lands in the same hour and day (cf. LEDGER-4).
-        store.append({ at: slot.at, cell: slot.cell, n: -1 });
+        store.append({ at: slot.at, cell: slot.cell, n: -units });
         sync(clock.now());
       } catch {
-        // Never fails a call: the counter then over-counts by one, the safe side of a cap.
+        // Never fails a call: the counter then over-counts, the safe side of a cap.
       }
     },
     snapshot() {

@@ -1,7 +1,7 @@
 // Q19 — the persisted write-rate guard, end to end through the REAL composition: the guard is
 // built only when the operator configured it (WRATE-1), a real send is counted (WRATE-5), a
 // reached cap refuses before anything is sent or charged (WRATE-3), and a dry run reports the
-// caps without counting (WRATE-6) — a thread included, which counts as one call. The store is
+// caps without counting (WRATE-6) — a thread included, whose posts count one each (WRATE-10). The store is
 // the in-memory `overrides.writeCounterStore` seam; the network is the undici MockAgent.
 
 import test from 'node:test';
@@ -196,7 +196,7 @@ test('WRATE-1: with the guard off the real composition creates no counter file',
   }
 });
 
-test('WRATE-4: a real multi-post thread is one call — counted +1 once', async () => {
+test('WRATE-10: a real thread counts each of its posts, in one entry', async () => {
   const lines: WriteCountEntry[] = [];
   const h = await harness({ X_MCP_WRITE_LIMITS: 'total=10/h' }, memStore(lines));
   for (const [text, id] of [
@@ -216,7 +216,44 @@ test('WRATE-4: a real multi-post thread is one call — counted +1 once', async 
   assert.notEqual(out.isError, true, text(out));
   assert.deepEqual(
     lines.map((l) => [l.cell, l.n]),
-    [['write:content', 1]],
+    [['write:content', 3]],
+  );
+  await h.close();
+});
+
+test('WRATE-10: a thread that does not fit is refused whole — nothing sent or charged', async () => {
+  const lines: WriteCountEntry[] = [{ at: Date.now(), cell: 'write:content', n: 1 }];
+  const h = await harness({ X_MCP_WRITE_LIMITS: 'total=3/d' }, memStore(lines));
+  // No interceptor: a request would fail as a network error, not as the refusal.
+  const real = await call(h.client, 'x_thread_create', { posts: ['one', 'two', 'three'] });
+  assert.equal(real.isError, true);
+  assert.match(text(real), /This call makes 3, and 2 are left\./);
+  const dry = await call(h.client, 'x_thread_create', {
+    posts: ['one', 'two', 'three'],
+    dry_run: true,
+  });
+  assert.match(text(dry), /This call makes 3, and 2 are left\./);
+  const long = await call(h.client, 'x_thread_create', { posts: ['1', '2', '3', '4'] });
+  assert.match(text(long), /it never fits, even after a reset/);
+  assert.equal(net(lines), 1);
+  await h.close();
+});
+
+test('WRATE-10: a stopped thread hands back the posts it never sent', async () => {
+  const lines: WriteCountEntry[] = [];
+  const h = await harness({ X_MCP_WRITE_LIMITS: 'total=10/h' }, memStore(lines));
+  h.mock.pool
+    .intercept({ path: '/2/tweets', method: 'POST', body: (b: string) => b.includes('"one"') })
+    .reply(201, { data: { id: '1900000000000000301', text: 'one' } });
+  h.mock.pool
+    .intercept({ path: '/2/tweets', method: 'POST', body: (b: string) => b.includes('"two"') })
+    .reply(403, { title: 'Forbidden', detail: 'duplicate content', status: 403 });
+  const out = await call(h.client, 'x_thread_create', { posts: ['one', 'two', 'three', 'four'] });
+  assert.match(text(out), /Thread stopped at post 2\/4/);
+  assert.deepEqual(
+    lines.map((l) => l.n),
+    [4, -2],
+    'post one and the failed post two stay counted',
   );
   await h.close();
 });

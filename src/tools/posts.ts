@@ -845,6 +845,8 @@ export const xThreadCreate = defineTool({
     );
     return { class: 'w:post', usd, note: THREAD_COST_NOTE };
   },
+  // WRATE-10: every post counts toward the operator's write caps.
+  writeUnits: (input) => input.posts.length,
   annotations: {
     title: THREAD_TITLE,
     readOnlyHint: false,
