@@ -72,6 +72,7 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 | `X_MCP_POLICY: Invalid option: expected one of …` / `invalid policy cell(s): …` / `profile "…" has an invalid policy` | Typo in `X_MCP_POLICY`, `X_MCP_POLICY_ALLOW`, `X_MCP_POLICY_DENY`, or a profile's `policy`. | The message lists every valid preset / cell — copy one. |
 | `X_MCP_CREDIT_BUDGET must be a positive USD amount` | `0`, negative, or non-numeric. | Use e.g. `5.00`, or unset for no cap. |
 | `X_MCP_DAILY_BUDGET` / `X_MCP_MONTHLY_BUDGET must be a positive USD amount` | Same, for the persisted caps. | Use e.g. `2.00`, or unset for no cap. |
+| `X_MCP_MAX_CALL_COST must be a positive USD amount` | Same, for the per-call ceiling. | Use e.g. `0.25`, or unset for no ceiling. |
 | `X_MCP_WRITE_LIMITS entry "…" is not <scope>=<n>/h or <scope>=<n>/d` (or `scope "…" is not "total" or a write cell`, `must allow a positive whole number of calls`, `sets "…" per … more than once`) | Malformed write caps. | e.g. `total=20/h,write:dm=5/d`. |
 | `X_MCP_CONFIRM_WRITES entry "…" is not "all" or a write cell` (or `is "all" or a list of write cells, not both`) | A read cell, an unknown cell, or `all` mixed with cells. | `all`, or write cells only. |
 | `X_MCP_CONFIRM_FALLBACK: Invalid option: expected one of "refuse"\|"proceed", …` | Typo in the fallback. | `refuse` (default) or `proceed`. |
@@ -255,6 +256,10 @@ within this session."* — `X_MCP_BUDGET_MODE=hard` refused a call that would pu
 - *"The persisted spend ledger is unavailable (EACCES)…"* — the ledger file (or its
   directory) cannot be read or written. Fix its permissions or point
   `X_MCP_SPEND_LEDGER_FILE` elsewhere; `hard` mode refuses calls until then.
+- *"This call may cost up to $…, over the per-call ceiling of $…"* — `X_MCP_MAX_CALL_COST`
+  refused this one call, in either mode and whatever is left in the budgets. Ask for less in
+  one call (a smaller `max_results`, fewer references or posts), or raise the ceiling and
+  restart.
 
 ## 7. A tool is missing from `tools/list`
 

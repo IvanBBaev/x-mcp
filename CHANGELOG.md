@@ -15,6 +15,10 @@ development chronology lives in `WORKLOG.md`.
   charged or asked, also on a dry run. Nothing is looked up, so an account listed by id is refused
   when the call names its handle, unless this process has already resolved it. Unset, nothing
   changes. 0 B of `tools/list`.
+- `X_MCP_MAX_CALL_COST`: the most one call may cost, in USD. A call that may cost more is refused
+  with a `budget` error before anything is sent or charged, reads included and in both budget
+  modes. It counts the full page, batch or thread the call asks for. Unset, nothing changes. One
+  new setting, no tool change (0 B `tools/list`).
 - `x-mcp-ai pause [--reason <text>]` stops every write, in servers that are already running too, and
   `x-mcp-ai resume` lifts it. Reads keep working. The refusal tells the model since when, the reason
   and which command lifts it, so keep the reason free of anything sensitive. A pause flag that is

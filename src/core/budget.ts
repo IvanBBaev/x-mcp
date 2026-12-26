@@ -143,6 +143,28 @@ function unitsOf(units: number | undefined): number {
   return units;
 }
 
+/**
+ * The per-call cost ceiling (env `X_MCP_MAX_CALL_COST`, docs/07 COST-10…): refuse a call whose
+ * worst-case estimate is above `ceilingUsd`. It prices the same estimate the budget is about
+ * to reserve — the full page, the whole batch, every post of a thread — so a read is judged
+ * by what it may cost, not by what comes back. Independent of the session budget and of its
+ * mode: `warn` does not soften it. Pure; throws the typed `budget` XError or returns. An
+ * estimate exactly at the ceiling passes. No ceiling → no check.
+ */
+export function assertCallCost(cost: ResolvedCost, ceilingUsd: number | undefined): void {
+  if (ceilingUsd === undefined) return;
+  const price = round6(priceOf(cost));
+  if (price <= ceilingUsd + EPSILON) return;
+  const why = typeof cost === 'object' && cost.note !== undefined ? ` ${cost.note}` : '';
+  throw budgetError(
+    `This call may cost up to ${formatUsd(price)}, over the per-call ceiling of ${formatUsd(
+      ceilingUsd,
+    )}; nothing was sent or charged.${why} Ask for less in one call (a smaller \`max_results\`, ` +
+      'fewer items), or have the operator raise X_MCP_MAX_CALL_COST. This is an operator-set ' +
+      'limit; cannot be changed from within this session.',
+  );
+}
+
 /** Options for {@link createSessionBudget}. */
 export interface SessionBudgetOptions {
   /** Operator-set cap in USD (env `X_MCP_CREDIT_BUDGET`). Undefined → no cap (COST-1). */

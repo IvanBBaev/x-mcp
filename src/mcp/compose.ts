@@ -582,7 +582,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
   const pipeline = createRegistry(gate.registered, {
     ...(signIn !== undefined ? { signIn } : {}),
     policy: createPolicyGate(policy, config.policy.hideDenied),
-    budget: createBudgetGate(budget, spend, ledger),
+    budget: createBudgetGate(budget, spend, ledger, config.budget.maxCallUsd),
     rateLimit: {
       ...createRateLimitGate(tracker, bucketKey),
       // Q70 — the same bucket, read back after the call for `meta.rate_limit`.

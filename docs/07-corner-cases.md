@@ -399,6 +399,28 @@ credits, not tiers, for post-2026-02-06 developers.)*
   `billing` on its type under any status, with a message that points at the Developer Console
   cap: as a plain 429 it would be reported as a rate limit to wait out. Not yet seen live.
 
+- **COST-10 — A call above the per-call ceiling is refused** `P1` `[Q69]`
+  With `X_MCP_MAX_CALL_COST` set, a read or a write whose estimate is above it fails with the
+  typed `budget` error under `warn` and `hard` alike. Nothing is sent, and neither the session
+  budget nor the ledger moves. The message names the estimate, the ceiling and the way out. An
+  estimate exactly at the ceiling passes.
+
+- **COST-11 — The ceiling compares the worst case the budget would reserve** `P1` `[Q69]`
+  The full page of a list or search (after clamping, or the default size), every distinct
+  reference of a batch lookup, every post of a thread, the URL price of a post with a link, the
+  flat price of a bulk bookmark. There is no second price table. A local tool costs $0 and is
+  never refused. A settlement never applies the ceiling: the answer has already been delivered.
+
+- **COST-12 — Where the ceiling sits in the pipeline** `P1` `[Q69]`
+  After policy, the local write checks, the rate-limit preflight and the write-rate cap, whose
+  slot is handed back; before a sign-in, a confirmation question and the charge. A dry run
+  reports the same refusal.
+
+- **COST-13 — Off unless set, and only the operator sets it** `P1` `[Q69]`
+  Unset or empty: results and `tools/list` are byte-identical to a server without the setting.
+  Zero, a negative or a non-numeric value stops the server at startup. No tool input raises it.
+  It is not a cap on spend: it neither turns the ledger on nor silences COST-8.
+
 ## 6. POL — Policy matrix
 
 - **POL-1 — Generated full-matrix test** `P1` `[QA-41]`

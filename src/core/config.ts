@@ -108,6 +108,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_BUDGET_MODE',
   'X_MCP_DAILY_BUDGET',
   'X_MCP_MONTHLY_BUDGET',
+  'X_MCP_MAX_CALL_COST',
   'X_MCP_SPEND_LEDGER_FILE',
   'X_MCP_AUDIT_FILE',
   'X_MCP_WRITE_LIMITS',
@@ -154,6 +155,8 @@ export interface BudgetConfig {
   readonly creditUsd?: number;
   readonly dailyUsd?: number;
   readonly monthlyUsd?: number;
+  /** Per-call cost ceiling (`X_MCP_MAX_CALL_COST`); enforced in both modes (COST-10). */
+  readonly maxCallUsd?: number;
   readonly ledgerFile?: string;
 }
 
@@ -602,6 +605,7 @@ const EnvObject = z.object({
   X_MCP_BUDGET_MODE: enumField(BUDGET_MODES).default('warn'),
   X_MCP_DAILY_BUDGET: usdAmountField('X_MCP_DAILY_BUDGET').optional(),
   X_MCP_MONTHLY_BUDGET: usdAmountField('X_MCP_MONTHLY_BUDGET').optional(),
+  X_MCP_MAX_CALL_COST: usdAmountField('X_MCP_MAX_CALL_COST').optional(),
   X_MCP_SPEND_LEDGER_FILE: z.string().optional(),
   X_MCP_AUDIT_FILE: z.string().optional(),
   X_MCP_WRITE_LIMITS: writeLimitsField().optional(),
@@ -910,6 +914,7 @@ export function parseConfig(
     X_MCP_BUDGET_MODE: normTrim(env.X_MCP_BUDGET_MODE),
     X_MCP_DAILY_BUDGET: normTrim(env.X_MCP_DAILY_BUDGET),
     X_MCP_MONTHLY_BUDGET: normTrim(env.X_MCP_MONTHLY_BUDGET),
+    X_MCP_MAX_CALL_COST: normTrim(env.X_MCP_MAX_CALL_COST),
     X_MCP_SPEND_LEDGER_FILE: norm(env.X_MCP_SPEND_LEDGER_FILE),
     X_MCP_AUDIT_FILE: norm(env.X_MCP_AUDIT_FILE),
     X_MCP_WRITE_LIMITS: normTrim(env.X_MCP_WRITE_LIMITS),
@@ -1009,6 +1014,7 @@ export function parseConfig(
     ...(d.X_MCP_CREDIT_BUDGET !== undefined ? { creditUsd: Number(d.X_MCP_CREDIT_BUDGET) } : {}),
     ...(d.X_MCP_DAILY_BUDGET !== undefined ? { dailyUsd: Number(d.X_MCP_DAILY_BUDGET) } : {}),
     ...(d.X_MCP_MONTHLY_BUDGET !== undefined ? { monthlyUsd: Number(d.X_MCP_MONTHLY_BUDGET) } : {}),
+    ...(d.X_MCP_MAX_CALL_COST !== undefined ? { maxCallUsd: Number(d.X_MCP_MAX_CALL_COST) } : {}),
     ...(ledgerFile !== undefined ? { ledgerFile } : {}),
   };
 

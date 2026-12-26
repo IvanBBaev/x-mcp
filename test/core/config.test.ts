@@ -842,6 +842,26 @@ test('COST-8: hard mode without any cap warns that nothing is limited; one cap s
   assert.ok(!warned({}), 'warn mode promises no refusal');
 });
 
+test('COST-13: X_MCP_MAX_CALL_COST is optional, trimmed and must be a positive USD amount', () => {
+  assert.equal(Object.hasOwn(parseConfig({}).budget, 'maxCallUsd'), false);
+  assert.deepEqual(parseConfig({ X_MCP_MAX_CALL_COST: '  ' }).budget, parseConfig({}).budget);
+  const cfg = parseConfig({ X_MCP_MAX_CALL_COST: ' 0.25 ' });
+  assert.equal(cfg.budget.maxCallUsd, 0.25);
+  assert.equal(Object.hasOwn(cfg.budget, 'ledgerFile'), false, 'the ceiling needs no ledger');
+  assert.deepEqual(cfg.warnings, parseConfig({}).warnings, 'a known variable, no new warning');
+  for (const bad of ['0', '-1', 'lots', '$5', 'Infinity']) {
+    assertFatal(
+      () => parseConfig({ X_MCP_MAX_CALL_COST: bad }),
+      /X_MCP_MAX_CALL_COST must be a positive USD/,
+    );
+  }
+});
+
+test('COST-13: the ceiling is not a cap on spend, so COST-8 still warns', () => {
+  const cfg = parseConfig({ X_MCP_BUDGET_MODE: 'hard', X_MCP_MAX_CALL_COST: '1' });
+  assert.ok(cfg.warnings.some((w) => /X_MCP_BUDGET_MODE=hard has nothing to enforce/.test(w)));
+});
+
 test('LEDGER-10: the three ledger variables are known (no CFG-8 unknown-variable warning)', () => {
   const cfg = parseConfig({
     X_MCP_DAILY_BUDGET: '1',

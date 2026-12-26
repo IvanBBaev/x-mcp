@@ -454,6 +454,19 @@ Properties worth knowing before you rely on it:
 - **An estimate.** It is the local price table applied to calls made, not a bill. Reconcile
   against your X developer portal.
 
+**Per-call ceiling** (opt-in). `X_MCP_MAX_CALL_COST` is the most one call may cost, in USD. A
+call that may cost more is refused with `kind: "budget"` before anything is sent or charged:
+
+- **Reads too, in both modes.** `X_MCP_BUDGET_MODE=warn` does not soften it.
+- **It judges what the call may cost**, not what comes back: a search counts `max_results` ×
+  the unit price, a batch lookup every distinct reference, a thread all its posts. With
+  `X_MCP_MAX_CALL_COST=0.10` a search for 20 posts ($0.10) runs and one for 50 ($0.25) does
+  not; nor does a post with a URL ($0.20). A call exactly at the ceiling runs.
+- **It does not limit the total.** Many small calls still add up: use it next to a session,
+  daily or monthly cap, not in place of one.
+- **Only you can raise it.** No tool input does. A dry run reports the same refusal, and a
+  refused call asks no confirmation and uses up no write-rate allowance.
+
 **Persisted daily and monthly caps** (opt-in). The same estimate, written to a local
 append-only ledger so it survives restarts and is shared by every server process that uses
 the same file:

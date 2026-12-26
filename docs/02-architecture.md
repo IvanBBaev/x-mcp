@@ -163,6 +163,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_BUDGET_MODE` | `warn` | `warn` (past-cap results carry `budget_warning`) \| `hard` (reads **and** writes fail with the typed `budget` error); applies to the session cap and to the persisted daily/monthly caps alike |
 | `X_MCP_DAILY_BUDGET` | — (no cap) | Persisted spend cap per **UTC day**, USD; operator-set and model-immutable. Setting it turns the spend ledger on (§7, [07 §21](07-corner-cases.md) LEDGER-*) |
 | `X_MCP_MONTHLY_BUDGET` | — (no cap) | Persisted spend cap per **UTC month**, USD; turns the spend ledger on. A daily cap above it is accepted with a warning (LEDGER-10) |
+| `X_MCP_MAX_CALL_COST` | — (no ceiling) | Per-call cost ceiling, USD: a call whose worst-case estimate is above it fails with the typed `budget` error, reads **and** writes, in both budget modes; operator-set and model-immutable (§7, COST-10…13) |
 | `X_MCP_SPEND_LEDGER_FILE` | resolved (`<config dir>/x-mcp/spend-ledger.jsonl`) | Path of the append-only spend ledger; setting it alone turns the ledger on, uncapped. Give each profile/account its own file to keep their totals apart |
 | `X_MCP_AUDIT_FILE` | — (off) | Opt-in append-only JSONL write audit: one line per write-tool call (`ok`/`refused`/`failed`/`dry_run`, cost, ids only — never text). No default path ([07 §22](07-corner-cases.md) AUDIT-*) |
 | `X_MCP_WRITE_LIMITS` | — (off) | Caps on write calls per UTC hour (`/h`) and UTC day (`/d`), `total` or per write cell, e.g. `total=20/h,write:dm=5/d`; a malformed value is fatal ([07 §23](07-corner-cases.md) WRATE-*) |
@@ -506,7 +507,7 @@ non-retryable and ends with the same "outcome unknown, verify before re-issuing"
   response without `x-rate-limit-*` headers leaves the table untouched (RATE-4).
 
 **Session credit budget** (replaces the old monthly read-budget model — ARCH-F3/F4,
-X-F4; cases COST-1…7):
+X-F4; cases COST-1…13):
 - `X_MCP_CREDIT_BUDGET` caps estimated spend **in USD for the life of the process**. A
   stdio server lives one client session, not a month, so the budget is session-scoped by
   design; `X_MCP_BUDGET_MODE=warn|hard`. It is operator space only: **no** `usage`-API
@@ -516,6 +517,11 @@ X-F4; cases COST-1…7):
   a URL-bearing post is $0.20 — COST-3/4). The authoritative cost table is the appendix in
   [01](01-api-landscape.md) (WP-0.1). Restart resets the counter — the docs state plainly
   that this is per-process, advisory accounting, not a hard ledger (OPS-F10).
+- **Per-call ceiling (opt-in).** `X_MCP_MAX_CALL_COST` refuses one call whose estimate — the
+  amount the budget would reserve for it — is above the ceiling, whatever the mode and
+  whatever is left in the budgets. The budget gate applies it in `check` and in `quote`,
+  before the session budget and the ledger are looked at, so a dry run, a sign-in and a
+  confirmation question are refused too. A settlement never applies it (COST-10…13).
 - **Persisted spend ledger (Q15, opt-in).** `X_MCP_DAILY_BUDGET` / `X_MCP_MONTHLY_BUDGET` /
   `X_MCP_SPEND_LEDGER_FILE` turn on `core/ledger`: the same estimate, appended to a JSONL
   file (`api/spendledger`, 0600, `O_APPEND`, never through a symlink) and folded per UTC day

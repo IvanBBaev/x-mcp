@@ -11,6 +11,7 @@ import type {
   PolicyGate,
   RateLimitGate,
 } from '../core/registry.js';
+import { assertCallCost } from '../core/budget.js';
 import type { SessionBudget, SpendByTool } from '../core/budget.js';
 import type { LedgerReservation, SpendLedger } from '../core/ledger.js';
 import { deniedToolError, isCellAllowed } from '../core/policy.js';
@@ -60,11 +61,18 @@ export function createPolicyGate(policy: ResolvedPolicy, hideDenied: boolean): P
  * moves nothing), then the ledger reserves (its hard refusal moves nothing either — the
  * session budget has not been charged yet), and only then is the session budget charged.
  * Settle and release move the ledger by the same difference as the session ledger.
+ *
+ * PER-CALL CEILING (Q69, docs/07 COST-10…): with `maxCallUsd` set, `check` and `quote` first
+ * refuse an estimate above it, in both modes, before any budget is looked at. `quote` is what
+ * a dry run, the in-session sign-in and the write confirmation ask before they go on, so none
+ * of them bothers the human about a call the ceiling refuses. `reserve` never applies it: by
+ * then the resources were delivered.
  */
 export function createBudgetGate(
   budget: SessionBudget,
   spend?: Pick<SpendByTool, 'record'>,
   ledger?: SpendLedger,
+  maxCallUsd?: number,
 ): BudgetGate & {
   release(estimate: CostEstimate): void;
   quote(estimate: CostEstimate): BudgetQuote;
@@ -91,6 +99,7 @@ export function createBudgetGate(
   };
   return {
     check(estimate, tool) {
+      assertCallCost(estimate, maxCallUsd);
       // Throws the typed `budget` XError in hard mode BEFORE any reservation (COST-1).
       const { meta, ledger: held } = charge(estimate);
       reserved.set(estimate, {
@@ -117,6 +126,7 @@ export function createBudgetGate(
       return charge(units === undefined ? estimate : { ...estimate, units }).meta;
     },
     quote(estimate) {
+      assertCallCost(estimate, maxCallUsd);
       // Q14 dry run: the same pricing and hard-mode refusals as `check`, but nothing is
       // reserved, held, attributed or persisted (LEDGER-9).
       const projected = budget.quote(estimate);

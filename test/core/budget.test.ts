@@ -16,6 +16,7 @@ import {
   MUTE_DELETE_USD,
   POST_DELETE_USD,
   USER_INTERACTION_CREATE_USD,
+  assertCallCost,
   createSessionBudget,
   createSpendByTool,
   priceOf,
@@ -442,4 +443,46 @@ test('Q14/DRY-2: in hard mode quote refuses with the identical budget error rese
   assert.equal(fromQuote.kind, 'budget');
   assert.equal(fromQuote.message, fromReserve.message);
   assert.equal(budget.total(), 0);
+});
+
+// --- Q69: the per-call ceiling ---------------------------------------------------------
+
+test('COST-10: assertCallCost refuses above the ceiling and names the estimate and the way out', () => {
+  let refused: unknown;
+  try {
+    assertCallCost({ class: 'r:post', units: 100, note: 'A full page.' }, 0.25);
+  } catch (err) {
+    refused = err;
+  }
+  assert.ok(XError.is(refused));
+  assert.equal(refused.kind, 'budget');
+  assert.match(refused.message, /may cost up to \$0\.5, over the per-call ceiling of \$0\.25/);
+  assert.match(refused.message, /nothing was sent or charged/);
+  assert.match(refused.message, /A full page\./);
+  assert.match(refused.message, /smaller `max_results`/);
+  assert.match(refused.message, /operator raise X_MCP_MAX_CALL_COST/);
+  assert.match(refused.message, /cannot be changed from within this session/);
+});
+
+test('COST-10: an estimate exactly at the ceiling passes, one unit more does not', () => {
+  assert.doesNotThrow(() => {
+    assertCallCost({ class: 'r:post', units: 20 }, 0.1);
+  });
+  // 0.001 x 3 is not exactly 0.003 in binary; the boundary must hold anyway.
+  assert.doesNotThrow(() => {
+    assertCallCost({ class: 'owned', units: 3 }, 0.003);
+  });
+  assert.throws(() => {
+    assertCallCost({ class: 'r:post', units: 21 }, 0.1);
+  }, XError);
+  assert.throws(() => {
+    assertCallCost({ class: 'owned', units: 4 }, 0.003);
+  }, XError);
+});
+
+test('COST-11/COST-13: a local call is never refused, and no ceiling means no check', () => {
+  assert.doesNotThrow(() => {
+    assertCallCost('local', 0.000001);
+    assertCallCost({ class: 'r:user', units: 1000 }, undefined);
+  });
 });

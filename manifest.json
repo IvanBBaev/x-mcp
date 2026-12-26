@@ -44,6 +44,7 @@
         "X_MCP_BUDGET_MODE": "${user_config.budget_mode}",
         "X_MCP_DAILY_BUDGET": "${user_config.daily_budget}",
         "X_MCP_MONTHLY_BUDGET": "${user_config.monthly_budget}",
+        "X_MCP_MAX_CALL_COST": "${user_config.max_call_cost}",
         "X_MCP_SPEND_LEDGER_FILE": "${user_config.spend_ledger_file}",
         "X_MCP_AUDIT_FILE": "${user_config.audit_file}",
         "X_MCP_WRITE_LIMITS": "${user_config.write_limits}",
@@ -189,6 +190,12 @@
       "type": "string",
       "title": "Monthly budget (USD)",
       "description": "Spend cap per UTC month, kept across restarts in the spend ledger. Empty = no cap.",
+      "default": ""
+    },
+    "max_call_cost": {
+      "type": "string",
+      "title": "Per-call cost ceiling (USD)",
+      "description": "Refuse any single call, read or write, that may cost more than this. Empty = no ceiling.",
       "default": ""
     },
     "spend_ledger_file": {

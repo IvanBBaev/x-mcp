@@ -242,6 +242,16 @@ test('CALL-4: a hard budget refuses with exit 7, per call and from the shared le
   await daily.close();
 });
 
+test('CALL-4/COST-10: a call above the per-call ceiling exits 7 with nothing sent or charged', async () => {
+  const h = harness({ X_MCP_MAX_CALL_COST: '0.01', X_MCP_DAILY_BUDGET: '5' });
+  const outcome = await h.run(DM);
+  assert.equal(errorKind(outcome), 'budget');
+  assert.equal(outcome.code, 7);
+  assert.equal(h.charged(), 0);
+  assert.deepEqual(h.ledger, []);
+  await h.close();
+});
+
 test('CALL-4: the write-rate guard counts across calls', async () => {
   const h = harness({ X_MCP_WRITE_LIMITS: 'write:dm=1/h' });
   interceptDm(h.mock).reply(201, loadFixture<Record<string, unknown>>('dm/send-created.json'));

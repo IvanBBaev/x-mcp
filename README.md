@@ -73,7 +73,8 @@ model picks the tool. Three representative asks:
   reports its own `cost_usd` and the running `session_total_usd`; an operator-set
   `X_MCP_CREDIT_BUDGET` with `X_MCP_BUDGET_MODE=hard` refuses calls that would exceed it,
   and the model cannot raise the cap. Opt-in daily/monthly caps (`X_MCP_DAILY_BUDGET` /
-  `X_MCP_MONTHLY_BUDGET`) persist across restarts in a local spend ledger.
+  `X_MCP_MONTHLY_BUDGET`) persist across restarts in a local spend ledger, and
+  `X_MCP_MAX_CALL_COST` refuses any single call that may cost more than you allow.
 - **Write guard rails, all opt-in** — write-rate caps per UTC hour/day
   (`X_MCP_WRITE_LIMITS`), human confirmation of writes over MCP elicitation
   (`X_MCP_CONFIRM_WRITES`), a list of allowed DM recipients (`X_MCP_DM_ALLOW`), a local write audit log (`X_MCP_AUDIT_FILE`), and `dry_run: true`
@@ -220,6 +221,7 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_BUDGET_MODE` | `warn` | | `warn` \| `hard`. Also applies to the daily/monthly caps. |
 | `X_MCP_DAILY_BUDGET` | | | Persisted spend cap per UTC day, USD. Turns the spend ledger on. |
 | `X_MCP_MONTHLY_BUDGET` | | | Persisted spend cap per UTC month, USD. Turns the spend ledger on. |
+| `X_MCP_MAX_CALL_COST` | | | Per-call ceiling, USD: a call that may cost more is refused, reads included, in both budget modes. Unset = no ceiling. |
 | `X_MCP_SPEND_LEDGER_FILE` | OS-resolved | | Path of the spend ledger (`~` expanded). Setting it turns the ledger on, uncapped. |
 | `X_MCP_AUDIT_FILE` | | | Write audit log (`~` expanded): one JSON line per write-tool call — outcome, cost and ids only, never text. Unset = off. |
 | `X_MCP_WRITE_LIMITS` | | | Write-call caps per UTC hour/day, total or per cell (e.g. `total=20/h,write:dm=5/d`). Refused before any charge. |

@@ -447,3 +447,48 @@ test('LEDGER-3: a session warning and a ledger warning are joined with a single 
   assert.match(persisted, /^Persisted daily spend/);
   assert.equal(joined, `${session} ${persisted}`);
 });
+
+// --- Q69: the per-call ceiling ---------------------------------------------------------
+
+test('COST-10: check and quote refuse above the ceiling and move no total, in both modes', () => {
+  for (const mode of ['warn', 'hard'] as const) {
+    const budget = createSessionBudget({ limit: 100, mode });
+    const spend = createSpendByTool();
+    const lines: LedgerEntry[] = [];
+    const ledger = createSpendLedger({
+      store: {
+        readNew: () => ({ reset: false, entries: [] }),
+        append: (entry) => {
+          lines.push(entry);
+        },
+      },
+      clock: fakeClock(),
+      mode,
+    });
+    const gate = createBudgetGate(budget, spend, ledger, 0.25);
+    const page: CostEstimate = { class: 'r:post', units: 51 };
+    for (const refuse of [
+      () => {
+        gate.check(page, 'x_search_recent');
+      },
+      () => gate.quote(page),
+    ]) {
+      assert.throws(refuse, (err: unknown) => XError.is(err) && err.kind === 'budget');
+    }
+    assert.equal(budget.total(), 0, mode);
+    assert.deepEqual(lines, [], mode);
+    assert.deepEqual(spend.snapshot(), {}, mode);
+
+    gate.check({ class: 'r:post', units: 50 }, 'x_search_recent');
+    assert.equal(budget.total(), 0.25, mode);
+  }
+});
+
+test('COST-11: a settlement above the ceiling is recorded, never refused', () => {
+  const budget = createSessionBudget();
+  const gate = createBudgetGate(budget, undefined, undefined, 0.05);
+  const estimate: CostEstimate = { class: 'r:post' };
+  gate.check(estimate);
+  assert.equal(gate.reserve(estimate, 42).cost_usd, 0.21);
+  assert.equal(budget.total(), 0.21);
+});
