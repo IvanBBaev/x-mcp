@@ -551,6 +551,14 @@ Limit: a rule is synchronous and local, so one that must look something up at X 
 more than this seam. On 2025-11-25 a write is not checked again after a confirmation wait; on
 2026-07-28 it is. Cases: docs/07 §33 (GUARD-*). `tools/list` +0 B, no new setting.
 
+**Kill switch shipped 2026-12-26 (queue Q68):** `x-mcp-ai pause [--reason <text>]` refuses every
+write of the servers that share a config directory, from their next write and without a restart;
+`x-mcp-ai resume` lifts it. It is the first rule on the write-check seam. The state is one flag file
+beside the spend ledger, read for each write; a flag that cannot be used counts as paused. Limits:
+on 2025-11-25 a write already waiting for a confirmation is still sent if the human accepts it, and
+an agent with a shell can run `resume` itself. Cases: docs/07 PAUSE-1 to PAUSE-7. `tools/list` +0 B,
+no new setting.
+
 ---
 
 **One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a
