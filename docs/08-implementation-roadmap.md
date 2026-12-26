@@ -540,6 +540,17 @@ records the granted scopes beside the account, and `doctor` lists those the poli
 those it lacks. Cases: AUTH-22 to AUTH-25. `tools/list` +0 B. Not covered: the in-session sign-in
 records no scopes. Not yet run against the live API.
 
+**Write-check seam shipped 2026-12-26 (queue Q64):** the registry runs an ordered list of local
+rules on every write before anything is counted, asked or charged, dry runs included; a refusal
+names the rule in the result and in the audit ([02 §6](02-architecture.md), `src/core/guards`). No
+rule ships yet: each later one is one file, one line in the index and its setting. A refusal uses an
+existing error kind. `policy` fits an operator's rule: it is local, a retry does not help, and only
+the operator can change it, which is what that kind already tells a client. A rule about price can
+answer `budget`. A new kind would have added an exit code and a client case for no new meaning.
+Limit: a rule is synchronous and local, so one that must look something up at X or read a file needs
+more than this seam. On 2025-11-25 a write is not checked again after a confirmation wait; on
+2026-07-28 it is. Cases: docs/07 §33 (GUARD-*). `tools/list` +0 B, no new setting.
+
 ---
 
 **One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a
