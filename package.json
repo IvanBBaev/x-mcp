@@ -75,8 +75,8 @@
     "fast-check": "5.0.1",
     "prettier": "^3.3.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.69.0",
-    "undici": "8.12.4"
+    "typescript-eslint": "8.77.0",
+    "undici": "8.14.1"
   },
   "keywords": [
     "mcp",
