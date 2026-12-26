@@ -379,6 +379,13 @@ of the public API, §8.1). Migration is **forward-only and never guesses**:
   a newer file means a newer server rotated it, and guessing risks resurrecting a
   rotated-out refresh token and locking the account (T-202 / AUTH-9).
 
+| Version | Change |
+|---|---|
+| 1 | First format. |
+| 2 | Optional `account` (`id`, `username`), written by `authorize` (Q61). A version-1 file loads as "no account recorded" and becomes version 2 at the next write, a token refresh included. |
+
+The keychain entry carries the same version and follows the same rule.
+
 ### 8.8 Tool-deprecation flow (post-1.0)
 
 Deprecating a tool after 1.0.0 is a two-release process:

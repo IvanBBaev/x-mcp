@@ -51,6 +51,7 @@
         "X_MCP_CONFIRM_WRITES": "${user_config.confirm_writes}",
         "X_MCP_CONFIRM_FALLBACK": "${user_config.confirm_fallback}",
         "X_MCP_SIGN_IN": "${user_config.sign_in}",
+        "X_MCP_EXPECT_USER": "${user_config.expect_user}",
         "X_MCP_ALLOW_PROXY": "${user_config.allow_proxy}"
       }
     }
@@ -229,6 +230,12 @@
       "type": "string",
       "title": "Sign in from the chat",
       "description": "1 = when no X account is signed in, show the X sign-in link and wait instead of failing. Needs http://127.0.0.1:8371/callback on your X app and a browser on this computer.",
+      "default": ""
+    },
+    "expect_user": {
+      "type": "string",
+      "title": "Expected X account",
+      "description": "The one X account this server may act as: a numeric account id or an @handle. A sign-in of another account is refused. Empty = any account.",
       "default": ""
     },
     "allow_proxy": {

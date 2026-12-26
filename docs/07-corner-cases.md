@@ -1797,3 +1797,39 @@ so every guard is the server's own.
 - **CALL-8 — The built command** `P3` `[Q72]`
   `call` is routed by the entry point, stdout carries only the result and the process exits with
   the code above.
+
+## 32. PIN — Account pin *(Q61, Phase 4)*
+
+`[Q61]` = the Q61 item. `X_MCP_EXPECT_USER` names the one account the server may act as. Logic in
+`core/accountpin`, a wrapper around the registry wired in `mcp/compose`; the account is recorded by
+`cli/authorize` through the token store. No tool changes (0 B `tools/list`).
+
+- **PIN-1 — Another account** `P1` `[Q61]`
+  `authorize` stores the account's id and handle beside the token, under the refresh lock and only
+  while the pair it minted is still the stored one. A call that can reach X with a token of another
+  account is a typed `auth` refusal: zero requests, zero charge, one audit event for a write. The
+  store is read on every call. Local-only tools, invalid input and unknown names are not affected.
+
+- **PIN-2 — Token file version 2** `P1` `[Q61]`
+  A version-0 or version-1 file or keychain entry loads with no account; the next write stamps
+  version 2. A refresh carries the account over and never invents one.
+
+- **PIN-3 — No account recorded** `P1` `[Q61]`
+  The refusal says so and names `authorize`; X is not asked. A malformed record counts as none and
+  leaves the token usable without the pin. Signed out, `x_auth_status` still answers.
+
+- **PIN-4 — Accepted values** `P2` `[Q61]`
+  1 to 20 digits are an id; `@` and 1 to 15 letters, digits or underscores are a handle, compared
+  without case. Anything else is refused at startup, and so is the setting in `app-only` mode.
+
+- **PIN-5 — Without the setting** `P1` `[Q61]`
+  The registry is not wrapped: same calls, same `tools/list`. `doctor` prints what it printed before.
+
+- **PIN-6 — Signing in under the pin** `P2` `[Q61]`
+  `authorize` stores a sign-in with another account and warns that the server will refuse it.
+  `X_MCP_SIGN_IN=1` is ignored with a warning, because it does not record the account.
+
+- **PIN-7 — Doctor** `P2` `[Q61]`
+  With the setting, `doctor` prints the expected and the recorded account. Another account, none
+  recorded or an unreadable store is a failing check; no stored token is a warning. Without the
+  setting it does not open the token store. No token reaches `doctor`.

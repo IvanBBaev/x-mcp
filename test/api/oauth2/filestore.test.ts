@@ -979,6 +979,57 @@ test('migration: a legacy file without "version" loads and the next persist stam
   assert.equal(raw['version'], TOKEN_FILE_SCHEMA_VERSION);
 });
 
+const ACCOUNT = { id: '42', username: 'some_user' };
+
+test('PIN-2: a version-1 file loads with no account, and the next persist stamps version 2', async (t) => {
+  assert.equal(TOKEN_FILE_SCHEMA_VERSION, 2);
+  const h = await makeHarness(t);
+  await fsp.writeFile(
+    h.path,
+    JSON.stringify({ version: 1, revision: 4, access_token: 'v1', obtained_at: 1, expires_in: 60 }),
+    { mode: 0o600 },
+  );
+  const store = h.store();
+  const old = await store.load();
+  assert.deepEqual(old, { access_token: 'v1', obtained_at: 1, expires_in: 60, version: 4 });
+
+  await store.persist(old);
+  const raw = JSON.parse(await fsp.readFile(h.path, 'utf8')) as Record<string, unknown>;
+  assert.equal(raw['version'], 2);
+  assert.equal(Object.hasOwn(raw, 'account'), false, 'an unknown account is not invented');
+});
+
+test('PIN-2: the account survives a persist and a load', async (t) => {
+  const h = await makeHarness(t);
+  await h.store().persist({ ...PAIR, account: ACCOUNT });
+  assert.deepEqual((await h.store().load())?.account, ACCOUNT);
+});
+
+test('PIN-3: a malformed account reads as not recorded and leaves the token usable', async (t) => {
+  const h = await makeHarness(t);
+  const malformed: unknown[] = [
+    null,
+    'some_user',
+    [],
+    { id: '42' },
+    { username: 'some_user' },
+    { id: 42, username: 'some_user' },
+    { id: '42x', username: 'some_user' },
+    { id: '42', username: 'evil\u001b[2Jtext' },
+    { id: '42', username: '@some_user' },
+  ];
+  for (const account of malformed) {
+    await fsp.writeFile(
+      h.path,
+      JSON.stringify({ version: 2, access_token: 'a', obtained_at: 1, expires_in: 60, account }),
+      { mode: 0o600 },
+    );
+    const pair = await h.store().load();
+    assert.equal(pair?.access_token, 'a');
+    assert.equal(Object.hasOwn(pair, 'account'), false, JSON.stringify(account));
+  }
+});
+
 test('migration: a FUTURE schema version fails closed with upgrade remediation, file untouched', async (t) => {
   const h = await makeHarness(t);
   const futureBody = JSON.stringify({

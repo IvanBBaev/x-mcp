@@ -28,11 +28,12 @@
 import path from 'node:path';
 
 import { CHECKED_API_VERSION, isNewerApiVersion, parseApiVersion } from '../api/http.js';
+import { accountPinProblem, describeAccount, describeExpectedUser } from '../core/accountpin.js';
 import { parseConfig } from '../core/config.js';
 import type { Config, ConfigRuntime } from '../core/config.js';
 import { XError } from '../core/errors.js';
 import { resolvePolicy } from '../core/policy.js';
-import type { Clock } from '../core/ports.js';
+import type { Clock, TokenPair } from '../core/ports.js';
 
 // --- Injection seam (dictated by the T-205 task card) -----------------------------------
 
@@ -70,6 +71,11 @@ export interface DoctorDeps {
   readonly fs: DoctorFs;
   /** Used only when `--connect` is passed; never called otherwise. */
   readonly http: DoctorHttpGet;
+  /**
+   * The account recorded beside the stored token; `null` when no token is stored. Called only
+   * when `X_MCP_EXPECT_USER` is set. It returns no token, so doctor never holds one.
+   */
+  readonly loadAccount: (config: Config) => Promise<Pick<TokenPair, 'account'> | null>;
   readonly stdout: LineWriter;
   readonly stderr: LineWriter;
   readonly clock: Clock;
@@ -425,6 +431,31 @@ async function checkPaths(deps: DoctorDeps, config: Config, report: Report): Pro
   }
 }
 
+/**
+ * PIN-7: the expected account next to the recorded one. Without the setting nothing is printed
+ * and the token store is not opened.
+ */
+async function checkAccountPin(deps: DoctorDeps, config: Config, report: Report): Promise<void> {
+  const expected = config.expectUser;
+  if (expected === undefined) return;
+  report('note', 'expected account', `${describeExpectedUser(expected)} (X_MCP_EXPECT_USER)`);
+
+  let stored: Pick<TokenPair, 'account'> | null;
+  try {
+    stored = await deps.loadAccount(config);
+  } catch (err) {
+    report('fail', 'recorded account', `the token store could not be read — ${messageOf(err)}`);
+    return;
+  }
+  const problem = accountPinProblem(expected, stored);
+  if (problem === undefined && stored?.account !== undefined) {
+    report('ok', 'recorded account', describeAccount(stored.account));
+  } else {
+    // A missing token is a warning here as it is for the token file: nobody has signed in yet.
+    report(stored === null ? 'warn' : 'fail', 'recorded account', problem ?? 'not recorded');
+  }
+}
+
 /** Credential presence for the summary block — values are NEVER printed, only masked state. */
 function credentialsLine(config: Config): string {
   switch (config.authMode) {
@@ -565,6 +596,7 @@ export function createDoctorCli(deps: DoctorDeps): (rest: readonly string[]) => 
     }
 
     await checkPaths(deps, config, report);
+    await checkAccountPin(deps, config, report);
     checkProxy(config, report);
 
     if (connect) {

@@ -182,6 +182,12 @@
           "format": "string"
         },
         {
+          "name": "X_MCP_EXPECT_USER",
+          "description": "The one X account this server may act as: a numeric account id or an @handle. A stored token of another account is refused before any request; oauth2 mode only.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "X_MCP_ALLOW_PROXY",
           "description": "Set to 1 to mark a Node env-proxying HTTP(S) proxy as trusted and silence the startup warning.",
           "isRequired": false,

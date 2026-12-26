@@ -43,6 +43,14 @@ export interface Random {
   bytes(n: number): Uint8Array;
 }
 
+/** The X account a token pair belongs to, as X named it when `authorize` ran (PIN-1). */
+export interface TokenAccount {
+  /** The numeric user id: 1 to 20 digits. */
+  readonly id: string;
+  /** The handle without `@`, as it was then: an account can change it later. */
+  readonly username: string;
+}
+
 /**
  * A persisted OAuth2 token pair. `obtained_at` + `expires_in` drive proactive refresh;
  * `refresh_token` is absent for app-only/bearer modes. `version` supports the
@@ -57,6 +65,8 @@ export interface TokenPair {
   readonly expires_in: number;
   /** Monotonic on-disk revision; bumped on every persist. */
   readonly version?: number;
+  /** The account behind the pair; absent when it was stored without one (PIN-3). */
+  readonly account?: TokenAccount;
 }
 
 /**

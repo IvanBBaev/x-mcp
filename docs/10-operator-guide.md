@@ -150,6 +150,25 @@ your approval, stores the tokens in the same place `authorize` does, and then go
   fails with `kind: "auth"` and a `sign_in` field ([11](11-troubleshooting.md) §4).
 - No client has been verified with it yet ([13 §6](13-compatibility.md)).
 
+**Pinning the account** (opt-in). `X_MCP_EXPECT_USER` names the one account the server may act
+as. Use it when you have several accounts, or one server per account.
+
+- It takes a numeric account id (`X_MCP_EXPECT_USER=42`) or a handle with its `@`
+  (`@your_handle`, in any case). Anything else, or `app-only` mode, stops the server at startup.
+  Prefer the id: a handle can change hands.
+- `authorize` stores the account's id and handle beside the token. The pin compares that record
+  and makes no request of its own. A rename on X shows only after the next `authorize`.
+- A token of another account is refused with `kind: "auth"`, before any request or charge. So is
+  a token with no account recorded, which includes every token stored by 0.9.0 or older: run
+  `authorize` again. Tools that never reach X still work.
+- The store is read again on every call, so signing in with another account while the server runs
+  is refused from the next call on. A call already running is not stopped.
+- `X_MCP_SIGN_IN` is ignored while the pin is set, because it does not record the account.
+- `doctor` shows the expected and the recorded account, and fails when they differ. With the
+  keychain backend it reads the entry for this, so the OS may ask for permission.
+- From this version on, the token file (or keychain entry) is written as version 2. Older versions
+  of this server refuse it and ask for an upgrade, so upgrade every install that shares it.
+
 **Where the token file lives** (`X_MCP_TOKEN_FILE` overrides it; a leading `~/` is
 expanded):
 

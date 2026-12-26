@@ -65,6 +65,9 @@ shown by `doctor`. If your API traffic is going somewhere unexpected, the server
   audit, §5, holds no credentials). Its request lines carry the method, a route template,
   status and latency — never a token, a query string, a body, a handle or any post or DM text
   ([04-security.md](04-security.md) §6).
+- Beside the token, in the same file or keychain entry, `authorize` stores which account it is: the
+  numeric id and the handle. `X_MCP_EXPECT_USER` compares them locally. They are deleted with the
+  token.
 - **Your responsibility:** the token file is a live credential for the linked X account.
   Keep it out of cloud-synced folders (`doctor` warns), out of backups you would not trust
   with a password, and out of version control.
@@ -117,7 +120,7 @@ that as a deliberate decision with a legal basis, not a convenience toggle.
 
 | Data | Persisted? | Lifetime |
 |---|---|---|
-| OAuth tokens | Yes — the `0600` token file (plus a short-lived `.lock` during refresh). | Until you re-authorize or delete the file. |
+| OAuth tokens, with the account id and handle | Yes — the `0600` token file (plus a short-lived `.lock` during refresh). | Until you re-authorize or delete the file. |
 | Session credit spend | **No.** In-memory counter in the server process. | Resets to 0 on every restart. |
 | Spend ledger (opt-in: `X_MCP_DAILY_BUDGET` / `X_MCP_MONTHLY_BUDGET` / `X_MCP_SPEND_LEDGER_FILE`) | Yes — append-only `0600` JSONL, one `{"t","u"}` line per charge: timestamp and USD estimate. | Until you delete the file. |
 | Write audit (opt-in: `X_MCP_AUDIT_FILE`) | Yes — append-only `0600` JSONL, one line per write-tool call: timestamp, tool, policy cell, outcome, error class, cost, action and numeric target/result ids, profile name, pid. Never text, media or DM content. | Until you delete the file. |

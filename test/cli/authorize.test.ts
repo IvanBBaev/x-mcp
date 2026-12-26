@@ -19,6 +19,7 @@ import { EventEmitter } from 'node:events';
 
 import { createLogger } from '../../src/core/log.js';
 import { fakeClock, inMemoryTokenStore, mockHttp } from '../helpers/index.js';
+import type { ExpectedUser } from '../../src/core/accountpin.js';
 import type { Random, Sleep, TokenStore } from '../../src/core/ports.js';
 import {
   CALLBACK_PATH,
@@ -27,7 +28,7 @@ import {
   LOOPBACK_HOST,
   createAuthorizeCli,
   createFetchTokenExchangeHttp,
-  createHandleLookup,
+  createAccountLookup,
   createNodeLoopbackListen,
   createSystemBrowserOpener,
   type AuthorizeDeps,
@@ -628,6 +629,8 @@ test('AUTH-21: --manual says it too, before the URL and the paste prompt', async
 
 // --- Argument and configuration handling ------------------------------------------------
 
+const ACCOUNT = { id: '42', username: 'some_user' };
+
 test('AUTH-20: authorize names the account, after the tokens are stored and without the token', async () => {
   const bag = makeDeps();
   const browser = completingBrowser(bag);
@@ -635,9 +638,9 @@ test('AUTH-20: authorize names the account, after the tokens are stored and with
   const cli = createAuthorizeCli({
     ...bag.deps,
     openBrowser: browser.open,
-    lookUpHandle: (token) => {
+    lookUpAccount: (token) => {
       asked.push([token, bag.store.persistCount()]);
-      return Promise.resolve('some_user');
+      return Promise.resolve(ACCOUNT);
     },
   });
   assert.equal(await cli([]), 0);
@@ -647,7 +650,7 @@ test('AUTH-20: authorize names the account, after the tokens are stored and with
 });
 
 test('AUTH-20: a lookup that fails or finds nothing leaves the sign-in successful', async () => {
-  for (const lookUpHandle of [
+  for (const lookUpAccount of [
     () => Promise.resolve(undefined),
     () => Promise.reject(new Error('foreign text')),
   ]) {
@@ -655,7 +658,7 @@ test('AUTH-20: a lookup that fails or finds nothing leaves the sign-in successfu
     const cli = createAuthorizeCli({
       ...bag.deps,
       openBrowser: completingBrowser(bag).open,
-      lookUpHandle,
+      lookUpAccount,
     });
     assert.equal(await cli([]), 0);
     assert.equal(bag.store.persistCount(), 1);
@@ -677,35 +680,37 @@ test('AUTH-20: nothing is looked up when the tokens could not be stored', async 
     ...bag.deps,
     tokenStore: failing,
     openBrowser: completingBrowser(bag).open,
-    lookUpHandle: () => {
+    lookUpAccount: () => {
       asked += 1;
-      return Promise.resolve('some_user');
+      return Promise.resolve(ACCOUNT);
     },
   });
   assert.equal(await cli([]), 1);
   assert.equal(asked, 0);
 });
 
-test('AUTH-20: createHandleLookup sends one GET /2/users/me and accepts only a well-formed handle', async () => {
+test('AUTH-20: createAccountLookup sends one GET /2/users/me and accepts only a well-formed id and handle', async () => {
   const mock = mockHttp();
   const lines: string[] = [];
   const clock = fakeClock(0);
   const logger = createLogger({ level: 'debug', sink: (line) => lines.push(line), clock });
-  const lookUp = createHandleLookup('https://api.x.com', mock.dispatcher, { logger, clock });
+  const lookUp = createAccountLookup('https://api.x.com', mock.dispatcher, { logger, clock });
   const me = { path: '/2/users/me', method: 'GET' };
   mock.pool
     .intercept({ ...me, headers: { authorization: 'Bearer at-secret-1' } })
     .reply(200, { data: { id: '42', username: 'some_user' } });
-  assert.equal(await lookUp('at-secret-1'), 'some_user');
+  assert.deepEqual(await lookUp('at-secret-1'), ACCOUNT);
 
   const unusable: [number, string][] = [
-    [200, JSON.stringify({ data: { username: 'evil\u001b[2Jtext' } })],
-    [200, JSON.stringify({ data: { username: 7 } })],
+    [200, JSON.stringify({ data: { id: '42', username: 'evil\u001b[2Jtext' } })],
+    [200, JSON.stringify({ data: { id: '42', username: 7 } })],
+    [200, JSON.stringify({ data: { username: 'some_user' } })],
+    [200, JSON.stringify({ data: { id: '42\n', username: 'some_user' } })],
     [200, JSON.stringify({ errors: [] })],
     [200, 'null'],
     [200, '<html>'],
     [302, ''],
-    [403, JSON.stringify({ data: { username: 'some_user' } })],
+    [403, JSON.stringify({ data: { id: '42', username: 'some_user' } })],
   ];
   for (const [status, body] of unusable) {
     mock.pool.intercept(me).reply(status, body);
@@ -715,10 +720,86 @@ test('AUTH-20: createHandleLookup sends one GET /2/users/me and accepts only a w
   assert.equal(await lookUp('at-secret-1'), undefined);
 
   const records = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
-  assert.equal(records.length, 9, 'one line per request');
+  assert.equal(records.length, 11, 'one line per request');
   assert.equal(records[0]?.path, '/2/users/me');
   assert.equal(records.at(-1)?.outcome, 'network');
   assert.ok(!/at-secret-1|some_user/.test(lines.join('\n')), 'neither token nor handle is logged');
+});
+
+test('PIN-1: authorize stores the account beside the token it has just stored', async () => {
+  const bag = makeDeps();
+  const cli = createAuthorizeCli({
+    ...bag.deps,
+    openBrowser: completingBrowser(bag).open,
+    lookUpAccount: () => Promise.resolve(ACCOUNT),
+  });
+  assert.equal(await cli([]), 0);
+  assert.equal(bag.store.persistCount(), 2);
+  const stored = await bag.store.load();
+  assert.equal(stored?.access_token, 'at-secret-1');
+  assert.deepEqual(stored.account, ACCOUNT);
+  assert.deepEqual(bag.errs, []);
+});
+
+test('PIN-1: a pair another process stored in between is not labelled', async () => {
+  const bag = makeDeps();
+  const other = { access_token: 'other-pair', obtained_at: 1, expires_in: 7200 };
+  const cli = createAuthorizeCli({
+    ...bag.deps,
+    openBrowser: completingBrowser(bag).open,
+    lookUpAccount: () => {
+      bag.store.seed(other);
+      return Promise.resolve(ACCOUNT);
+    },
+  });
+  assert.equal(await cli([]), 0);
+  assert.deepEqual(await bag.store.load(), other);
+  assert.match(bag.errs.join('\n'), /account could not be recorded beside the token/);
+});
+
+test('PIN-1: a failed second write leaves the sign-in stored and successful', async () => {
+  const bag = makeDeps();
+  let writes = 0;
+  const cli = createAuthorizeCli({
+    ...bag.deps,
+    tokenStore: {
+      ...bag.store,
+      persist: (pair) => {
+        writes += 1;
+        return writes === 1 ? bag.store.persist(pair) : Promise.reject(new Error('ENOSPC'));
+      },
+    },
+    openBrowser: completingBrowser(bag).open,
+    lookUpAccount: () => Promise.resolve(ACCOUNT),
+  });
+  assert.equal(await cli([]), 0);
+  assert.equal(writes, 2);
+  assert.equal((await bag.store.load())?.account, undefined);
+  assert.match(bag.errs.join('\n'), /could not be recorded .*The sign-in itself is stored/);
+  assert.match(bag.out.at(-1) ?? '', /^Signed in as @some_user\./);
+});
+
+test('PIN-6: authorize warns when it signed in another account than X_MCP_EXPECT_USER', async () => {
+  const cases: [ExpectedUser, RegExp | undefined][] = [
+    [{ kind: 'id', id: '42' }, undefined],
+    [{ kind: 'handle', handle: 'Some_User' }, undefined],
+    [
+      { kind: 'id', id: '43' },
+      /expects account id 43, but this sign-in is @some_user \(id 42\): the server will refuse/,
+    ],
+  ];
+  for (const [expectUser, warning] of cases) {
+    const bag = makeDeps();
+    const cli = createAuthorizeCli({
+      ...bag.deps,
+      openBrowser: completingBrowser(bag).open,
+      lookUpAccount: () => Promise.resolve(ACCOUNT),
+      expectUser,
+    });
+    assert.equal(await cli([]), 0);
+    if (warning === undefined) assert.deepEqual(bag.errs, []);
+    else assert.match(bag.errs.join('\n'), warning);
+  }
 });
 
 test('args: --port pins the listener port and the redirect_uri', async () => {

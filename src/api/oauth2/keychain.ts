@@ -52,7 +52,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { authError } from '../../core/errors.js';
 import { formatLogLine } from '../../core/log.js';
 import type { ClearableTokenStore, TokenPair } from '../../core/ports.js';
-import { TOKEN_FILE_SCHEMA_VERSION, persistedLifetime } from './filestore.js';
+import { TOKEN_FILE_SCHEMA_VERSION, parseTokenAccount, persistedLifetime } from './filestore.js';
 
 /** Keychain "service" attribute the token entry is filed under. */
 export const KEYCHAIN_SERVICE = 'x-mcp-ai';
@@ -324,6 +324,7 @@ function encodePayload(pair: TokenPair): string {
     expires_in: persistedLifetime(pair.expires_in),
   };
   if (pair.refresh_token !== undefined) body['refresh_token'] = pair.refresh_token;
+  if (pair.account !== undefined) body['account'] = pair.account;
   return Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
 }
 
@@ -398,6 +399,7 @@ function decodePayload(raw: string, entry: string): TokenPair {
   }
   const revision = parsed['revision'];
   const hasRevision = typeof revision === 'number' && Number.isInteger(revision) && revision >= 0;
+  const account = parseTokenAccount(parsed['account']);
 
   return {
     access_token: accessToken,
@@ -405,6 +407,7 @@ function decodePayload(raw: string, entry: string): TokenPair {
     expires_in: expiresIn,
     ...(typeof refreshToken === 'string' ? { refresh_token: refreshToken } : {}),
     ...(hasRevision ? { version: revision } : {}),
+    ...(account !== undefined ? { account } : {}),
   };
 }
 

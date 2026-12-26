@@ -508,6 +508,10 @@ path is treated as adversarial. Controls, in order:
   `authorize`'s own (S256 PKCE, `state` compared before the exchange, a listener on
   `127.0.0.1` only that closes after the redirect); no code, token or client secret passes
   through the client, the model or the log.
+- With `X_MCP_EXPECT_USER` the server acts as one account only ([07 §32](07-corner-cases.md)
+  PIN-*). It guards against a mistaken sign-in, not against someone who can edit the token file:
+  the account is a local record, not re-checked with X. The stored handle is text from X; it is
+  used and printed only if it matches X's handle syntax.
 - Rotate (revoke + re-authorize) tokens after any suspected leak: `x-mcp-ai revoke` revokes
   the stored pair at X and deletes it locally (Q17), then `x-mcp-ai authorize` mints a new one. `x-mcp-ai doctor` shows the
   resolved token file location and its permissions; `x_auth_status` shows the credential

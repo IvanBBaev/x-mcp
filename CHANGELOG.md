@@ -47,6 +47,12 @@ development chronology lives in `WORKLOG.md`.
   budget, guards and audit as the server. The result goes to stdout as JSON and the exit code
   tells the error class (table in `docs/10-operator-guide.md` §7). A write that needs a
   confirmation follows `X_MCP_CONFIRM_FALLBACK`.
+- `X_MCP_EXPECT_USER`: the one X account the server may act as, a numeric account id or an
+  `@handle`. `authorize` now stores the account's id and handle beside the token. With the setting,
+  a stored token of another account, or with no account recorded, is an `auth` refusal before any
+  request or charge. Tokens stored by 0.9.0 or older have none recorded: run `authorize` again
+  before using it. `doctor` shows both accounts. `X_MCP_SIGN_IN` is ignored while it is set. Without the setting calls behave as
+  before. No tool change (0 B `tools/list`).
 
 ### Changed
 
@@ -58,6 +64,9 @@ development chronology lives in `WORKLOG.md`.
   header: `x_auth_status` reports the last one seen as `api_version`, `doctor --connect` prints
   it, and request lines carry it at `X_MCP_LOG_LEVEL=debug`. The first two warn when it is newer
   than the version this release was checked against (2.175). No version is requested or pinned.
+- The token file and the keychain entry are written as version 2, also on a token refresh. Version
+  1 still loads. 0.9.0 and older refuse a version-2 file and ask for an upgrade, so upgrade every
+  install that shares one, and expect to run `authorize` again after a downgrade.
 
 ## [0.9.0] - 2026-12-25
 

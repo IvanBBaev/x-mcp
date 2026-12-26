@@ -32,6 +32,8 @@ import path from 'node:path';
 
 import { z } from 'zod';
 
+import { parseExpectedUser } from './accountpin.js';
+import type { ExpectedUser } from './accountpin.js';
 import { CONFIRM_FALLBACKS, parseConfirmWrites } from './confirm.js';
 import type { ConfirmWritesConfig } from './confirm.js';
 import { CREDENTIAL_DOMAIN, isCredentialEgressHost } from './egress.js';
@@ -94,6 +96,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_TOKEN_FILE',
   'X_MCP_TOKEN_KEYCHAIN',
   'X_MCP_SIGN_IN',
+  'X_MCP_EXPECT_USER',
   'X_MCP_POLICY',
   'X_MCP_POLICY_ALLOW',
   'X_MCP_POLICY_DENY',
@@ -197,9 +200,11 @@ export interface Config {
   readonly writeLimits?: WriteLimitsConfig;
   /**
    * In-session sign-in over URL-mode elicitation (Q23, docs/07 §27): `X_MCP_SIGN_IN=1`, and
-   * only in oauth2 mode — absent otherwise.
+   * only in oauth2 mode without an account pin — absent otherwise.
    */
   readonly signIn?: true;
+  /** The one account this server may act as (`X_MCP_EXPECT_USER`; Q61, PIN-4). oauth2 only. */
+  readonly expectUser?: ExpectedUser;
   /**
    * Human confirmation of writes (Q18, docs/07 §24): on exactly when `X_MCP_CONFIRM_WRITES` is
    * set (CONFIRM-1). `fallback` is `X_MCP_CONFIRM_FALLBACK`, default `refuse`.
@@ -524,6 +529,15 @@ function writeLimitsField() {
   });
 }
 
+/** `X_MCP_EXPECT_USER` — a numeric account id or an `@handle` (Q61, PIN-4). */
+function expectUserField() {
+  return z.string().refine((v) => parseExpectedUser(v) !== undefined, {
+    error:
+      'X_MCP_EXPECT_USER must be a numeric account id (1 to 20 digits) or an @handle ' +
+      'with its leading @ (1 to 15 letters, digits or underscores)',
+  });
+}
+
 /** `X_MCP_CONFIRM_WRITES` — `all` or write cells (Q18, CONFIRM-1); one legible reason. */
 function confirmWritesField() {
   return z.string().superRefine((v, ctx) => {
@@ -552,6 +566,7 @@ const EnvObject = z.object({
   X_MCP_TOKEN_FILE: z.string().optional(),
   X_MCP_TOKEN_KEYCHAIN: flag().default('0'),
   X_MCP_SIGN_IN: flag().default('0'),
+  X_MCP_EXPECT_USER: expectUserField().optional(),
   X_MCP_POLICY: enumField(POLICY_PRESETS).default('read-only'),
   X_MCP_POLICY_ALLOW: cellListField().optional(),
   X_MCP_POLICY_DENY: cellListField().optional(),
@@ -858,6 +873,7 @@ export function parseConfig(
     X_MCP_TOKEN_FILE: norm(env.X_MCP_TOKEN_FILE),
     X_MCP_TOKEN_KEYCHAIN: normTrim(env.X_MCP_TOKEN_KEYCHAIN),
     X_MCP_SIGN_IN: normTrim(env.X_MCP_SIGN_IN),
+    X_MCP_EXPECT_USER: normTrim(env.X_MCP_EXPECT_USER),
     X_MCP_POLICY: normTrim(env.X_MCP_POLICY),
     X_MCP_POLICY_ALLOW: normTrim(env.X_MCP_POLICY_ALLOW),
     X_MCP_POLICY_DENY: normTrim(env.X_MCP_POLICY_DENY),
@@ -1041,9 +1057,24 @@ export function parseConfig(
   }
   // WRATE-8 — a write cap that can never bind before another one.
   warnings.push(...writeLimitWarnings(limitList));
+  // PIN-4 — a pin that cannot hold is refused, not ignored: app-only mode acts as no user.
+  const expectUser =
+    d.X_MCP_EXPECT_USER === undefined ? undefined : parseExpectedUser(d.X_MCP_EXPECT_USER);
+  if (expectUser !== undefined && authMode !== 'oauth2') {
+    throw validationError(
+      'invalid configuration — X_MCP_EXPECT_USER needs X_MCP_AUTH_MODE=oauth2: ' +
+        'an app-only token belongs to no account',
+    );
+  }
   // SIGNIN-1 — app-only mode has no user to sign in.
-  const signIn = d.X_MCP_SIGN_IN === '1' && authMode === 'oauth2';
-  if (d.X_MCP_SIGN_IN === '1' && !signIn) {
+  // PIN-6 — the in-session sign-in does not record the account, so the pin would refuse it.
+  const signIn = d.X_MCP_SIGN_IN === '1' && authMode === 'oauth2' && expectUser === undefined;
+  if (d.X_MCP_SIGN_IN === '1' && expectUser !== undefined) {
+    warnings.push(
+      'X_MCP_SIGN_IN=1 is ignored while X_MCP_EXPECT_USER is set — ' +
+        'sign in with `npx x-mcp-ai authorize`, which records the account',
+    );
+  } else if (d.X_MCP_SIGN_IN === '1' && !signIn) {
     warnings.push('X_MCP_SIGN_IN=1 needs X_MCP_AUTH_MODE=oauth2 — it is ignored');
   }
   // CONFIRM-1 — a fallback with nothing to fall back from is a leftover or a typo.
@@ -1090,6 +1121,7 @@ export function parseConfig(
     ...(auditFile !== undefined ? { auditFile } : {}),
     ...(writeLimits !== undefined ? { writeLimits } : {}),
     ...(signIn ? { signIn } : {}),
+    ...(expectUser !== undefined ? { expectUser } : {}),
     ...(confirmWrites !== undefined ? { confirmWrites } : {}),
     ...(profile !== undefined ? { profile } : {}),
     baseUrl,

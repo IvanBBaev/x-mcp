@@ -152,6 +152,21 @@ test('AUTH-7: eager boundary — 5:01 of life serves the current token, 4:59 ref
   assert.equal(machine.state(), 'VALID', 'the fresh pair leaves the machine VALID again');
 });
 
+test('PIN-2: a refresh keeps the recorded account, and does not invent one', async () => {
+  for (const account of [{ id: '42', username: 'some_user' }, undefined]) {
+    const clock = fakeClock();
+    const pair = pairAt(clock, account === undefined ? {} : { account });
+    const stub = refreshStub(ok('access-2', { refresh: 'refresh-2', expiresIn: 7200 }));
+    const { store, machine } = setup({ pair, stub, clock });
+    clock.advance(7200_000);
+    assert.equal(await machine.getAccessToken(), 'access-2');
+    const stored = await store.load();
+    assert.equal(stored?.refresh_token, 'refresh-2');
+    assert.deepEqual(stored.account, account);
+    assert.equal(Object.hasOwn(stored, 'account'), account !== undefined);
+  }
+});
+
 test('AUTH-7: exactly 5:00 of life left is inside the eager margin (≤ boundary)', async () => {
   const stub = refreshStub(ok('access-2', { refresh: 'refresh-2', expiresIn: 7200 }));
   const { clock, machine } = setup({ stub });

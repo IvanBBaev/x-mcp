@@ -96,6 +96,8 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 - `X_MCP_CONFIRM_FALLBACK is set but X_MCP_CONFIRM_WRITES is not — the fallback is ignored`.
 - `X_MCP_SIGN_IN=1 needs X_MCP_AUTH_MODE=oauth2 — it is ignored` — app-only mode has no user
   to sign in.
+- `X_MCP_SIGN_IN=1 is ignored while X_MCP_EXPECT_USER is set` — the in-client sign-in does not
+  record the account. Sign in with `npx x-mcp-ai authorize`.
 - `X_MCP_WRITE_LIMITS: <cell>=<n> per <window> can never bind before …` — a per-cell cap at
   or above the total cap, or an hourly cap at or above the same scope's daily cap.
 - `Node env proxying is enabled (NODE_USE_ENV_PROXY / --use-env-proxy) and <VAR> is set` —
@@ -147,6 +149,11 @@ within 5 minutes; `failed` — the message says why. Port 8371 in use: stop the 
 (often a running `authorize`). X shows an error page instead of the approval: add
 `http://127.0.0.1:8371/callback` to the app's callback URLs. The browser is on another
 computer: run `authorize --manual`. Nothing was sent or charged; a later call asks again.
+
+**`X_MCP_EXPECT_USER expects …, but …`** — the account pin refused the call; nothing was sent or
+charged. `the stored token belongs to @…`: run `authorize` with the expected account, or correct
+the setting. `has no account recorded`: the token was stored by 0.9.0 or older, or X did not name
+the account during `authorize`; run `authorize` again. `no token is stored`: run `authorize`.
 
 **`Stored OAuth tokens could not be read (corrupt or unreadable token store)`** — the file
 is damaged or unreadable. Re-run `authorize`; it rewrites the store atomically.

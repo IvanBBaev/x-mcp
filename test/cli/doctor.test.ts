@@ -28,6 +28,7 @@ interface FakeDepsOptions {
   readonly http?: DoctorHttpGet;
   readonly nowMs?: number;
   readonly execArgv?: readonly string[];
+  readonly loadAccount?: DoctorDeps['loadAccount'];
 }
 
 interface FakeDoctor {
@@ -71,6 +72,8 @@ function makeDeps(opts: FakeDepsOptions = {}): FakeDoctor {
     env: opts.env ?? {},
     fs,
     http,
+    loadAccount:
+      opts.loadAccount ?? (() => Promise.reject(new Error('the token store must stay closed'))),
     stdout: (line) => outLines.push(line),
     stderr: (line) => errLines.push(line),
     clock: fakeClock(opts.nowMs ?? 1_700_000_000_000),
@@ -802,4 +805,57 @@ test('full preset plus an explicit DM allow prints "(none)" for the denied cells
     f.stdout(),
     /denied cells — tools in these cells are registered but annotated as disabled: \(none\)/,
   );
+});
+
+// --- Account pin (Q61) --------------------------------------------------------------------
+
+const PINNED_ENV = { ...HEALTHY_ENV, X_MCP_EXPECT_USER: '@Expected_One' };
+
+test('PIN-7: doctor shows the expected and the recorded account when they match', async () => {
+  const f = makeDeps({
+    env: PINNED_ENV,
+    files: HEALTHY_FILES,
+    loadAccount: () => Promise.resolve({ account: { id: '1001', username: 'expected_one' } }),
+  });
+  assert.equal(await createDoctorCli(f.deps)([]), 0);
+  assert.match(f.stdout(), /expected account: @Expected_One \(X_MCP_EXPECT_USER\)/);
+  assert.match(f.stdout(), /\[ok\] +recorded account: @expected_one \(id 1001\)/);
+  assert.equal(f.httpCalls.length, 0);
+});
+
+test('PIN-7: another account and an unrecorded one fail; a missing token only warns', async () => {
+  const cases = [
+    {
+      stored: { account: { id: '2002', username: 'other_one' } },
+      code: 1,
+      line: /\[fail\] recorded account: .*belongs to @other_one \(id 2002\)/,
+    },
+    { stored: {}, code: 1, line: /\[fail\] recorded account: .*no account recorded/ },
+    { stored: null, code: 0, line: /\[warn\] recorded account: .*no token is stored/ },
+  ];
+  for (const c of cases) {
+    const f = makeDeps({
+      env: PINNED_ENV,
+      files: HEALTHY_FILES,
+      loadAccount: () => Promise.resolve(c.stored),
+    });
+    assert.equal(await createDoctorCli(f.deps)([]), c.code);
+    assert.match(f.stdout(), c.line);
+  }
+});
+
+test('PIN-7: an unreadable token store is a failing check, not a crash', async () => {
+  const f = makeDeps({
+    env: PINNED_ENV,
+    files: HEALTHY_FILES,
+    loadAccount: () => Promise.reject(new Error('store is locked')),
+  });
+  assert.equal(await createDoctorCli(f.deps)([]), 1);
+  assert.match(f.stdout(), /recorded account: the token store could not be read — store is locked/);
+});
+
+test('PIN-5: without the setting doctor opens no token store and prints no account', async () => {
+  const f = makeDeps({ env: HEALTHY_ENV, files: HEALTHY_FILES });
+  assert.equal(await createDoctorCli(f.deps)([]), 0);
+  assert.doesNotMatch(f.stdout(), /expected account|recorded account/);
 });

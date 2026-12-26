@@ -31,7 +31,7 @@
 //     path and the re-authorize command; the file is never deleted or rewritten on
 //     load (AUTH-9).
 //   • Format migration is forward-only and never guesses (docs/05 §8.7): the file
-//     carries a schema `version` (currently 1). An older/missing version loads fine
+//     carries a schema `version` (currently 2: 2 added the optional `account`, PIN-2). An older/missing version loads fine
 //     and is stamped current on the next persist; a NEWER version fails closed with an
 //     upgrade instruction — the newer shape is never guessed or downgraded. The frozen
 //     `TokenPair.version` ("monotonic on-disk revision; bumped on every persist") is a
@@ -45,12 +45,23 @@
 import { constants as FSC, lstatSync, promises as fsp } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-import type { ClearableTokenStore, Clock, Sleep, TokenPair } from '../../core/ports.js';
+import type {
+  ClearableTokenStore,
+  Clock,
+  Sleep,
+  TokenAccount,
+  TokenPair,
+} from '../../core/ports.js';
 import { authError } from '../../core/errors.js';
 import { formatLogLine } from '../../core/log.js';
+import { HANDLE_RE, NUMERIC_ID_RE } from '../../core/resolve.js';
 
-/** On-disk schema version this build reads and writes (docs/05 §8.7). */
-export const TOKEN_FILE_SCHEMA_VERSION = 1;
+/**
+ * On-disk schema version this build reads and writes (docs/05 §8.7). 2 added the optional
+ * `account`: a build that only knows 1 refuses the file instead of dropping the account at its
+ * next refresh (PIN-2).
+ */
+export const TOKEN_FILE_SCHEMA_VERSION = 2;
 
 /**
  * The on-disk form of `TokenPair.expires_in`: the lifetime when it is known, `null` when it
@@ -59,6 +70,19 @@ export const TOKEN_FILE_SCHEMA_VERSION = 1;
  */
 export function persistedLifetime(expiresIn: number): number | null {
   return Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : null;
+}
+
+/**
+ * The stored `account`, or `undefined` when there is none or it is not a well-formed id and
+ * handle. A damaged record does not make the token unusable: it counts as "not recorded", which
+ * the account pin refuses (PIN-3), and no foreign text from it reaches a message.
+ */
+export function parseTokenAccount(value: unknown): TokenAccount | undefined {
+  if (!isRecord(value)) return undefined;
+  const { id, username } = value;
+  if (typeof id !== 'string' || !NUMERIC_ID_RE.test(id)) return undefined;
+  if (typeof username !== 'string' || !HANDLE_RE.test(username)) return undefined;
+  return { id, username };
 }
 
 /**
@@ -395,6 +419,7 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
     }
     const revision = parsed['revision'];
     const hasRevision = typeof revision === 'number' && Number.isInteger(revision) && revision >= 0;
+    const account = parseTokenAccount(parsed['account']);
 
     return {
       access_token: accessToken,
@@ -402,6 +427,7 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
       expires_in: expiresIn,
       ...(typeof refreshToken === 'string' ? { refresh_token: refreshToken } : {}),
       ...(hasRevision ? { version: revision } : {}),
+      ...(account !== undefined ? { account } : {}),
     };
   }
 
@@ -535,6 +561,7 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
       expires_in: persistedLifetime(pair.expires_in),
     };
     if (pair.refresh_token !== undefined) body['refresh_token'] = pair.refresh_token;
+    if (pair.account !== undefined) body['account'] = pair.account;
     const payload = `${JSON.stringify(body, null, 2)}\n`;
 
     const tmpPath = await writeTmp(payload);

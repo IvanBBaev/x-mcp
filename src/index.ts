@@ -18,7 +18,7 @@ import { tokenFileStartupWarnings } from './api/oauth2/filestore.js';
 import { createConfiguredTokenStore } from './api/oauth2/store.js';
 import {
   createAuthorizeCli,
-  createHandleLookup,
+  createAccountLookup,
   createFetchTokenExchangeHttp,
   createNodeLoopbackListen,
   createStdinReadLine,
@@ -305,7 +305,8 @@ async function runAuthorize(rest: readonly string[]): Promise<number> {
     stdout: writeLine(process.stdout),
     stderr: writeLine(process.stderr),
     openBrowser: createSystemBrowserOpener(),
-    lookUpHandle: createHandleLookup(config.baseUrl, undefined, { logger, clock: cliClock }),
+    lookUpAccount: createAccountLookup(config.baseUrl, undefined, { logger, clock: cliClock }),
+    ...(config.expectUser !== undefined ? { expectUser: config.expectUser } : {}),
   });
   return run(rest);
 }
@@ -330,6 +331,11 @@ async function runDoctor(rest: readonly string[]): Promise<number> {
     http: async (url) => {
       const response = await fetch(url);
       return { status: response.status, apiVersion: response.headers.get('api-version') };
+    },
+    loadAccount: async (config) => {
+      const pair = await createConfiguredTokenStore(config, cliClock, cliSleep)?.load();
+      if (pair === undefined || pair === null) return null;
+      return pair.account !== undefined ? { account: pair.account } : {};
     },
     stdout: writeLine(process.stdout),
     stderr: writeLine(process.stderr),

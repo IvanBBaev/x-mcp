@@ -28,6 +28,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
+import { parseTokenAccount } from '../api/oauth2/filestore.js';
 import { persistNewGrant } from '../api/oauth2/grant.js';
 import {
   CALLBACK_PATH,
@@ -47,9 +48,18 @@ import type {
   TokenExchangeHttp,
   TokenExchangeLog,
 } from '../api/oauth2/signin.js';
-import type { Clock, Dispatcher, Random, Sleep, TokenStore } from '../core/ports.js';
+import { describeAccount, describeExpectedUser, isExpectedUser } from '../core/accountpin.js';
+import type { ExpectedUser } from '../core/accountpin.js';
+import type {
+  Clock,
+  Dispatcher,
+  Random,
+  Sleep,
+  TokenAccount,
+  TokenPair,
+  TokenStore,
+} from '../core/ports.js';
 import { XError, authError, validationError } from '../core/errors.js';
-import { HANDLE_RE } from '../core/resolve.js';
 
 // The sign-in core lives in api/oauth2/signin.ts; its surface stays importable from here.
 export {
@@ -127,11 +137,14 @@ export interface AuthorizeDeps {
    */
   readonly openBrowser?: (url: string) => Promise<boolean>;
   /**
-   * Optional: the handle behind the new access token (AUTH-20), asked once the tokens are
-   * persisted. `undefined` or a rejection only means the account is not named; the run still
-   * succeeds. The production adapter is {@link createHandleLookup}.
+   * Optional: the account behind the new access token (AUTH-20), asked once the tokens are
+   * persisted and then stored beside them (PIN-1). `undefined` or a rejection only means the
+   * account is neither named nor stored; the run still succeeds. The production adapter is
+   * {@link createAccountLookup}.
    */
-  readonly lookUpHandle?: (accessToken: string) => Promise<string | undefined>;
+  readonly lookUpAccount?: (accessToken: string) => Promise<TokenAccount | undefined>;
+  /** `X_MCP_EXPECT_USER`: a sign-in with another account is stored, and said (PIN-6). */
+  readonly expectUser?: ExpectedUser;
 }
 
 // --- CLI entry ---------------------------------------------------------------------------
@@ -361,33 +374,69 @@ async function persistAndReport(deps: AuthorizeDeps, exchanged: ExchangeResult):
   }
   deps.stdout('Authorization complete — tokens persisted to the token store.');
   if (exchanged.scope !== undefined) deps.stdout(`Granted scopes: ${exchanged.scope}`);
-  if (deps.lookUpHandle !== undefined) {
-    const handle = await deps.lookUpHandle(exchanged.pair.access_token).catch(() => undefined);
+  if (deps.lookUpAccount !== undefined) {
+    const account = await deps.lookUpAccount(exchanged.pair.access_token).catch(() => undefined);
+    if (account === undefined) {
+      deps.stdout(
+        'X did not say which account this is; `x_auth_status` in your MCP client shows it. No account is recorded beside the token, so a server with X_MCP_EXPECT_USER refuses it until you authorize again.',
+      );
+      return 0;
+    }
+    if (!(await recordAccount(deps.tokenStore, exchanged.pair, account))) {
+      deps.stderr(
+        'The account could not be recorded beside the token, so a server with X_MCP_EXPECT_USER refuses it until you authorize again. The sign-in itself is stored.',
+      );
+    }
     deps.stdout(
-      handle === undefined
-        ? 'X did not say which account this is; `x_auth_status` in your MCP client shows it.'
-        : `Signed in as @${handle}. Not the account you meant? Run \`x-mcp-ai revoke\`, switch accounts on x.com, then authorize again.`,
+      `Signed in as @${account.username}. Not the account you meant? Run \`x-mcp-ai revoke\`, switch accounts on x.com, then authorize again.`,
     );
+    if (deps.expectUser !== undefined && !isExpectedUser(deps.expectUser, account)) {
+      deps.stderr(
+        `X_MCP_EXPECT_USER expects ${describeExpectedUser(deps.expectUser)}, but this sign-in is ${describeAccount(account)}: the server will refuse every X call with it.`,
+      );
+    }
   }
   return 0;
 }
 
+/**
+ * Store the account beside the pair this run has just persisted (PIN-1). Under the refresh
+ * lock, and only while that very pair is still the stored one: a pair another process put there
+ * in between is not ours to label. `false` when nothing was recorded.
+ */
+async function recordAccount(
+  store: TokenStore,
+  minted: TokenPair,
+  account: TokenAccount,
+): Promise<boolean> {
+  try {
+    return await store.withLock(async () => {
+      const current = await store.load();
+      if (current?.access_token !== minted.access_token) return false;
+      await store.persist({ ...current, account });
+      return true;
+    });
+  } catch {
+    return false;
+  }
+}
+
 // --- Production adapters (composed by the integrator; NOT wired here) ------------------------
 
-/** How long {@link createHandleLookup} waits; the tokens are already stored by then. */
+/** How long {@link createAccountLookup} waits; the tokens are already stored by then. */
 const HANDLE_LOOKUP_TIMEOUT_MS = 10_000;
 
 /**
- * Production handle lookup (AUTH-20): one `GET /2/users/me` with the new access token, sent
+ * Production account lookup (AUTH-20): one `GET /2/users/me` with the new access token, sent
  * only to `baseUrl`; a redirect is not followed and nothing is retried. Anything but a 200
- * with a well-formed handle is `undefined`, so no foreign text reaches the terminal. The
+ * with a well-formed id and handle is `undefined`, so no foreign text reaches the terminal. The
  * request log line carries the path and status, never the token or the handle.
  */
-export function createHandleLookup(
+export function createAccountLookup(
   baseUrl: string,
   dispatcher?: Dispatcher,
   requestLog?: TokenExchangeLog,
-): (accessToken: string) => Promise<string | undefined> {
+): (accessToken: string) => Promise<TokenAccount | undefined> {
   return async (accessToken) => {
     const url = new URL('/2/users/me', baseUrl);
     const startedAt = requestLog?.clock.now() ?? 0;
@@ -419,9 +468,7 @@ export function createHandleLookup(
     log(status);
     if (status !== 200) return undefined;
     try {
-      const body = JSON.parse(text) as { data?: { username?: unknown } } | null;
-      const username = body?.data?.username;
-      return typeof username === 'string' && HANDLE_RE.test(username) ? username : undefined;
+      return parseTokenAccount((JSON.parse(text) as { data?: unknown } | null)?.data);
     } catch {
       return undefined;
     }

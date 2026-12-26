@@ -1034,3 +1034,55 @@ test('SIGNIN-1: outside oauth2 mode X_MCP_SIGN_IN is ignored with a warning', ()
   assert.equal(Object.hasOwn(cfg, 'signIn'), false);
   assert.ok(cfg.warnings.some((w) => /X_MCP_SIGN_IN=1 needs X_MCP_AUTH_MODE=oauth2/.test(w)));
 });
+
+// --- Q61: account pin (docs/07 PIN-*) -----------------------------------------------------
+
+test('PIN-4: X_MCP_EXPECT_USER accepts an account id or an @handle and nothing else', () => {
+  const oauth2 = { X_MCP_AUTH_MODE: 'oauth2', X_MCP_CLIENT_ID: 'client-1' };
+  assert.equal(Object.hasOwn(parseConfig(oauth2), 'expectUser'), false);
+  assert.equal(
+    Object.hasOwn(parseConfig({ ...oauth2, X_MCP_EXPECT_USER: ' ' }), 'expectUser'),
+    false,
+  );
+  const id = parseConfig({ ...oauth2, X_MCP_EXPECT_USER: ' 42 ' });
+  assert.deepEqual(id.expectUser, { kind: 'id', id: '42' });
+  assert.ok(!id.warnings.some((w) => /EXPECT_USER|unknown/i.test(w)));
+  assert.deepEqual(parseConfig({ ...oauth2, X_MCP_EXPECT_USER: '@Some_User' }).expectUser, {
+    kind: 'handle',
+    handle: 'Some_User',
+  });
+  // Digits with an @ are a handle: X allows an all-digit one.
+  assert.deepEqual(parseConfig({ ...oauth2, X_MCP_EXPECT_USER: '@42' }).expectUser, {
+    kind: 'handle',
+    handle: '42',
+  });
+  for (const bad of ['some_user', '@', '@@a', '@sixteen_letters_', '4 2', '-1', '1'.repeat(21)]) {
+    assertFatal(
+      () => parseConfig({ ...oauth2, X_MCP_EXPECT_USER: bad }),
+      /X_MCP_EXPECT_USER must be a numeric account id .* or an @handle/,
+    );
+  }
+});
+
+test('PIN-4: in app-only mode the pin is refused at startup, not ignored', () => {
+  assertFatal(
+    () =>
+      parseConfig({
+        X_MCP_AUTH_MODE: 'app-only',
+        X_MCP_BEARER_TOKEN: 'app-bearer',
+        X_MCP_EXPECT_USER: '42',
+      }),
+    /X_MCP_EXPECT_USER needs X_MCP_AUTH_MODE=oauth2/,
+  );
+});
+
+test('PIN-6: with the pin, X_MCP_SIGN_IN=1 is ignored with a warning', () => {
+  const cfg = parseConfig({
+    X_MCP_AUTH_MODE: 'oauth2',
+    X_MCP_CLIENT_ID: 'client-1',
+    X_MCP_SIGN_IN: '1',
+    X_MCP_EXPECT_USER: '42',
+  });
+  assert.equal(Object.hasOwn(cfg, 'signIn'), false);
+  assert.ok(cfg.warnings.some((w) => /X_MCP_SIGN_IN=1 is ignored while X_MCP_EXPECT_USER/.test(w)));
+});

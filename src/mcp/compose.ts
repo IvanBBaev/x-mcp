@@ -48,6 +48,7 @@ import type {
   Sleep,
   TokenStore,
 } from '../core/ports.js';
+import { withAccountPin } from '../core/accountpin.js';
 import { createRegistry } from '../core/registry.js';
 import { createSignInGate } from '../core/signin.js';
 import type { SignInGate } from '../core/signin.js';
@@ -563,7 +564,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
 
   const signIn = composeSignIn(config, overrides, ports, oauth2, logger);
 
-  const registry = createRegistry(gate.registered, {
+  const pipeline = createRegistry(gate.registered, {
     ...(signIn !== undefined ? { signIn } : {}),
     policy: createPolicyGate(policy, config.policy.hideDenied),
     budget: createBudgetGate(budget, spend, ledger),
@@ -581,6 +582,13 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     ...(config.confirmWrites !== undefined
       ? { confirm: createConfirmGate(config.confirmWrites, warn) }
       : {}),
+  });
+  // Q61 — the account pin; without `X_MCP_EXPECT_USER` this is the pipeline itself (PIN-5).
+  const registry = withAccountPin(pipeline, {
+    expected: config.expectUser,
+    tokens,
+    reachesX: (tool) => TOOL_BUCKETS[tool.name] != null,
+    audit,
   });
 
   const resolver = {

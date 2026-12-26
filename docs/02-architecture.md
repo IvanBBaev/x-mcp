@@ -63,6 +63,7 @@ src/
     render-shapes.ts  #   the compact shape types (frozen contract)
     sanitize.ts       #   untrusted-content pipeline: zero-width/bidi strip, length caps
     resolve.ts        #   id / @handle / status-URL resolution + per-process cache
+    accountpin.ts     #   X_MCP_EXPECT_USER: compares the recorded account before a call (Q61)
     paginate.ts       #   pagination contract helper (opaque token round-trip, clamping)
     timebounds.ts     #   start_time/end_time normalization shared by the time-bounded reads
     egress.ts         #   credential-egress allowlist, independent of X_MCP_BASE_URL (04 T10)
@@ -164,6 +165,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_CONFIRM_WRITES` | — (off) | `all` or comma-separated write cells whose real calls the human confirms over MCP elicitation (form mode) before the charge and the first request; a read or unknown cell is fatal ([07 §24](07-corner-cases.md) CONFIRM-*) |
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | What a covered call does when the client did not declare form elicitation: `refuse` (typed `policy` refusal, fail closed) \| `proceed` (unconfirmed, one stderr warning per process); ignored with a warning when `X_MCP_CONFIRM_WRITES` is unset |
 | `X_MCP_SIGN_IN` | `0` (off) | `1`: a call that needs the user token while none is stored shows X's authorization link over MCP elicitation (URL mode) and waits, before the write confirmation and the charge; ignored with a warning outside `oauth2` mode ([07 §27](07-corner-cases.md) SIGNIN-*) |
+| `X_MCP_EXPECT_USER` | — (off) | The one account this server may act as: a numeric account id or an `@handle`; anything else, or `app-only` mode, is refused at startup. A stored token of another account, or with none recorded, is a typed `auth` refusal before any request or charge; `X_MCP_SIGN_IN` is ignored with a warning ([07 §32](07-corner-cases.md) PIN-*) |
 | `X_MCP_AVAILABILITY` | conservative (none) | Which account-gated surface is reachable; gates only `pilot`/`premium-user`/`enterprise` tool registration (archive & `user_search` are `app+user`, budget-guarded), surfaced in `auth_status`. Value vocabulary is defined by [01](01-api-landscape.md) (WP-0.10) |
 | `X_MCP_MEDIA_DIR` | — (default-deny) | **Required** for `media_upload`; every upload must `realpath` inside it (SEC-T9/MEDIA-5) |
 | `X_MCP_PROFILES_FILE` | — | JSON file defining multiple named accounts (work/personal/bot) |
@@ -527,6 +529,11 @@ X-F4; cases COST-1…7):
   `api/oauth2/signin`, the same code `authorize` runs. Concurrent calls share one sign-in; a
   failed one is a typed `auth` refusal (`data.sign_in`) with nothing sent or charged
   ([07 §27](07-corner-cases.md)).
+- **Account pin (Q61, opt-in).** `authorize` stores the account's id and handle beside the token,
+  and a refresh carries them over. With `X_MCP_EXPECT_USER` the registry is wrapped by
+  `core/accountpin`: before a tool that can reach X runs, the token store is read and the recorded
+  account compared. The pre-charge gates are synchronous and the store is not, hence a wrapper and
+  not a gate. Without the setting there is no wrapper ([07 §32](07-corner-cases.md)).
 - **Two protocol revisions (Q44).** `serveStdio` picks 2025-11-25 or 2026-07-28 from the client's
   first message and builds the protocol adapter per connection; everything stateful is built once
   in `mcp/compose`. A 2026-07-28 request cannot be asked while it runs, so its two channels throw
