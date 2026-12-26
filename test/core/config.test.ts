@@ -995,6 +995,24 @@ test('CONFIRM-1: a fallback without X_MCP_CONFIRM_WRITES is ignored with a warni
   );
 });
 
+// --- Q65: URL posts (docs/07 §38 URLP-1) ------------------------------------------------
+
+test('URLP-1: allow is the default, refuse turns the rule on, anything else is fatal', () => {
+  for (const env of [{}, { X_MCP_URL_POSTS: ' ' }, { X_MCP_URL_POSTS: 'allow' }]) {
+    assert.deepEqual(parseConfig(env), parseConfig({}));
+    assert.equal(parseConfig(env).urlPosts, 'allow');
+  }
+  const cfg = parseConfig({ X_MCP_URL_POSTS: ' refuse ' });
+  assert.equal(cfg.urlPosts, 'refuse');
+  assert.deepEqual(cfg.warnings, []);
+  for (const value of ['confirm', 'REFUSE', '1']) {
+    assertFatal(
+      () => parseConfig({ X_MCP_URL_POSTS: value }),
+      /X_MCP_URL_POSTS: Invalid option: expected one of "allow"\|"refuse"/,
+    );
+  }
+});
+
 // --- Coverage-audit gaps (2026-12-22): LEDGER-10 ---------------------------------------
 
 test('LEDGER-10: a negative daily or monthly cap is a fatal error naming the variable', () => {

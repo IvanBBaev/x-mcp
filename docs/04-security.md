@@ -502,6 +502,10 @@ path is treated as adversarial. Controls, in order:
   with a repeated call, so it is checked against the question: the state is sealed with a key of
   this process, and an answer counts once, within 5 minutes, for the same tool and arguments
   ([07 §28](07-corner-cases.md) MODERN-5/6).
+- If this account never needs to post links, set `X_MCP_URL_POSTS=refuse`: posts, threads and
+  Article drafts with a URL are refused locally, so an injected agent cannot publish a link through
+  them or spend $0.20 a post ([07 §38](07-corner-cases.md) URLP-*). DMs are not covered; keep
+  `write:dm` denied or confirmed.
 - With `X_MCP_SIGN_IN=1` the server may show X's authorization link in the client when no token
   is stored ([07 §27](07-corner-cases.md) SIGNIN-*). Approve it only when you started the
   work and the page is `x.com`: like `authorize` by default, it requests every scope the tool catalog

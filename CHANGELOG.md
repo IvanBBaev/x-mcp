@@ -35,6 +35,10 @@ development chronology lives in `WORKLOG.md`.
 - `x_rate_limit_status` reports `write_limits`, what is left of each cap in `X_MCP_WRITE_LIMITS`,
   so the caps are visible under OAuth 2.0 too, where `x_usage_get` is refused. Without a cap the
   result is unchanged. 0 B of `tools/list`.
+- `X_MCP_URL_POSTS=refuse` refuses a post, a thread or an Article draft whose text carries a URL,
+  before anything is sent, charged, counted or confirmed. X charges $0.20 for such a post instead of
+  $0.015. Words shaped like a domain ("node.js") count as URLs, as they do in the quoted price. DMs
+  are not covered. The default, `allow`, changes nothing (0 B `tools/list`).
 - `x-mcp-ai authorize --scopes policy` asks X only for the scopes that the tools allowed by your
   policy need, and prints them before the link. Under `read-only` that is 7 scopes instead of 21.
   Without the flag nothing changes. If you widen the policy later, run `authorize` again.

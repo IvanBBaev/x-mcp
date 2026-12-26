@@ -75,6 +75,10 @@ export type PolicyPreset = (typeof POLICY_PRESETS)[number];
 export const BUDGET_MODES = ['warn', 'hard'] as const;
 export type BudgetMode = (typeof BUDGET_MODES)[number];
 
+/** `X_MCP_URL_POSTS` (Q65, docs/07 URLP-1). */
+export const URL_POSTS_MODES = ['allow', 'refuse'] as const;
+export type UrlPostsMode = (typeof URL_POSTS_MODES)[number];
+
 /** `X_MCP_LOG_LEVEL` (docs/02 §4, §9). */
 export const LOG_LEVELS = ['silent', 'error', 'info', 'debug'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -119,6 +123,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_CONFIRM_WRITES',
   'X_MCP_CONFIRM_FALLBACK',
   'X_MCP_DM_ALLOW',
+  'X_MCP_URL_POSTS',
   'X_MCP_AVAILABILITY',
   'X_MCP_MEDIA_DIR',
   'X_MCP_PROFILES_FILE',
@@ -229,6 +234,8 @@ export interface Config {
   readonly confirmWrites?: ConfirmWritesConfig;
   /** Who may get a DM (`X_MCP_DM_ALLOW`; Q66, docs/07 DMALLOW-*). Absent → no check. */
   readonly dmAllow?: DmAllowList;
+  /** Whether a post, thread or Article draft may carry a URL (Q65); default `allow`. */
+  readonly urlPosts: UrlPostsMode;
   readonly profile?: ProfileSelection;
   readonly baseUrl: string;
   readonly allowInsecureBaseUrl: boolean;
@@ -630,6 +637,7 @@ const EnvObject = z.object({
   X_MCP_CONFIRM_WRITES: confirmWritesField().optional(),
   X_MCP_CONFIRM_FALLBACK: enumField(CONFIRM_FALLBACKS).optional(),
   X_MCP_DM_ALLOW: dmAllowField().optional(),
+  X_MCP_URL_POSTS: enumField(URL_POSTS_MODES).default('allow'),
   X_MCP_AVAILABILITY: availabilityField().optional(),
   X_MCP_MEDIA_DIR: z.string().optional(),
   X_MCP_PROFILES_FILE: z.string().optional(),
@@ -940,6 +948,7 @@ export function parseConfig(
     X_MCP_CONFIRM_WRITES: normTrim(env.X_MCP_CONFIRM_WRITES),
     X_MCP_CONFIRM_FALLBACK: normTrim(env.X_MCP_CONFIRM_FALLBACK),
     X_MCP_DM_ALLOW: normTrim(env.X_MCP_DM_ALLOW),
+    X_MCP_URL_POSTS: normTrim(env.X_MCP_URL_POSTS),
     X_MCP_AVAILABILITY: normTrim(env.X_MCP_AVAILABILITY),
     X_MCP_MEDIA_DIR: norm(env.X_MCP_MEDIA_DIR),
     X_MCP_PROFILES_FILE: norm(env.X_MCP_PROFILES_FILE),
@@ -1183,6 +1192,7 @@ export function parseConfig(
     ...(blockPatterns !== undefined && !('error' in blockPatterns) ? { blockPatterns } : {}),
     ...(confirmWrites !== undefined ? { confirmWrites } : {}),
     ...(dmAllow !== undefined && 'list' in dmAllow ? { dmAllow: dmAllow.list } : {}),
+    urlPosts: d.X_MCP_URL_POSTS,
     ...(profile !== undefined ? { profile } : {}),
     baseUrl,
     allowInsecureBaseUrl,

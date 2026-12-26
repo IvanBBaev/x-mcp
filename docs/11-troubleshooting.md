@@ -78,6 +78,7 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 | `X_MCP_CONFIRM_FALLBACK: Invalid option: expected one of "refuse"\|"proceed", …` | Typo in the fallback. | `refuse` (default) or `proceed`. |
 | `X_MCP_DM_ALLOW entry <n> is not a numeric account id (42), an @handle with its @, …` (or `has no entries`, `has <n> entries; the most is 1000`) | Malformed list of DM recipients; `<n>` counts the non-empty entries. | e.g. `42,@some_user,42-77,group:900`. A handle needs its `@`, a group its `group:`. |
 | `X_MCP_BLOCK_PATTERNS entry N …` / `takes at most 50 entries` | Malformed secret-scan setting. The message gives the entry's number, never its text. | Count the entries from 1, `@builtin` included. Write `\,` for a comma inside a pattern, `\\` for a backslash, `\@` for a leading `@` ([10 §5](10-operator-guide.md)). |
+| `X_MCP_URL_POSTS: Invalid option: expected one of "allow"\|"refuse", …` | Typo, or `confirm`, which is not available. | `allow` (default) or `refuse`. |
 | `X_MCP_TIMEOUT_MS must be a positive integer number of milliseconds` | Non-integer or `0`. | e.g. `30000`. |
 | `X_MCP_BASE_URL must use https://` / `host "…" is not *.x.com` | A custom base URL. | Unset it (default `https://api.x.com`), or set `X_MCP_ALLOW_INSECURE_BASE_URL=1` if you genuinely intend a test host. **The flag relaxes the host check only — `https://` stays mandatory no matter what it is set to**, so it will not get you a plain-`http://` endpoint. The name is broader than the behaviour; the behaviour is the conservative one. |
 | `authorize needs an OAuth2 token store` | `authorize` run in `app-only` mode, which has no user token to mint. | Run it with `X_MCP_AUTH_MODE=oauth2`. Either backend works — `authorize` writes to whichever store the same configuration makes the server read from. |
@@ -312,6 +313,10 @@ missing: add it and restart the server, or have the call use a listed form. See
 **Secret scan refusals** (`X_MCP_BLOCK_PATTERNS`) are `kind: "policy"` with `check: "secret-scan"`.
 The message names the field and the rule: `operator pattern N` is the Nth entry of the setting. Take
 the match out of the text, or change that entry and restart the server. Nothing was sent or charged.
+
+**`Refused by the local write check "url-posts"`** (`X_MCP_URL_POSTS=refuse`) — the text carries a
+URL or a word shaped like a domain ("node.js"). Remove it, or unset the variable and restart the
+server. Nothing was sent or charged.
 
 ## 8. Media upload refusals
 

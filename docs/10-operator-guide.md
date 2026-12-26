@@ -644,6 +644,28 @@ X_MCP_BLOCK_PATTERNS='Falcon\, phase 2'                  # one pattern with a co
   under 8 characters, or text that was encoded or split. It catches accidents; the policy decides
   what the agent may do.
 
+**Posts with a URL** (opt-in). X charges $0.20 instead of $0.015 for a post whose text carries a
+URL. `X_MCP_URL_POSTS=refuse` turns such posts away on this machine:
+
+| Value | Effect |
+|---|---|
+| `allow` (default) | Nothing changes; the result still names the higher price. |
+| `refuse` | A post, a reply, a thread or an Article draft with a URL in its text is refused, dry runs included. Nothing is sent, charged, counted or asked. |
+
+- **Any other value stops the server at startup.** A value `confirm` (ask you only about posts with
+  a URL) is not available. To be asked about every post, set `X_MCP_CONFIRM_WRITES=write:content`.
+- **Covered tools:** `x_post_create`, `x_thread_create` and `x_article_draft_create`, no others.
+- **One URL refuses the whole call.** A thread with a URL in any of its posts sends none of them.
+- **The detection is broad.** It is the one that sets the quoted price, and it counts words shaped
+  like a domain: a post that says "node.js" is refused too.
+- **DMs are not covered.** A URL does not change the price of a DM. Control DMs with the policy cell
+  `write:dm` and with `X_MCP_CONFIRM_WRITES`.
+- **Not checked:** poll options (X prices the post text only), list names and descriptions, media
+  alt text, bookmark folder names, and the content behind `x_article_publish`, which sends only a
+  draft id. A draft written on X can therefore carry a URL.
+- The refusal is a `policy` error with `check: "url-posts"`. It says that the operator set the
+  rule, but names neither this variable (the reason is in §6.3) nor the URL.
+
 ## 6. Env recipes
 
 The full variable table is in the [README](../README.md#environment-variables); docs/02 §4

@@ -2126,3 +2126,28 @@ Not covered: a run in a real Claude Code session (H3); how Claude Code substitut
 was never filled in (the guard relies on `default: ""`, as the Desktop bundle does); an x-mcp-ai
 server the user configured outside the plugin, whose tools have other names; the directory's own
 review and security scan.
+
+---
+
+## 38. URLP — Posts with a URL *(Q65, Phase 4)*
+
+`[Q65]` = the Q65 item. `X_MCP_URL_POSTS`, a write check (§33) with the id `url-posts`. It reads
+`outbound.urls`, so it refuses exactly the texts that COST-4 prices as URL posts.
+
+- **URLP-1 — The setting** `P1` `[Q65]`
+  Unset, empty or `allow`: no check runs, and `tools/list` and the calls are the same as before.
+  `refuse` turns it on. Any other value, `confirm` included, is fatal and names the variable.
+
+- **URLP-2 — What is refused** `P1` `[Q65]`
+  A post, a thread with a URL in any of its posts, and an Article draft with one in the title or a
+  block, dry runs included. Nothing is charged, counted, asked or sent.
+
+- **URLP-3 — The refusal** `P1` `[Q65]`
+  Kind `policy`, `check: "url-posts"`. It says in words that the operator set the rule and does
+  not name the setting (SEC-F10). Neither the refusal, the log nor the audit file holds the URL or
+  the text.
+
+- **URLP-4 — What is not covered** `P1` `[Q65]`
+  A text without a URL, a DM with one (a URL does not change its price), a poll option with one (X
+  prices the post text only), a list name or description, media alt text, a bookmark folder name, and
+  `x_article_publish`, which sends only a draft id. A test pins the three covered tools.
