@@ -313,6 +313,14 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
 - **RATE-7 — `retry-after` vs `x-rate-limit-reset` disagreement** `P1` `[new]`
   When both are present and disagree, the **later** time wins (conservative).
 
+- **RATE-8 — A result carries its bucket's state** `P2` `[Q70]`
+  After a call that reached X, `meta.rate_limit` is `{ remaining, reset_at }` of the call's own
+  bucket, read from the tracked table. Of two current windows it is the one with fewer requests
+  left; on a tie, the later reset. A window that has reset does not count. The field is absent
+  when the call sent nothing (a local tool, a dry run, a refusal) or no current window is known,
+  and `meta` is then what it was before. A table that cannot be read omits the field; it never
+  fails a call that already succeeded.
+
 ## 5. COST — Pay-per-use credits & session budget
 
 *(Pricing model per [X-platform review FINDING-1](reviews/02-x-platform-review.md):
@@ -1375,8 +1383,7 @@ field (undeclared on an open root, 0 B `tools/list`).
   never negative) and every configured cap in the WRATE-6 shape. The summary gains
   `; write calls this hour H, today D.`. With the guard off the report and summary are
   unchanged. `x_usage_get` runs app-only, so under an OAuth 2.0 user-context credential the
-  counters are visible through the dry-run preview or an app-only process (the same gap as
-  the Q15 `spend_ledger` block).
+  caps are visible through `x_rate_limit_status` (WRATE-11) or the dry-run preview.
 
 - **WRATE-10 — Each post of a thread counts** `P2` `[Q41]`
   `x_thread_create` makes one write per post, so it takes as many units as it has posts, in
@@ -1386,6 +1393,12 @@ field (undeclared on an open root, 0 B `tools/list`).
   posts and carries no reset time. A dry run applies the same check. When a thread stops
   part-way, the posts that were never sent are handed back; the posts sent stay counted, the
   failed one included. A counter line with a zero, fractional or absurd count is skipped.
+
+- **WRATE-11 — `x_rate_limit_status` shows what is left of each cap** `P3` `[Q70]`
+  With at least one cap configured the result gains `write_limits`, every cap in the WRATE-6
+  shape, under any credential, and the summary gains `; N local write limit(s)`. It counts
+  nothing. When the counter cannot be read, a `note` says the counts are the last ones seen.
+  Without a cap (count-only mode included) the result is unchanged.
 
 ## 24. CONFIRM — Human confirmation of writes *(Q18, Phase 4)*
 

@@ -471,7 +471,8 @@ non-retryable and ends with the same "outcome unknown, verify before re-issuing"
 - `api/ratelimit` keeps `{limit, remaining, reset}` per (endpoint class × auth context),
   updated from every response's headers; concurrent updates are last-reset-wins so newer
   data is never overwritten by older (CONC-3).
-- The `x_rate_limit_status` tool dumps the table — the agent can plan batches.
+- The `x_rate_limit_status` tool dumps the table — the agent can plan batches. A call that reached
+  X carries its own bucket's state in `meta.rate_limit` (RATE-8).
 - Preemptive refusal when `remaining === 0` and reset is in the future (skew-tolerant,
   `reset − 5 s`); on 429, idempotent GETs may retry once if reset ≤ 5 s away, writes
   never (RATE-2/3/5).

@@ -432,3 +432,44 @@ test('AuthToolDeps shape is the INT-6 seam createAuthTools consumes', () => {
     ['x_auth_status', 'x_rate_limit_status'],
   );
 });
+
+// --- WRATE-11 (Q70): the operator's write caps -------------------------------------------
+
+test("WRATE-11: x_rate_limit_status adds the guard's own cap reports, and a note when unreadable", async () => {
+  const ctx: ToolContext = { ports: makePorts(), http: NO_HTTP };
+  const cap = {
+    scope: 'total' as const,
+    window: 'hour' as const,
+    period: '2026-12-26T12',
+    limit: 10,
+    used: 4,
+    remaining: 6,
+    resets_at: '2026-12-26T13:00:00.000Z',
+  };
+  const counts = { period: '', total: 4, by_cell: {}, resets_at: '' };
+  const run = async (limits: (typeof cap)[], note?: string) =>
+    await getTool(
+      createAuthTools({
+        ...fakeDeps(APP_ONLY_INFO, SAMPLE_RATE_LIMIT),
+        writeRate: {
+          snapshot: () => ({
+            hour: counts,
+            day: counts,
+            limits,
+            ...(note !== undefined ? { note } : {}),
+          }),
+        },
+      }),
+      'x_rate_limit_status',
+    ).handler({}, ctx);
+
+  const capped = await run([cap]);
+  assert.deepEqual(capped.data, { ...SAMPLE_RATE_LIMIT, write_limits: [cap] });
+  assert.equal(capped.summary, 'rate-limit: 1 bucket(s) tracked; 1 local write limit(s)');
+  assert.equal(((await run([cap], 'stale')).data as { note?: string }).note, 'stale');
+
+  // Count-only mode has no cap to report: the result is the one without a guard.
+  const countOnly = await run([], 'stale');
+  assert.equal(JSON.stringify(countOnly.data), JSON.stringify(SAMPLE_RATE_LIMIT));
+  assert.equal(countOnly.summary, 'rate-limit: 1 bucket(s) tracked');
+});

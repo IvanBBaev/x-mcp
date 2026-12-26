@@ -116,11 +116,15 @@ Every catalogued tool is registered.
   `data` is the tool's compact result. With `raw: true` it is X's own response envelope
   instead, uncompacted, in X's field names (REND-9, REND-10). `summary` (string, optional)
   is a one-line digest; on a `raw` read it also carries the untrusted-content warning (REND-6).
-  `meta` is the per-call cost block, present on **every** result (COST-3):
+  `meta` is the per-call cost block, present on **every** result (COST-3), plus the rate-limit
+  state of a call that reached X:
   - `cost_usd` (number) — USD this call reserved (`0` for `local` tools);
   - `session_total_usd` (number) — running session spend after this call;
   - `budget_warning` (string, optional) — present once the session reaches the
-    credit-budget warning threshold, or 90% of a persisted daily/monthly cap (Q15).
+    credit-budget warning threshold, or 90% of a persisted daily/monthly cap (Q15);
+  - `rate_limit` (object, optional) — `{ remaining, reset_at }` of the call's rate-limit bucket,
+    `reset_at` in ISO 8601, as X last reported it. With two windows tracked it is the one with
+    fewer requests left. Absent when the call sent nothing or no current window is known (RATE-8).
 
   **Opt-in field groups** (Q48): a read tool with an `include` parameter accepts group names,
   and each group's result sits under `extra.<group>` of the post or user. `extra` is absent when
@@ -176,7 +180,7 @@ Every catalogued tool is registered.
 | Tool | Class | Availability | Cost | Phase | What it does |
 |---|---|---|---|---|---|
 | `x_auth_status` | read:account | app+user | local | P1 | X (Twitter): active profile, auth mode, authenticated user (`me`), granted scopes, detected availability, resolved policy matrix. Degraded shape under app-only auth (corner case AUTH-15). `api_version` is the last X API version seen in a response, with a warning in `note` when it is newer than the checked one (DRIFT-8). Priced `r:user` only when a user-mode session must fetch its handle via `GET /2/users/me` (once per process; the handle is then cached); every other path is `local` |
-| `x_rate_limit_status` | read:account | app+user | local | P1 | X (Twitter): known per-endpoint rate-limit table (limit / remaining / reset) |
+| `x_rate_limit_status` | read:account | app+user | local | P1 | X (Twitter): known per-endpoint rate-limit table (limit / remaining / reset); with `X_MCP_WRITE_LIMITS` set, also `write_limits`: what is left of each cap (WRATE-11) |
 
 ## usage — platform consumption & spend
 

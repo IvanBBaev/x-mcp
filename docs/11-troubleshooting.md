@@ -225,7 +225,8 @@ context; `POST /2/tweets` additionally carries a 24-hour app-level cap surfaced 
   reported at all: the server waits for the reset and retries it once, so the call just
   takes a few seconds longer. A reset further away, a second 429, or any **write** returns
   the error immediately — writes are never retried.
-- `x_rate_limit_status` prints the known windows and costs nothing.
+- `x_rate_limit_status` prints the known windows and costs nothing. After a call that reached X,
+  `meta.rate_limit` has the same `remaining` and `reset_at` for that call's window.
 - Rate limits are *not* the credit budget. A rate-limit refusal costs $0; a budget refusal
   means you hit **your** spend cap.
 - A 429 for X's **monthly usage cap** is not a rate limit: it comes back as `billing`

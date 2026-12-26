@@ -370,6 +370,8 @@ test('REND-11: a real rate-limit tracker snapshot conforms to x_rate_limit_statu
   const status = tracker.status();
   assert.equal(status.buckets.length, 1);
   assertConforms('x_rate_limit_status', status, 'rate-limit: 1 bucket(s) tracked');
+  // WRATE-11: the operator's caps ride along undeclared.
+  assertConforms('x_rate_limit_status', { ...status, write_limits: [{ remaining: 1 }], note: '' });
 });
 
 test('REND-11/AUTH-15: the degraded app-only auth report conforms to x_auth_status', () => {

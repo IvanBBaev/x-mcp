@@ -519,7 +519,11 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
   // adapter binds that call's signal, the listener routes each event by the signal it carries.
   const progress = createProgressBridge();
   const tools = [
-    ...createAuthTools({ session, rateLimit: tracker }),
+    ...createAuthTools({
+      session,
+      rateLimit: tracker,
+      ...(writeRate !== undefined ? { writeRate } : {}),
+    }),
     ...postsTools,
     ...createUsersTools({
       credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
@@ -571,14 +575,22 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
 
   const signIn = composeSignIn(config, overrides, ports, oauth2, logger);
 
+  const bucketKey = (tool: { readonly name: string }): string | null => {
+    const bucket = TOOL_BUCKETS[tool.name];
+    return bucket == null ? null : rateLimitKey(bucket, authContext);
+  };
   const pipeline = createRegistry(gate.registered, {
     ...(signIn !== undefined ? { signIn } : {}),
     policy: createPolicyGate(policy, config.policy.hideDenied),
     budget: createBudgetGate(budget, spend, ledger),
-    rateLimit: createRateLimitGate(tracker, (tool) => {
-      const bucket = TOOL_BUCKETS[tool.name];
-      return bucket == null ? null : rateLimitKey(bucket, authContext);
-    }),
+    rateLimit: {
+      ...createRateLimitGate(tracker, bucketKey),
+      // Q70 — the same bucket, read back after the call for `meta.rate_limit`.
+      windows: (tool) => {
+        const key = bucketKey(tool);
+        return tracker.status().buckets.find((b) => b.key === key)?.windows ?? [];
+      },
+    },
     // AUTH-17 / OD-1: a call whose endpoint cannot take this process's credential is refused
     // locally, before the budget charge. The tools stay registered (no surface change).
     credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',

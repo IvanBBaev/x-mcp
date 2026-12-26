@@ -290,3 +290,52 @@ test('WRATE-4: a hard ledger-cap refusal hands the write-rate slot back', async 
   assert.equal(net(lines), 0);
   await h.close();
 });
+
+// --- Q70: what is left, under a user-context credential ----------------------------------
+
+test('WRATE-11/RATE-8: x_rate_limit_status shows the caps after a send, whose meta has its window', async () => {
+  const lines: WriteCountEntry[] = [];
+  const h = await harness({ X_MCP_WRITE_LIMITS: 'write:dm=5/h,total=20/d' }, memStore(lines));
+  const reset = Math.floor(Date.now() / 1000) + 900;
+  h.mock.pool
+    .intercept({ path: '/2/dm_conversations/with/777/messages', method: 'POST' })
+    .reply(201, loadFixture<Record<string, unknown>>('dm/send-created.json'), {
+      headers: { 'x-rate-limit-remaining': '14', 'x-rate-limit-reset': String(reset) },
+    });
+  const sent = JSON.parse(text(await call(h.client, 'x_dm_send', DM))) as {
+    meta: { rate_limit?: unknown };
+  };
+  assert.deepEqual(sent.meta.rate_limit, {
+    remaining: 14,
+    reset_at: new Date(reset * 1000).toISOString(),
+  });
+
+  const status = JSON.parse(text(await call(h.client, 'x_rate_limit_status', {}))) as {
+    data: { write_limits: { scope: string; window: string; remaining: number }[] };
+    meta: object;
+  };
+  assert.deepEqual(
+    status.data.write_limits.map((l) => [l.scope, l.window, l.remaining]),
+    [
+      ['write:dm', 'hour', 4],
+      ['total', 'day', 19],
+    ],
+  );
+  assert.equal(Object.hasOwn(status.meta, 'rate_limit'), false); // a local tool sent nothing
+  assert.equal(lines.length, 1);
+  await h.close();
+});
+
+test('WRATE-11/RATE-8: no caps and no rate-limit headers leave both results as they were', async () => {
+  const h = await harness({});
+  interceptDm(h.mock);
+  const sent = JSON.parse(text(await call(h.client, 'x_dm_send', DM))) as { meta: object };
+  assert.deepEqual(Object.keys(sent.meta), ['cost_usd', 'session_total_usd']);
+  const status = JSON.parse(text(await call(h.client, 'x_rate_limit_status', {}))) as object;
+  assert.deepEqual(status, {
+    data: { buckets: [] },
+    summary: 'rate-limit: 0 bucket(s) tracked',
+    meta: { cost_usd: 0, session_total_usd: h.composition.budget.total() },
+  });
+  await h.close();
+});

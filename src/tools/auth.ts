@@ -13,12 +13,14 @@
 // It also reports the X API version the last response named, and says so when that is newer
 // than the one this release was checked against (DRIFT-8).
 // `x_rate_limit_status` is pure-local: it dumps the in-process rate-limit table, no API call.
+// With operator write caps set it also reports what is left of each (WRATE-11).
 
 import { z } from 'zod';
 import { defineTool } from '../core/tooldef.js';
 import type { AnyToolDef, ToolContext, ToolOutput } from '../core/tooldef.js';
 import type { RateLimitStatus, RateLimitTracker } from '../api/ratelimit.js';
 import { CHECKED_API_VERSION, isNewerApiVersion } from '../api/http.js';
+import type { WriteLimitReport, WriteRateGuard } from '../core/writerate.js';
 import { getMe } from '../api/endpoints/auth.js';
 
 // --- INT-6 dependency seam (wired by the composition root, T-130) ----------------------
@@ -98,9 +100,19 @@ export interface AuthSessionProvider {
 export interface AuthToolDeps {
   readonly session: AuthSessionProvider;
   readonly rateLimit: Pick<RateLimitTracker, 'status' | 'apiVersion'>;
+  /** Q19 — the persisted write-rate guard's read side; absent when it is not configured. */
+  readonly writeRate?: Pick<WriteRateGuard, 'snapshot'>;
 }
 
 // --- Handler report shape --------------------------------------------------------------
+
+/** The rate-limit table, plus the operator's write caps when any is set (undeclared, 0 B). */
+interface RateLimitReport extends RateLimitStatus {
+  /** WRATE-11 — each cap in the shape a dry run reports. */
+  readonly write_limits?: readonly WriteLimitReport[];
+  /** Present when the write counter could not be read: the counts are the last ones seen. */
+  readonly note?: string;
+}
 
 // Mutable builder for the agent-facing report: optional fields (`me`, `api_version`, `note`) are assigned
 // only when present, so the emitted object satisfies exactOptionalPropertyTypes.
@@ -221,9 +233,19 @@ export function createAuthTools(deps: AuthToolDeps): AnyToolDef[] {
     phase: 1,
     handler: (): Promise<ToolOutput> => {
       const status: RateLimitStatus = deps.rateLimit.status();
+      const summary = `rate-limit: ${status.buckets.length} bucket(s) tracked`;
+      const writes = deps.writeRate?.snapshot();
+      if (writes === undefined || writes.limits.length === 0) {
+        return Promise.resolve({ data: status, summary });
+      }
+      const report: RateLimitReport = {
+        ...status,
+        write_limits: writes.limits,
+        ...(writes.note !== undefined ? { note: writes.note } : {}),
+      };
       return Promise.resolve({
-        data: status,
-        summary: `rate-limit: ${status.buckets.length} bucket(s) tracked`,
+        data: report,
+        summary: `${summary}; ${writes.limits.length} local write limit(s)`,
       });
     },
   });

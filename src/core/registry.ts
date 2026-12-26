@@ -151,6 +151,20 @@ export interface BudgetQuote {
  */
 export interface RateLimitGate {
   preflight(tool: AnyToolDef): void;
+  /**
+   * The windows tracked for this tool's bucket right now (Q70, RATE-8), empty when none is.
+   * The pipeline reads them once a call has reached X, for `meta.rate_limit`. Optional: a gate
+   * without it leaves `meta` as it was.
+   */
+  windows?(tool: AnyToolDef): readonly RateLimitWindow[];
+}
+
+/** One tracked window, as the rate-limit table reports it (api/ratelimit, structurally). */
+export interface RateLimitWindow {
+  readonly remaining: number;
+  /** Reset instant, ISO-8601. */
+  readonly reset_at: string;
+  readonly seconds_until_reset: number;
 }
 
 /**
@@ -237,11 +251,17 @@ export interface CallContext {
   readonly signIn?: SignInChannel;
 }
 
+/** The cost block plus the call's rate-limit state, when it reached X and X reported one. */
+export interface CallMeta extends ResultMeta {
+  /** The window of the call's bucket with the fewest requests left (Q70, RATE-8). */
+  readonly rate_limit?: { readonly remaining: number; readonly reset_at: string };
+}
+
 /** The pipeline output: the handler's compact payload plus the always-present cost meta. */
 export interface ToolResult {
   readonly data: unknown;
   readonly summary?: string;
-  readonly meta: ResultMeta;
+  readonly meta: CallMeta;
 }
 
 /**
@@ -561,7 +581,9 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
 
     // (7) attach ResultMeta (COST-3). Compaction/sanitization already happened inside the
     //     handler (core/render + sanitize, T-117); the registry only envelopes payload + cost.
-    return buildResult(output, reservation);
+    //     A call that reached X also reports its bucket's rate-limit state (Q70, RATE-8).
+    const rateLimit = invoker.sent() > 0 ? rateLimitMeta(deps.rateLimit, tool) : undefined;
+    return buildResult(output, reservation, rateLimit);
   };
 
   return {
@@ -896,16 +918,38 @@ function previewResult(
   };
 }
 
-/** Envelope the handler output with ResultMeta, honoring exactOptionalPropertyTypes. */
-function buildResult(output: ToolOutput, reservation: BudgetReservation): ToolResult {
-  const meta: ResultMeta =
-    reservation.budget_warning === undefined
-      ? { cost_usd: reservation.cost_usd, session_total_usd: reservation.session_total_usd }
-      : {
-          cost_usd: reservation.cost_usd,
-          session_total_usd: reservation.session_total_usd,
-          budget_warning: reservation.budget_warning,
-        };
+/**
+ * RATE-8 — the state of the call's bucket: of its windows that have not reset yet, the one with
+ * the fewest requests left (a tie goes to the later reset, the longer wait). `undefined` when
+ * nothing current is tracked. The call has already succeeded and been charged, so a table that
+ * cannot be read (an absurd reset header has no ISO form) costs the field, never the result.
+ */
+function rateLimitMeta(gate: RateLimitGate, tool: AnyToolDef): CallMeta['rate_limit'] {
+  try {
+    const current = (gate.windows?.(tool) ?? []).filter((w) => w.seconds_until_reset > 0);
+    const [tightest] = current.sort(
+      (a, b) => a.remaining - b.remaining || b.seconds_until_reset - a.seconds_until_reset,
+    );
+    return tightest && { remaining: tightest.remaining, reset_at: tightest.reset_at };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Envelope the handler output with its meta, honoring exactOptionalPropertyTypes. */
+function buildResult(
+  output: ToolOutput,
+  reservation: BudgetReservation,
+  rateLimit: CallMeta['rate_limit'],
+): ToolResult {
+  const meta: CallMeta = {
+    cost_usd: reservation.cost_usd,
+    session_total_usd: reservation.session_total_usd,
+    ...(reservation.budget_warning !== undefined
+      ? { budget_warning: reservation.budget_warning }
+      : {}),
+    ...(rateLimit !== undefined ? { rate_limit: rateLimit } : {}),
+  };
   return output.summary === undefined
     ? { data: output.data, meta }
     : { data: output.data, summary: output.summary, meta };

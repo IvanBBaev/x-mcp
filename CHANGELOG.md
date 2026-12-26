@@ -14,6 +14,12 @@ development chronology lives in `WORKLOG.md`.
   `x-mcp-ai resume` lifts it. Reads keep working. The refusal tells the model since when, the reason
   and which command lifts it, so keep the reason free of anything sensitive. A pause flag that is
   damaged or cannot be read counts as paused. No new setting, 0 B of `tools/list`.
+- A result of a call that reached X carries `meta.rate_limit`: `remaining` and `reset_at` of that
+  call's rate-limit window, as X reported them. It is absent when nothing was sent or X reported no
+  limit. No extra request, 0 B of `tools/list`.
+- `x_rate_limit_status` reports `write_limits`, what is left of each cap in `X_MCP_WRITE_LIMITS`,
+  so the caps are visible under OAuth 2.0 too, where `x_usage_get` is refused. Without a cap the
+  result is unchanged. 0 B of `tools/list`.
 - `x-mcp-ai authorize --scopes policy` asks X only for the scopes that the tools allowed by your
   policy need, and prints them before the link. Under `read-only` that is 7 scopes instead of 21.
   Without the flag nothing changes. If you widen the policy later, run `authorize` again.

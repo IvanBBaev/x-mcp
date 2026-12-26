@@ -530,8 +530,8 @@ $0 write still counts. A safety rail against a runaway loop:
   thread) per other running process.
 - **Seeing it.** `x_usage_get` reports `write_limits` (this hour's and today's counts per
   cell, each cap with `used`/`remaining`/`resets_at`), and a `dry_run: true` write shows the
-  caps that apply to it without counting. `x_usage_get` needs the app-only credential; under
-  OAuth 2.0 user context use a dry run to see the caps.
+  caps that apply to it without counting. `x_usage_get` needs the app-only credential;
+  `x_rate_limit_status` reports the caps under either one.
 - **Resetting.** Delete or truncate the file; every process starts again from the new
   contents.
 

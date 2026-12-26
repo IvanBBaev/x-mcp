@@ -1951,3 +1951,59 @@ test('CONFIRM-7: an AUTH-17 credential refusal comes before the question — nob
   assert.deepEqual(asked, []);
   assert.deepEqual(seen, [], 'no budget check, no handler');
 });
+
+// --- RATE-8 (Q70): meta.rate_limit -------------------------------------------------------
+
+const COST_META = { cost_usd: 0.005, session_total_usd: 0.005 };
+const FIFTEEN = { remaining: 7, reset_at: '2026-12-26T12:15:00.000Z', seconds_until_reset: 900 };
+const DAY = { remaining: 3, reset_at: '2026-12-27T12:00:00.000Z', seconds_until_reset: 86_400 };
+
+/** Call a tool that sends `sends` requests, over a gate that tracks `windows`. */
+async function metaOf(windows: RateLimitGate['windows'], sends = 1): Promise<unknown> {
+  const tool = makeTool({
+    name: 'x_reads',
+    policy: 'read:content',
+    handler: async (_input, ctx) => {
+      for (let i = 0; i < sends; i += 1) await ctx.http.send({ method: 'GET', path: '/2/tweets' });
+      return { data: {} };
+    },
+  });
+  const gate: RateLimitGate = {
+    preflight: () => {},
+    ...(windows !== undefined ? { windows } : {}),
+  };
+  const http: EndpointInvoker = { send: () => Promise.resolve({} as never) };
+  return (
+    await createRegistry([tool], deps({ rateLimit: gate })).call('x_reads', {}, callCtx({ http }))
+  ).meta;
+}
+
+test('RATE-8: a call that reached X carries remaining and reset_at of its bucket, nothing more', async () => {
+  assert.deepEqual(await metaOf(() => [FIFTEEN]), {
+    ...COST_META,
+    rate_limit: { remaining: 7, reset_at: FIFTEEN.reset_at },
+  });
+});
+
+test('RATE-8: of two windows the tighter one is reported; a tie goes to the later reset', async () => {
+  const reset = async (...w: (typeof DAY)[]): Promise<unknown> =>
+    ((await metaOf(() => w)) as { rate_limit: { reset_at: string } }).rate_limit.reset_at;
+  assert.equal(await reset(FIFTEEN, DAY), DAY.reset_at);
+  assert.equal(await reset(FIFTEEN, { ...DAY, remaining: 8 }), FIFTEEN.reset_at);
+  assert.equal(await reset(FIFTEEN, { ...DAY, remaining: 7 }), DAY.reset_at);
+  assert.equal(await reset({ ...DAY, remaining: 7 }, FIFTEEN), DAY.reset_at);
+  // A window that has already reset says nothing about now.
+  assert.equal(await reset(FIFTEEN, { ...DAY, seconds_until_reset: 0 }), FIFTEEN.reset_at);
+});
+
+test('RATE-8: nothing known, nothing sent or an unreadable table leaves meta as it was', async () => {
+  const same = JSON.stringify(COST_META);
+  assert.equal(JSON.stringify(await metaOf(undefined)), same);
+  assert.equal(JSON.stringify(await metaOf(() => [])), same);
+  assert.equal(JSON.stringify(await metaOf(() => [{ ...DAY, seconds_until_reset: 0 }])), same);
+  assert.equal(JSON.stringify(await metaOf(() => [FIFTEEN], 0)), same);
+  const broken = (): never => {
+    throw new RangeError('Invalid time value');
+  };
+  assert.equal(JSON.stringify(await metaOf(broken)), same);
+});
