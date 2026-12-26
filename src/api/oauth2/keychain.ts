@@ -52,7 +52,12 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { authError } from '../../core/errors.js';
 import { formatLogLine } from '../../core/log.js';
 import type { ClearableTokenStore, TokenPair } from '../../core/ports.js';
-import { TOKEN_FILE_SCHEMA_VERSION, parseTokenAccount, persistedLifetime } from './filestore.js';
+import {
+  TOKEN_FILE_SCHEMA_VERSION,
+  parseTokenAccount,
+  persistedLifetime,
+  schemaVersionFor,
+} from './filestore.js';
 
 /** Keychain "service" attribute the token entry is filed under. */
 export const KEYCHAIN_SERVICE = 'x-mcp-ai';
@@ -317,7 +322,7 @@ export function scrubSecrets(text: string, secrets: readonly string[] = []): str
  */
 function encodePayload(pair: TokenPair): string {
   const body: Record<string, unknown> = {
-    version: TOKEN_FILE_SCHEMA_VERSION,
+    version: schemaVersionFor(pair),
     revision: (pair.version ?? 0) + 1,
     access_token: pair.access_token,
     obtained_at: pair.obtained_at,

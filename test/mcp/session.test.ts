@@ -45,12 +45,12 @@ test('the snapshot mirrors config and policy, and is stable across calls', () =>
   assert.equal(provider.snapshot(), first);
 });
 
-test('scopes and me are empty by design — the token schema persists neither', () => {
+test('scopes and me are empty by design — the snapshot reads no token store', () => {
   const provider = createSessionProvider(parseConfig(OAUTH2_ENV), READ_ONLY);
   const snap = provider.snapshot();
-  // T-203: token file schema v1 and the frozen `TokenPair` port carry no granted-scopes and
-  // no identity, so inventing either here would be a lie. `x_auth_status` falls back to a
-  // live `/2/users/me` instead (AUTH-15).
+  // T-203: no token schema version carries the granted scopes, and the account a version-2
+  // store may record (Q61) serves the account pin only. `x_auth_status` falls back to a live
+  // `/2/users/me` instead (AUTH-15).
   assert.deepEqual(snap.scopes, []);
   assert.equal(snap.me, undefined);
 });

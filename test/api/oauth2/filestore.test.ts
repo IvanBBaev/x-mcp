@@ -27,13 +27,13 @@ import {
   LOCK_POLL_MS,
   LOCK_STALE_MS,
   LOCK_WAIT_MS,
-  TOKEN_FILE_SCHEMA_VERSION,
   tokenFilePermissionWarning,
   tokenFileStartupWarnings,
   WIN32_RENAME_ATTEMPTS,
   WIN32_RENAME_DELAY_MS,
 } from '../../../src/api/oauth2/filestore.js';
 import type { FileTokenStoreOptions, TokenFs } from '../../../src/api/oauth2/filestore.js';
+import { createRefreshMachine } from '../../../src/api/oauth2/machine.js';
 import type { TokenPair } from '../../../src/core/ports.js';
 
 /**
@@ -961,7 +961,7 @@ test('withLock returns the callback value and rethrows its error unchanged', asy
 // Version migration (docs/05 §8.7) and the revision counter
 // ---------------------------------------------------------------------------
 
-test('migration: a legacy file without "version" loads and the next persist stamps the current schema', async (t) => {
+test('migration: a legacy file without "version" loads and the next persist stamps version 1', async (t) => {
   const h = await makeHarness(t);
   await fsp.writeFile(
     h.path,
@@ -976,27 +976,56 @@ test('migration: a legacy file without "version" loads and the next persist stam
 
   await store.persist(legacy);
   const raw = JSON.parse(await fsp.readFile(h.path, 'utf8')) as Record<string, unknown>;
-  assert.equal(raw['version'], TOKEN_FILE_SCHEMA_VERSION);
+  assert.equal(raw['version'], 1);
 });
 
 const ACCOUNT = { id: '42', username: 'some_user' };
 
-test('PIN-2: a version-1 file loads with no account, and the next persist stamps version 2', async (t) => {
-  assert.equal(TOKEN_FILE_SCHEMA_VERSION, 2);
-  const h = await makeHarness(t);
-  await fsp.writeFile(
-    h.path,
-    JSON.stringify({ version: 1, revision: 4, access_token: 'v1', obtained_at: 1, expires_in: 60 }),
-    { mode: 0o600 },
-  );
-  const store = h.store();
-  const old = await store.load();
-  assert.deepEqual(old, { access_token: 'v1', obtained_at: 1, expires_in: 60, version: 4 });
+/** What 0.9.0 and older accept: the schema gate at its old value, 1. */
+function assertLoadsInVersion1Reader(text: string): void {
+  const raw = JSON.parse(text) as Record<string, unknown>;
+  assert.ok(typeof raw['version'] === 'number' && raw['version'] <= 1, 'refused by 0.9.0');
+}
 
-  await store.persist(old);
-  const raw = JSON.parse(await fsp.readFile(h.path, 'utf8')) as Record<string, unknown>;
-  assert.equal(raw['version'], 2);
-  assert.equal(Object.hasOwn(raw, 'account'), false, 'an unknown account is not invented');
+test('PIN-2: a pair without an account is written byte for byte as 0.9.0 wrote it', async (t) => {
+  const h = await makeHarness(t);
+  await h.store().persist({ ...PAIR, version: 4 });
+  assert.equal(
+    await fsp.readFile(h.path, 'utf8'),
+    '{\n  "version": 1,\n  "revision": 5,\n  "access_token": "access-1",\n' +
+      '  "obtained_at": 1000000,\n  "expires_in": 7200,\n  "refresh_token": "refresh-1"\n}\n',
+  );
+});
+
+test('PIN-2: a refresh stays version 1 without an account and version 2 with one', async (t) => {
+  for (const [version, account] of [
+    [1, undefined],
+    [2, ACCOUNT],
+  ] as const) {
+    const h = await makeHarness(t);
+    const before = { version, revision: 4, ...PAIR, ...(account && { account }) };
+    await fsp.writeFile(h.path, JSON.stringify(before), { mode: 0o600 });
+    const clock = fakeClock();
+    clock.advance(PAIR.obtained_at + 7_200_000);
+    const machine = createRefreshMachine({
+      clock,
+      store: h.store(),
+      refreshHttp: () =>
+        Promise.resolve({
+          ok: true,
+          token: { access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 7200 },
+        }),
+    });
+    assert.equal(await machine.getAccessToken(), 'access-2');
+
+    const text = await fsp.readFile(h.path, 'utf8');
+    const raw = JSON.parse(text) as Record<string, unknown>;
+    assert.equal(raw['access_token'], 'access-2');
+    assert.equal(raw['version'], version);
+    assert.deepEqual(raw['account'], account);
+    if (account === undefined) assertLoadsInVersion1Reader(text);
+    else assert.throws(() => assertLoadsInVersion1Reader(text), /refused by 0\.9\.0/);
+  }
 });
 
 test('PIN-2: the account survives a persist and a load', async (t) => {

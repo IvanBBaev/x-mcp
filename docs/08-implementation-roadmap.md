@@ -503,7 +503,8 @@ requested or pinned; that is an owner decision. `tools/list` +32 B, 49 tools.
 
 **Account pin shipped 2026-12-26 (queue Q61):** `X_MCP_EXPECT_USER` names the one account the
 server may act as ([10 §3](10-operator-guide.md)). `authorize` records the account beside the
-token (token file version 2, which 0.9.0 and older refuse). Another account, or none recorded, is
+token (token file version 2, which 0.9.0 and older refuse; a token without an account stays
+version 1). Another account, or none recorded, is
 an `auth` refusal with no request and no charge; `doctor` shows both accounts. Not covered: the
 in-session sign-in (`X_MCP_SIGN_IN`) does not record the account, so it is off under the pin.
 Cases: docs/07 §32 (PIN-*). `tools/list` +0 B, one new setting. Not yet run against the live API.

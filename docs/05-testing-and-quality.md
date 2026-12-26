@@ -371,8 +371,8 @@ compiled module.
 The token file carries a `"version"` field from the first write (its shape is part
 of the public API, §8.1). Migration is **forward-only and never guesses**:
 
-- File `version` **<** what the server understands → migrate forward automatically on
-  load/next write.
+- File `version` **<** what the server understands → load it. A write stamps the lowest
+  version that can hold the token, so a new optional field moves only the files that use it.
 - File `version` **>** what the server understands → **refuse to start** with a typed
   `auth` error naming the file and instructing the operator to upgrade the server.
   The server never downgrades, never overwrites, and never guesses the newer shape —
@@ -382,7 +382,7 @@ of the public API, §8.1). Migration is **forward-only and never guesses**:
 | Version | Change |
 |---|---|
 | 1 | First format. |
-| 2 | Optional `account` (`id`, `username`), written by `authorize` (Q61). A version-1 file loads as "no account recorded" and becomes version 2 at the next write, a token refresh included. |
+| 2 | Optional `account` (`id`, `username`), written by `authorize` (Q61). A version-1 file loads as "no account recorded". A write stamps version 2 only when the token has an account, otherwise version 1, so a refresh does not move a file to version 2. |
 
 The keychain entry carries the same version and follows the same rule.
 

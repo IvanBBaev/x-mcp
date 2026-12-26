@@ -1817,8 +1817,10 @@ so every guard is the server's own.
   store is read on every call. Local-only tools, invalid input and unknown names are not affected.
 
 - **PIN-2 — Token file version 2** `P1` `[Q61]`
-  A version-0 or version-1 file or keychain entry loads with no account; the next write stamps
-  version 2. A refresh carries the account over and never invents one.
+  A version-0 or version-1 file or keychain entry loads with no account. A token without an
+  account is written as version 1, byte for byte as 0.9.0 wrote it, so older installs that share
+  the file keep working; a token with one is written as version 2, which they refuse. A refresh
+  carries the account over and never invents one, so only `authorize` moves a file to version 2.
 
 - **PIN-3 — No account recorded** `P1` `[Q61]`
   The refusal says so and names `authorize`; X is not asked. A malformed record counts as none and

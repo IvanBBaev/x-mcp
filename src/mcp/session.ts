@@ -15,13 +15,13 @@ import type { AuthSessionInfo, AuthSessionProvider, TokenStoreKind } from '../to
  *  - `authMode`  — `app-only` for a bearer-only process, `user` otherwise.
  *  - `policy`    — the full 12-cell allow matrix from the resolved policy (POL-1).
  *  - `availability` — the operator-declared surfaces (`X_MCP_AVAILABILITY`).
- *  - `scopes`    — empty by design (T-203 resolution): the persisted token file schema
- *    v1 (T-202) and the frozen `TokenPair` port carry NO granted-scopes field — the
- *    `authorize` flow prints the grant but never persists it — so there is nothing to
- *    read here without inventing a schema change. Revisit if a schema v2 adds scopes.
- *  - `me`        — omitted for the same reason (no identity in the store either); in
- *    user mode `x_auth_status` then falls back to its best-effort `GET /2/users/me`
- *    (AUTH-15), which reports live scopes/identity better than a stale snapshot could.
+ *  - `scopes`    — empty by design (T-203 resolution): no token store schema version and
+ *    no `TokenPair` field carries the granted scopes — the `authorize` flow prints the
+ *    grant but never persists it — so there is nothing to read here.
+ *  - `me`        — omitted. The store may record the account `authorize` signed in
+ *    (`TokenPair.account`, Q61), but this snapshot does no I/O and that record serves the
+ *    account pin only; in user mode `x_auth_status` falls back to its best-effort
+ *    `GET /2/users/me` (AUTH-15), which reports the live identity.
  *  - `tokenStore` — the credential BACKEND, derived from config alone (see
  *    {@link tokenStoreOf}); no path, no permission bits, no `stat` (T-320 F10).
  *  - `baseUrlOverride` — the non-default API host, when there is one (CFG-7). The startup

@@ -35,7 +35,6 @@ import {
   LOCK_POLL_MS,
   LOCK_STALE_MS,
   LOCK_WAIT_MS,
-  TOKEN_FILE_SCHEMA_VERSION,
 } from '../../../src/api/oauth2/filestore.js';
 import { createRefreshMachine } from '../../../src/api/oauth2/machine.js';
 import { createFetchRefreshHttp } from '../../../src/api/oauth2/index.js';
@@ -64,7 +63,7 @@ async function makeTmpDir(t: TestContext): Promise<string> {
 /** The well-known initial pair every scenario starts from: expired, refreshable. */
 async function writeExpiredTokenFile(path: string): Promise<void> {
   const body = {
-    version: TOKEN_FILE_SCHEMA_VERSION,
+    version: 1,
     access_token: 'access-initial',
     refresh_token: 'refresh-initial',
     obtained_at: Date.now() - 3_600_000, // minted an hour ago…
@@ -333,7 +332,7 @@ test('CONC-4: two processes hitting one expired token file perform exactly one r
   const disk = await readDiskPair(tokenFile);
   assert.equal(disk['access_token'], 'rotated-access-1');
   assert.equal(disk['refresh_token'], 'rotated-refresh-1');
-  assert.equal(disk['version'], TOKEN_FILE_SCHEMA_VERSION);
+  assert.equal(disk['version'], 1); // no account recorded (PIN-2)
   assert.ok(typeof disk['revision'] === 'number' && disk['revision'] >= 1);
   assert.deepEqual(await fsp.readdir(dir), ['tokens.json']);
 });

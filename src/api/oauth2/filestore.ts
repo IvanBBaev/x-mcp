@@ -31,8 +31,9 @@
 //     path and the re-authorize command; the file is never deleted or rewritten on
 //     load (AUTH-9).
 //   • Format migration is forward-only and never guesses (docs/05 §8.7): the file
-//     carries a schema `version` (currently 2: 2 added the optional `account`, PIN-2). An older/missing version loads fine
-//     and is stamped current on the next persist; a NEWER version fails closed with an
+//     carries a schema `version` (0 to 2 load; 2 added the optional `account`). A write
+//     stamps the lowest version that can hold the pair, so a pair without an account stays
+//     readable by older installs (PIN-2). A NEWER version fails closed with an
 //     upgrade instruction — the newer shape is never guessed or downgraded. The frozen
 //     `TokenPair.version` ("monotonic on-disk revision; bumped on every persist") is a
 //     DIFFERENT concept and is serialized as a separate `revision` field.
@@ -56,12 +57,17 @@ import { authError } from '../../core/errors.js';
 import { formatLogLine } from '../../core/log.js';
 import { HANDLE_RE, NUMERIC_ID_RE } from '../../core/resolve.js';
 
-/**
- * On-disk schema version this build reads and writes (docs/05 §8.7). 2 added the optional
- * `account`: a build that only knows 1 refuses the file instead of dropping the account at its
- * next refresh (PIN-2).
- */
+/** The newest on-disk schema version this build reads (docs/05 §8.7). */
 export const TOKEN_FILE_SCHEMA_VERSION = 2;
+
+/**
+ * The schema version to write for `pair`: 2 when it carries an `account`, so that a build that
+ * only knows 1 refuses it instead of dropping the account at its next refresh; otherwise 1,
+ * which 0.9.0 and older still load (PIN-2).
+ */
+export function schemaVersionFor(pair: TokenPair): 1 | 2 {
+  return pair.account === undefined ? 1 : 2;
+}
 
 /**
  * The on-disk form of `TokenPair.expires_in`: the lifetime when it is known, `null` when it
@@ -552,7 +558,7 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
   async function persist(pair: TokenPair): Promise<void> {
     await ensureDir();
     const body: Record<string, unknown> = {
-      version: TOKEN_FILE_SCHEMA_VERSION,
+      version: schemaVersionFor(pair),
       // The frozen TokenPair.version revision counter: bumped on every persist so the
       // machine's adopt-on-disk-pair reconciliation can compare pairs cheaply.
       revision: (pair.version ?? 0) + 1,

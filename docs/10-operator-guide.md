@@ -166,8 +166,9 @@ as. Use it when you have several accounts, or one server per account.
 - `X_MCP_SIGN_IN` is ignored while the pin is set, because it does not record the account.
 - `doctor` shows the expected and the recorded account, and fails when they differ. With the
   keychain backend it reads the entry for this, so the OS may ask for permission.
-- From this version on, the token file (or keychain entry) is written as version 2. Older versions
-  of this server refuse it and ask for an upgrade, so upgrade every install that shares it.
+- Recording the account makes the token file (or keychain entry) version 2, which 0.9.0 and older
+  refuse. Older installs that share the file keep working until you run `authorize` with this
+  version; then upgrade all of them. A downgrade after that needs `authorize` again.
 
 **Where the token file lives** (`X_MCP_TOKEN_FILE` overrides it; a leading `~/` is
 expanded):

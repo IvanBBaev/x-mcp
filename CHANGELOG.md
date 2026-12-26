@@ -68,9 +68,11 @@ development chronology lives in `WORKLOG.md`.
   header: `x_auth_status` reports the last one seen as `api_version`, `doctor --connect` prints
   it, and request lines carry it at `X_MCP_LOG_LEVEL=debug`. The first two warn when it is newer
   than the version this release was checked against (2.175). No version is requested or pinned.
-- The token file and the keychain entry are written as version 2, also on a token refresh. Version
-  1 still loads. 0.9.0 and older refuse a version-2 file and ask for an upgrade, so upgrade every
-  install that shares one, and expect to run `authorize` again after a downgrade.
+- `authorize` now records the account, which makes the token file or keychain entry version 2.
+  0.9.0 and older refuse version 2 and ask for an upgrade. Until you run `authorize` with the new
+  version, the file stays version 1, token refreshes included, and older installs that share it
+  keep working. After that, upgrade every install that shares it; a downgrade needs `authorize`
+  again.
 
 ## [0.9.0] - 2026-12-25
 
