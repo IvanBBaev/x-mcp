@@ -1,4 +1,5 @@
-// Informational mutation harness over `src/core/*.ts` (T-319, WP-3.12; QA review F14).
+// Informational mutation harness over `src/core/*.ts` and `src/core/guards/*.ts` (T-319,
+// WP-3.12; QA review F14).
 // Companion to scripts/coverage-guard.mjs and scripts/fuzz-tools.mjs — same house style:
 // no dependency the repo does not already carry, `process.stdout.write` for output.
 //
@@ -30,7 +31,7 @@
 //
 // DETERMINISM. `--seed` picks which sites are sampled; the same seed and `--per-file`
 // always produce the same mutant list, so a survivor can be reproduced with
-// `--file <name> --mutant <index>`.
+// `--file <name> --mutant <index>`. A name is relative to src/core: `config`, `guards/index`.
 
 import {
   cpSync,
@@ -43,7 +44,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 // `URL` is imported, not taken from the global scope: eslint.config.js declares no globals
@@ -57,6 +58,18 @@ const REPO = fileURLToPath(new URL('..', import.meta.url));
 const CORE_SRC = join(REPO, 'src', 'core');
 const BUILD = join(REPO, 'build');
 const CORE_TESTS = join('build', 'test', 'core');
+/** Directories in scope, relative to src/core and to the compiled core tests. */
+const SCOPE = ['', 'guards'];
+
+/** The files of every directory in scope, as sorted `/`-separated names relative to `root`. */
+function listScope(root, suffix) {
+  return SCOPE.flatMap((dir) =>
+    readdirSync(join(root, dir))
+      .filter((f) => f.endsWith(suffix))
+      .sort()
+      .map((f) => (dir === '' ? f : `${dir}/${f}`)),
+  );
+}
 
 // --- CLI -----------------------------------------------------------------------------
 
@@ -310,10 +323,7 @@ function makeScratch() {
  */
 function runCoreTests(scratch, timeoutMs) {
   const dir = join(scratch, CORE_TESTS);
-  const files = readdirSync(dir)
-    .filter((f) => f.endsWith('.test.js'))
-    .sort()
-    .map((f) => join(dir, f));
+  const files = listScope(dir, '.test.js').map((f) => join(dir, f));
   if (files.length === 0) return { passed: false, reason: 'no compiled core tests found' };
 
   const result = spawnSync(process.execPath, ['--test', ...files], {
@@ -407,7 +417,7 @@ function run(opts, sources, scratch) {
     const pool = shuffled(all, rng)
       .slice(0, opts.perFile)
       .sort((a, b) => a.start - b.start);
-    let sampled = pool.map((mutant, index) => ({ ...mutant, index }));
+    let sampled = pool.map((mutant, index) => ({ ...mutant, file: file.name, index }));
     if (opts.mutant !== null) {
       sampled = sampled.filter((m) => m.index === opts.mutant);
       if (sampled.length === 0) {
@@ -513,19 +523,17 @@ function report(opts, rows, survivors, invalid, totalKilled, totalSurvived, dura
     );
     for (const s of survivors) {
       lines.push(
-        `  src/core/${basename(s.file)}:${s.line}:${s.column}  [${s.operator}] ${s.detail}`,
+        `  src/core/${s.file}:${s.line}:${s.column}  [${s.operator}] ${s.detail}`,
         `      ${s.snippet}`,
         `      replay: node scripts/mutate-core.mjs --seed ${opts.seed} ` +
-          `--per-file ${opts.perFile} --file ${basename(s.file)} --mutant ${s.index}`,
+          `--per-file ${opts.perFile} --file ${s.file} --mutant ${s.index}`,
       );
     }
   }
   if (invalid.length > 0 && opts.verbose) {
     lines.push('', `mutate-core: ${invalid.length} mutant(s) were not expressible:`);
     for (const m of invalid) {
-      lines.push(
-        `  src/core/${basename(m.file)}:${m.line} [${m.operator}] ${m.detail} — ${m.reason}`,
-      );
+      lines.push(`  src/core/${m.file}:${m.line} [${m.operator}] ${m.detail} — ${m.reason}`);
     }
   }
   lines.push('');
@@ -545,7 +553,7 @@ function report(opts, rows, survivors, invalid, totalKilled, totalSurvived, dura
           score: total,
           files: rows,
           survivors: survivors.map((s) => ({
-            file: `src/core/${basename(s.file)}`,
+            file: `src/core/${s.file}`,
             line: s.line,
             column: s.column,
             operator: s.operator,
@@ -564,22 +572,23 @@ function main() {
 
   let sources;
   try {
-    sources = readdirSync(CORE_SRC)
-      .filter((f) => f.endsWith('.ts'))
-      .sort();
+    sources = listScope(CORE_SRC, '.ts');
   } catch (error) {
     bail(`cannot read src/core (${error instanceof Error ? error.message : String(error)})`);
   }
   if (opts.file !== null) {
-    const wanted = basename(opts.file).replace(/\.ts$/, '');
-    sources = sources.filter((f) => basename(f, '.ts') === wanted);
+    const wanted = opts.file
+      .replaceAll('\\', '/')
+      .replace(/^(?:.*\/)?src\/core\//, '')
+      .replace(/\.ts$/, '');
+    sources = sources.filter((f) => f === `${wanted}.ts`);
     if (sources.length === 0) bail(`no file in src/core matches --file "${opts.file}"`);
   }
   if (opts.mutant !== null && opts.file === null) bail('--mutant needs --file');
 
   try {
     readdirSync(join(BUILD, 'src', 'core'));
-    readdirSync(join(REPO, CORE_TESTS));
+    listScope(join(REPO, CORE_TESTS), '.test.js');
   } catch {
     bail('no compiled build/ — run `npm run build` first');
   }
