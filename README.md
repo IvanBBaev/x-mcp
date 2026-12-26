@@ -444,10 +444,12 @@ gates. A prompt whose required tools the policy denies is not listed.
 | `x_mentions_triage` | `user`, `since_id` | Read mentions, sort them into reply / watch / no action, draft replies. Posts an approved reply with `x_post_create` only when the policy allows it. |
 | `x_thread_draft` | `notes` (required), `reply_to_id` | Draft a 2-25 post thread from notes, get approval, post it with `x_thread_create`. Listed only when `write:content` is allowed. |
 | `x_topic_digest` | `query` (required), `since_id` | Volume trend, themes and notable posts for a search query over the last 7 days. |
+| `x_conversation_summary` | `post` (required) | Summary of the conversation a post belongs to, from the post and one page of recent search; states the price first (up to $0.505). Search reaches 7 days back, so an older conversation is incomplete or empty. |
 | `x_account_overview` | — | Auth mode, scopes and policy, read usage against the monthly cap, session spend by tool, exhausted rate-limit buckets. |
 
 Arguments are length-capped and reach the model as one JSON line, as data; a missing,
-unknown or over-long argument is an `Invalid params` error. In Claude Code the prompts
+unknown or over-long argument is an `Invalid params` error, and so is a `post` that is not a
+post id or status URL. In Claude Code the prompts
 appear as slash commands, e.g. `/mcp__x__x_topic_digest` when the server is registered as `x`.
 
 ## Project structure

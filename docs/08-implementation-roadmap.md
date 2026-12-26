@@ -477,6 +477,16 @@ parent. One post field is added to the request, so the read is billed per post a
 confirmed on a live call. The fixture `posts/conversation.json` is hand-written and waits for the
 H2 capture. docs/07 REND-14. `tools/list` +68 B, wire and model-visible.
 
+**Prompt `x_conversation_summary` shipped 2026-12-26 (queue Q58):** the fifth prompt takes one
+post, reads it with `include: ["conversation"]`, reads one page of recent search for
+`conversation_id:<id>` and summarises the result. It states the price first: $0.005 for the post
+and up to $0.50 for a page of 100. Fact-checked 2026-12-26: `conversation_id:` is a standalone
+search operator (<https://docs.x.com/x-api/posts/search/integrate/operators>,
+<https://docs.x.com/x-api/fundamentals/conversation-id>) and recent search covers the last 7 days
+(OpenAPI document, 2.175), so the prompt says that an older conversation comes back incomplete or
+empty. The argument must be a post id or status URL, and only the numeric id reaches the prompt.
+Not run live. docs/07 MCP-10. +0 B `tools/list`.
+
 **Bulk and folder bookmarks shipped 2026-12-26 (queue Q46):** `x_bookmark_set` takes
 `post_ids` (up to 25 posts, `add` only) next to `post`, and an optional `folder_id` (`add`
 only). Fact-checked 2026-12-26 against docs.x.com `create-bookmark`, the pricing page and

@@ -14,12 +14,17 @@
 // (newlines and quotes escaped, so a value cannot break out of it into the step list), and
 // the steps refer to them by name instead of splicing them into the prose. Each value is
 // length-capped; an over-long, missing-required or unknown argument is a JSON-RPC
-// `InvalidParams` error, never a silently trimmed or ignored value.
+// `InvalidParams` error, never a silently trimmed or ignored value. An argument with a
+// `parse` is stricter: a malformed value is refused the same way, and only its canonical
+// form (the numeric id of a post reference) reaches the prompt.
 
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import type { GetPromptResult, Prompt } from '@modelcontextprotocol/server';
 
+import { COST_TABLE } from '../core/budget.js';
+import { XError } from '../core/errors.js';
 import type { Registry } from '../core/registry.js';
+import { parsePostId } from '../core/resolve.js';
 
 /** One declared prompt argument (the MCP `PromptArgument` plus a length cap). */
 export interface PromptArgumentDef {
@@ -28,6 +33,8 @@ export interface PromptArgumentDef {
   readonly required: boolean;
   /** Longest accepted value, in Unicode code points. */
   readonly maxLength: number;
+  /** Reduces the value to its canonical form; an `XError` it throws becomes `InvalidParams`. */
+  readonly parse?: (value: string) => string;
 }
 
 /** What a prompt's renderer sees: the validated arguments and the live policy view. */
@@ -59,6 +66,10 @@ const UNTRUSTED_STEP =
 const COST_STEP =
   'Every result carries meta.cost_usd and meta.session_total_usd; do not fetch further pages ' +
   '(page_token) unless the user asks, and end with the session total.';
+
+/** The one search page `x_conversation_summary` reads, and the list price of a post read. */
+const CONVERSATION_PAGE = 100;
+const POST_READ_USD = COST_TABLE['r:post'];
 
 const SINCE_ID: PromptArgumentDef = {
   name: 'since_id',
@@ -155,6 +166,33 @@ export const PROMPTS: readonly PromptDef[] = [
     ],
   },
   {
+    name: 'x_conversation_summary',
+    title: 'Summarise an X conversation',
+    description:
+      'Summarise the conversation a post belongs to, from the post and one page of recent ' +
+      'search. That search reaches 7 days back: an older conversation is incomplete or empty.',
+    arguments: [
+      {
+        name: 'post',
+        description: 'Any post of the conversation: post id or status URL.',
+        required: true,
+        maxLength: 200,
+        parse: parsePostId,
+      },
+    ],
+    requires: ['x_post_get', 'x_search_recent'],
+    optional: [],
+    steps: () => [
+      `Before the first call, tell the user what the two reads cost at $${POST_READ_USD} per post returned: $${POST_READ_USD} for x_post_get and up to $${(CONVERSATION_PAGE * POST_READ_USD).toFixed(2)} for one x_search_recent page of ${CONVERSATION_PAGE}.`,
+      'Call x_post_get with ids = [the post argument] and include = ["conversation"]. If the post is listed under missing or carries no extra.conversation.conversation_id, say so and stop.',
+      `Call x_search_recent once with query = "conversation_id:<id>", where <id> is that conversation_id, and max_results ${CONVERSATION_PAGE}.`,
+      'Summarise the conversation: what the given post says, the main points and positions with the post ids behind each, where people agree or disagree, and what is left open. Say how many posts the summary rests on.',
+      'State the limits: recent search reaches only 7 days back, so an older conversation comes back incomplete or empty. Say when the opening post (its id is the conversation_id) was not returned, and when a next_token shows that there are more posts. If the search returned nothing, summarise the given post alone and say so.',
+      UNTRUSTED_STEP,
+      COST_STEP,
+    ],
+  },
+  {
     name: 'x_account_overview',
     title: 'X account and spend overview',
     description:
@@ -235,9 +273,20 @@ function validateArguments(
         `Prompt ${prompt.name}: argument "${arg.name}" is ${length} characters; the limit is ${arg.maxLength}.`,
       );
     }
-    out[arg.name] = value;
+    out[arg.name] = canonicalValue(prompt, arg, value);
   }
   return out;
+}
+
+/** The value as the prompt carries it: parsed when the argument declares a `parse`. */
+function canonicalValue(prompt: PromptDef, arg: PromptArgumentDef, value: string): string {
+  if (arg.parse === undefined) return value;
+  try {
+    return arg.parse(value);
+  } catch (err) {
+    if (!(err instanceof XError)) throw err;
+    throw invalid(`Prompt ${prompt.name}: argument "${arg.name}": ${err.message}`);
+  }
 }
 
 /** The MCP `prompts/get` result: one user message, arguments first, then the steps. */

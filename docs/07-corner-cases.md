@@ -831,6 +831,13 @@ credits, not tiers, for post-2026-02-06 developers.)*
   and a following `initialize` connects (the shipped stdio entry answers that probe, §28); `notifications/cancelled` tears down the in-flight HTTP request and the
   session stays usable.
 
+- **MCP-10 — The conversation prompt takes a post reference and nothing else** `P1` `[Q58]`
+  `x_conversation_summary` refuses a `post` that is not a post id or status URL with
+  `-32602`, and only the numeric id reaches the prompt text, so neither a query operator nor
+  an instruction can ride in on it. The text states the price of its two reads before them,
+  asks for one search page, says that recent search reaches 7 days back, carries the
+  untrusted-content step and names no tool beyond `x_post_get` and `x_search_recent`.
+
 ## 15. PLAT — Cross-platform
 
 - **PLAT-1 — Windows rename semantics** `P2` `[OPS-F5, QA checklist]`

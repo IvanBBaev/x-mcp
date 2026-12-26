@@ -23,6 +23,10 @@ development chronology lives in `WORKLOG.md`.
   (the id of the thread's root post) and, on a reply whose parent X returned,
   `in_reply_to_user_id`. The price of the read does not change. +68 B of `tools/list`, all of it
   model-visible.
+- Prompt `x_conversation_summary`: given a post id or status URL, the model reads the post and one
+  page of recent search for its conversation, and summarises it. The prompt has the model state
+  the price first (up to $0.505) and says that search reaches only 7 days back. It is listed when
+  `read:content` is allowed. 0 B of `tools/list`.
 - MCP revision 2026-07-28 over stdio, next to 2025-11-25; the client's first message decides. On
   the new revision a write confirmation or a sign-in link is returned as an `input_required`
   result and the client calls again with the answer. An answer counts once, within 5 minutes and
