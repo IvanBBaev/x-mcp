@@ -178,7 +178,7 @@ export async function withProbeSession(
 
 const DELETE_POST: ResolvedCost = { class: 'w:action', usd: POST_DELETE_USD };
 const INTERACTION: ResolvedCost = { class: 'w:action', usd: USER_INTERACTION_CREATE_USD };
-const UNDO_INTERACTION: ResolvedCost = { class: 'w:action', usd: INTERACTION_DELETE_USD };
+export const UNDO_INTERACTION: ResolvedCost = { class: 'w:action', usd: INTERACTION_DELETE_USD };
 /** Uploads carry no published price; the credit readings around one are there to check that. */
 const UPLOAD: ResolvedCost = { class: 'local' };
 
@@ -189,6 +189,82 @@ function credits(prober: Prober, label: string): Promise<ProbeOutcome<unknown>> 
     (http) => http.send<unknown>({ method: 'GET', path: '/2/usage/credits' }),
     { showBody: true },
   );
+}
+
+interface CreditsAnswer {
+  readonly data?: { readonly total_balance?: number };
+}
+
+/**
+ * Reads the credit balance and logs how far it moved since the previous reading: the only way
+ * to learn a price X does not publish. The reading itself may be charged, and X may round the
+ * balance or book a charge late, so no change does not prove that a step was free.
+ */
+export function createMeter(prober: Prober): (after: string) => Promise<void> {
+  let previous: number | undefined;
+  return async (after) => {
+    const read = await credits(prober, `credit balance ${after}`);
+    const balance = read.ok ? (read.value as CreditsAnswer).data?.total_balance : undefined;
+    if (balance !== undefined && previous !== undefined) {
+      prober.log(`balance change ${after}: ${(balance - previous).toFixed(4)} USD`);
+    }
+    previous = balance;
+  };
+}
+
+/** Text for a public post. No URL: a post with a link costs $0.20 (COST-4). */
+export function probeText(nonce: string, label: string): string {
+  return `x-mcp live probe ${nonce} (${label}) — automated, deleted immediately.`;
+}
+
+interface CreatedAnswer {
+  readonly data?: { readonly id?: string };
+}
+
+export interface CreateStep {
+  readonly label: string;
+  /** In the text of what is created, so that it can be found by hand. */
+  readonly nonce: string;
+  readonly create: Send<CreatedAnswer>;
+  readonly remove: (http: EndpointInvoker, id: string) => Promise<unknown>;
+  /** Ids already due for removal: a replayed answer names one of them again. */
+  readonly known?: readonly (string | undefined)[];
+}
+
+/**
+ * Create a post or a draft and register its removal. Undefined when X refused it. Without an
+ * id there is nothing to remove by, so then the operator is told what to look for.
+ */
+export async function createRemovable(
+  prober: Prober,
+  scope: CleanupScope,
+  { label, nonce, create, remove, known = [] }: CreateStep,
+): Promise<string | undefined> {
+  let outcome: ProbeOutcome<CreatedAnswer>;
+  try {
+    outcome = await prober.probe(label, { class: 'w:post' }, create);
+  } catch (err) {
+    prober.log(`CHECK BY HAND: ${label} got no clear answer; look for "${nonce}" on the account`);
+    throw err;
+  }
+  if (!outcome.ok) return undefined;
+  const id = outcome.value.data?.id;
+  if (id === undefined) {
+    prober.log(`CHECK BY HAND: ${label} returned no id; look for "${nonce}" on the account`);
+    throw new Error(`${label} was accepted but returned no id`);
+  }
+  if (!known.includes(id)) {
+    scope.defer(`delete ${label} ${id}`, async () => {
+      const outcome = await prober.probe(`delete ${label}`, DELETE_POST, (http) =>
+        remove(http, id),
+      );
+      // Gone already is what was wanted: deleting an edited post may take its older version along.
+      if (!outcome.ok && outcome.rejection.status !== 404) {
+        throw new Error(`refused with HTTP ${String(outcome.rejection.status)}`);
+      }
+    });
+  }
+  return id;
 }
 
 /** The signed-in account's id, once it is proven to be the account the operator named. */
@@ -354,35 +430,16 @@ export async function runWriteProbes(prober: Prober, options: WriteProbeOptions)
 
   await withCleanup(
     async (scope) => {
-      // No URL in any text: a post with a link costs $0.20 (COST-4).
-      async function post(
+      const post = (
         label: string,
         extra: Omit<Parameters<typeof createPost>[1], 'text'>,
-      ): Promise<string | undefined> {
-        const text = `x-mcp live probe ${nonce} (${label}) — automated, deleted immediately.`;
-        let outcome;
-        try {
-          outcome = await prober.probe(label, { class: 'w:post' }, (http) =>
-            createPost(http, { text, ...extra }),
-          );
-        } catch (err) {
-          // Without an id there is nothing to delete by, so the operator has to look.
-          prober.log(
-            `CHECK BY HAND: ${label} got no clear answer; look for "${nonce}" on the account`,
-          );
-          throw err;
-        }
-        if (!outcome.ok) return undefined;
-        const id = outcome.value.data?.id;
-        if (id === undefined) {
-          prober.log(`CHECK BY HAND: ${label} returned no id; look for "${nonce}" on the account`);
-          throw new Error(`${label} was accepted but returned no post id`);
-        }
-        scope.defer(`delete post ${id}`, async () => {
-          await prober.must(`delete ${label}`, DELETE_POST, (http) => deletePost(http, { id }));
+      ): Promise<string | undefined> =>
+        createRemovable(prober, scope, {
+          label,
+          nonce,
+          create: (http) => createPost(http, { text: probeText(nonce, label), ...extra }),
+          remove: (http, id) => deletePost(http, { id }),
         });
-        return id;
-      }
 
       await credits(prober, 'credit balance before the upload');
       const mediaId = await uploadPng(prober, 'tweet_image');
@@ -425,6 +482,8 @@ interface PeerLookup {
     readonly id?: string;
     readonly protected?: boolean;
     readonly connection_status?: readonly string[];
+    readonly receives_your_dm?: boolean;
+    readonly receives_your_chat?: string;
   };
 }
 
@@ -440,12 +499,16 @@ export async function runPeerProbes(prober: Prober, options: PeerProbeOptions): 
     http.send<PeerLookup>({
       method: 'GET',
       path: `/2/users/by/username/${encodeURIComponent(peer)}`,
-      query: { 'user.fields': 'connection_status,protected,receives_your_dm' },
+      query: { 'user.fields': 'connection_status,protected,receives_your_dm,receives_your_chat' },
     }),
   );
   const peerId = found.data?.id;
   if (peerId === undefined) throw new Error(`X found no account @${peer}`);
   if (peerId === userId) throw new Error('the peer is the signed-in account');
+  for (const field of ['connection_status', 'receives_your_dm', 'receives_your_chat'] as const) {
+    const value = found.data?.[field];
+    prober.log(`user.fields=${field}: ${value === undefined ? 'NOT RETURNED' : printable(value)}`);
+  }
 
   await withCleanup(
     async (scope) => {

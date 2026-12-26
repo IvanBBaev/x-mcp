@@ -36,6 +36,10 @@ The suite is split into tiers (`LiveTier` in
 | `capture` | `test/live/billing-capture.live.test.ts` | Provokes a billing rejection and records its raw body (COST-6). | `X_MCP_LIVE_CAPTURE=1` |
 | `probe` | `test/live/probe-read.live.test.ts` | Asks X a few one-off questions with reads (§7). | `X_MCP_LIVE_PROBE=1` |
 | `probe-write` | `test/live/probe-write.live.test.ts` | Uploads an image, creates up to three **public** posts and a like, and removes them. | the `probe` and `write` opt-ins, plus `write:engagement` |
+| `probe-write` | `test/live/probe-drafts.live.test.ts` | Creates up to two drafts, lists the drafts, and deletes the ones it created. | as above |
+| `probe-write` | `test/live/probe-own.live.test.ts` | Creates one **public** post with an image, reads its private numbers, and deletes it. | as above |
+| `probe-write` | `test/live/probe-posts.live.test.ts` | Creates up to five **public** posts, one of them as an edit, and deletes them. | as above |
+| `probe-write` | `test/live/probe-video.live.test.ts` | Creates one **public** post with a clip of someone else's video and two bookmarks, and removes them. | as above |
 | `probe-peer` | `test/live/probe-peer.live.test.ts` | Follows and unfollows a **second account** and sends it one direct message. | the `probe` opt-in, `X_MCP_LIVE_ACCOUNT`, `X_MCP_LIVE_PEER`, user-context auth, and a policy granting `write:content`, `destructive:content`, `write:social-graph` and `write:dm` |
 
 `test/live/preflight.live.test.ts` sits in front of all of them (§3). The `test/live/*.test.ts`
@@ -102,6 +106,10 @@ accounting, not an invoice from X):
 | `probe-read.live.test.ts` | two `r:post`, `r:user` when app-only, one `owned` | ≤ 5 | about $0.022 |
 | `probe-write.live.test.ts` | `r:user`, two `owned`, up to four `w:post` requests, a like, the upload steps, and the removals | ≤ 16 | about $0.13 |
 | `probe-peer.live.test.ts` | two `r:user`, a follow and its undo, the upload steps, one `w:dm` and its delete | ≤ 10 | about $0.07 |
+| `probe-drafts.live.test.ts` | `r:user`, five `owned`, two draft creations, a list of 5, and the deletes | ≤ 12 | about $0.09 |
+| `probe-own.live.test.ts` | two `r:user`, `owned` balance readings, a search page of 10 posts, the upload steps, one `w:post` and its delete, two analytics reads | ≤ 18 | about $0.15 |
+| `probe-posts.live.test.ts` | `r:user`, `owned` balance readings, up to five `w:post`, and the deletes | ≤ 18 | about $0.14 |
+| `probe-video.live.test.ts` | `r:user`, a search page of 10 posts with their videos, `owned` balance readings, one `w:post`, two bookmarks, and the removals | ≤ 11 | about $0.17 |
 
 Two more §6 rules the harness implements rather than documents:
 
@@ -427,8 +435,12 @@ the run stays green. The run fails when a request got no usable answer (a networ
 | `probe-read` | Does the post lookup honour `post.fields` as it does `tweet.fields`? Does user search accept an app-only token? What does `/2/usage/credits` return? |
 | `probe-names` | Which of the older and newer names does X accept, and return: `note_tweet` and `note_post`, `referenced_tweets` and `referenced_posts`, `author_id` and `owner_id` as fields? Is an unknown field value refused? |
 | `probe-write` | Does the credit balance move after an image upload? Is a post with an image and the AI label accepted? Are a reply, a like and a quote of an own post accepted? |
-| `probe-peer` | Are a follow and an unfollow accepted? Is a direct message with an image accepted, and can it be deleted? Does the message lookup return `sender_id` as a field? |
+| `probe-peer` | Are a follow and an unfollow accepted? Is a direct message with an image accepted, and can it be deleted? Does the message lookup return `sender_id` as a field? Which values do `connection_status`, `receives_your_dm` and `receives_your_chat` have for the peer? |
 | `probe-signin` | Is a sign-in with the `media` scope granted, and does an image upload work with it? After the refresh token is revoked, does the access token still work? Does a revoked token stop working? Does the stored sign-in survive? |
+| `probe-drafts` | What do creating, listing and deleting a draft cost? Is a draft with an unsupported field (`reply_settings`) refused with a 400? How is a thread listed? |
+| `probe-own` | What does a balance reading cost? Are own followers billed at the owned-read price? What does `tweet.fields=article` return? Are `non_public_metrics`, `organic_metrics` and the edit window (`edit_controls`) returned for an own new post? Does the account have access to `/2/tweets/analytics` and `/2/media/analytics`? |
+| `probe-posts` | Does a second post with the same `Idempotency-Key` return the first one, and is it billed? Are a duplicate post and a post with two cashtags refused, and billed when refused? Can this account edit a post through the API? |
+| `probe-video` | Is a post with a `clip` of a public video accepted? Are two bookmarks in one request billed once or twice? |
 
 The probes call the endpoints directly, so the server's own policy check never sees them. The
 gate checks the policy cells instead, and every request is authorized on the spend guard before
@@ -456,6 +468,16 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… \
 X_MCP_POLICY=manage \
 node --test build/test/live/probe-write.live.test.js
 ```
+
+`probe-drafts`, `probe-own`, `probe-posts` and `probe-video` run with the same variables; run one
+file at a time, and nothing else on the X app meanwhile. Two things to know:
+
+- Save a thread as a draft in the X app before `probe-drafts`. The API cannot create one, so
+  without it the thread question stays open. The listing prints counts only, never the text of
+  your drafts, and only drafts of this run are deleted.
+- Where X publishes no price, the answer is the credit balance before and after the step. X may
+  round the balance or book a charge late, so an unchanged balance does not prove that the step
+  was free. Compare with the usage page of the developer console the next day.
 
 The peer probes need two things more. No preset grants direct messages, so list the cells:
 
@@ -489,11 +511,25 @@ The probe asks for a sign-in with the `media` scope. When X refuses it, or nobod
 an answer. The tokens stay in memory and are never printed. The refresh token is revoked before
 the access token; the reverse order is not covered.
 
+### Checks by hand
+
+Two free checks have no probe, because X's OpenAPI document does not describe them. Both need a
+browser and no token:
+
+- **Web intents.** Signed in to the dedicated account, open each link once, see whether the form
+  opens with the values filled in, and close it without confirming:
+  `https://x.com/intent/tweet?text=test`, `https://x.com/intent/like?tweet_id=<post id>`,
+  `https://x.com/intent/retweet?tweet_id=<post id>`, `https://x.com/intent/follow?screen_name=<handle>`.
+- **oEmbed.** Open `https://publish.x.com/oembed?url=<post URL>` once and note whether it answers
+  without a sign-in, and with which fields.
+
 ### What can be left behind
 
-Posts, the like and the follow are removed on every exit path, and a failed removal fails the
-run. The tokens of the sign-in probe are revoked on every exit path too; when that fails, the
-output says to remove the app under Connected apps in the X settings. Three things need your eye:
+Posts, drafts, bookmarks, the like and the follow are removed on every exit path, and a failed
+removal fails the run. `probe-video` bookmarks two recent posts of `@nasa`; if the account had
+one of them bookmarked already, that bookmark is removed too. The tokens of the sign-in probe
+are revoked on every exit path too; when that fails, the output says to remove the app under
+Connected apps in the X settings. Three things need your eye:
 
 - **`CHECK BY HAND` in the output.** A post got no clear answer, so there is no id to delete
   by. The line gives the text to look for on the account.

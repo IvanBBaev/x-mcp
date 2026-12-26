@@ -22,7 +22,11 @@ import {
   runWriteProbes,
   withProbeSession,
 } from './harness/probes.js';
+import { runDraftProbes } from './harness/probe-drafts.js';
 import { runNameProbes } from './harness/probe-names.js';
+import { runOwnProbes } from './harness/probe-own.js';
+import { runPostProbes } from './harness/probe-posts.js';
+import { runVideoProbes } from './harness/probe-video.js';
 import type { Prober } from './harness/probes.js';
 import { LIVE_READ_UNIT_CAP, LIVE_USD_CAP, createLiveSpendGuard } from './harness/spend.js';
 import type { LiveSpendGuard } from './harness/spend.js';
@@ -45,6 +49,8 @@ interface FakeX {
   /** `METHOD /path` of every request, in order. */
   readonly sent: string[];
   readonly bodies: string[];
+  /** The `Idempotency-Key` of every request, or undefined. */
+  readonly keys: (string | undefined)[];
 }
 
 function fakeDispatcher(t: TestContext, routes: Routes) {
@@ -52,6 +58,7 @@ function fakeDispatcher(t: TestContext, routes: Routes) {
   t.after(() => mock.close());
   const sent: string[] = [];
   const bodies: string[] = [];
+  const keys: (string | undefined)[] = [];
   mock.pool
     .intercept({ path: () => true, method: () => true })
     .reply((request) => {
@@ -60,6 +67,7 @@ function fakeDispatcher(t: TestContext, routes: Routes) {
       const body = typeof request.body === 'string' ? request.body : '';
       sent.push(key);
       bodies.push(body);
+      keys.push(new Headers(request.headers).get('idempotency-key') ?? undefined);
       const route = routes[key];
       // An unplanned request answers 418, which no test expects, instead of hanging.
       const reply: Reply =
@@ -77,7 +85,7 @@ function fakeDispatcher(t: TestContext, routes: Routes) {
       };
     })
     .persist();
-  return { dispatcher: mock.dispatcher, sent, bodies };
+  return { dispatcher: mock.dispatcher, sent, bodies, keys };
 }
 
 function fakeX(
@@ -85,7 +93,7 @@ function fakeX(
   routes: Routes,
   options: { env?: Record<string, string>; guard?: LiveSpendGuard } = {},
 ): FakeX {
-  const { dispatcher, sent, bodies } = fakeDispatcher(t, routes);
+  const { dispatcher, sent, bodies, keys } = fakeDispatcher(t, routes);
   const lines: string[] = [];
   const guard = options.guard ?? createLiveSpendGuard();
   const prober = createProber({
@@ -94,7 +102,7 @@ function fakeX(
     log: (line) => lines.push(line),
     dispatcher,
   });
-  return { prober, guard, lines, sent, bodies };
+  return { prober, guard, lines, sent, bodies, keys };
 }
 
 const REFUSED: Reply = { status: 403, body: { title: 'Forbidden', detail: 'not permitted' } };
@@ -118,7 +126,7 @@ const FINALIZE = 'POST /2/media/upload/55/finalize';
 function acceptingX(overrides: Routes = {}): Routes {
   let nextPost = 101;
   const deletes = Object.fromEntries(
-    [101, 102, 103, 104].map((id) => [`DELETE /2/tweets/${String(id)}`, { body: DELETED }]),
+    [101, 102, 103, 104, 105].map((id) => [`DELETE /2/tweets/${String(id)}`, { body: DELETED }]),
   );
   return {
     [ME]: { body: { data: { id: '1', username: 'MyTestbed', name: 'T' } } },
@@ -536,6 +544,284 @@ test('refused names, a refused search and a missing list do not stop the name pr
   assert.ok(logged('list.fields=owner_id: INCONCLUSIVE', x));
 });
 
+// --- Drafts ---------------------------------------------------------------------------
+
+const DRAFT = 'POST /2/posts/drafts';
+const DRAFTS = 'GET /2/posts/drafts';
+const deleteDraft = (id: number): string => `DELETE /2/posts/drafts/${String(id)}`;
+
+/** Drafts get the ids 201, 202; the operator has one of their own, saved as a thread. */
+function draftsX(): Routes {
+  let next = 201;
+  return {
+    [DRAFT]: () => ({ status: 201, body: { data: { id: String(next++), text: 'x' } } }),
+    [DRAFTS]: {
+      body: { data: [{ id: '201' }, { id: '7', text: 'private words', thread: [{ text: 'b' }] }] },
+    },
+    [deleteDraft(201)]: { body: DELETED },
+    [deleteDraft(202)]: { body: DELETED },
+  };
+}
+
+/** A route that answers `replies` in turn, then the last one again. */
+function inTurn(...replies: Reply[]): () => Reply {
+  let calls = 0;
+  return () => replies[Math.min(calls++, replies.length - 1)] ?? {};
+}
+
+const created = (id: number): Reply => ({ status: 201, body: { data: { id: String(id) } } });
+const deletesIn = (x: FakeX): string[] => x.sent.filter((line) => line.startsWith('DELETE'));
+
+test('the draft probes delete only their own draft and print no draft of the operator', async (t) => {
+  const refusal: Reply = { status: 400, body: { detail: 'reply_settings is not supported' } };
+  const x = fakeX(t, acceptingX({ ...draftsX(), [DRAFT]: inTurn(created(201), refusal) }));
+  await runDraftProbes(x.prober, WRITE);
+  assert.deepEqual(deletesIn(x), [deleteDraft(201)]);
+  assert.ok(logged('drafts listed: 2; the new one is among them; with thread: 1', x));
+  assert.ok(logged('drafts with an unsupported field: REFUSED', x));
+  assert.ok(logged('reply_settings is not supported', x));
+  assert.equal(x.lines.join('\n').includes('private words'), false);
+  assert.equal(x.sent.at(-1), CREDITS);
+});
+
+test('a draft X should have refused is deleted too, and a refused run deletes nothing', async (t) => {
+  const accepted = fakeX(t, acceptingX(draftsX()));
+  await runDraftProbes(accepted.prober, WRITE);
+  assert.deepEqual(deletesIn(accepted), [deleteDraft(202), deleteDraft(201)]);
+  assert.ok(logged('drafts with an unsupported field: ACCEPTED', accepted));
+
+  const refused = fakeX(t, acceptingX({ [DRAFT]: REFUSED, [DRAFTS]: REFUSED }));
+  await runDraftProbes(refused.prober, WRITE);
+  assert.deepEqual(deletesIn(refused), []);
+});
+
+test('a draft with no clear answer is named for a check by hand; the first is still deleted', async (t) => {
+  const x = fakeX(t, acceptingX({ ...draftsX(), [DRAFT]: inTurn(created(201), BROKEN) }));
+  await assert.rejects(runDraftProbes(x.prober, WRITE));
+  assert.ok(logged('CHECK BY HAND: draft with reply_settings', x));
+  assert.deepEqual(deletesIn(x), [deleteDraft(201)]);
+});
+
+test('the four writing probes stop before any write on another account', async (t) => {
+  for (const run of [runDraftProbes, runOwnProbes, runPostProbes, runVideoProbes]) {
+    const x = fakeX(t, acceptingX());
+    await assert.rejects(run(x.prober, { account: 'someoneelse' }));
+    assert.deepEqual(x.sent, [ME]);
+  }
+});
+
+// --- Own data -------------------------------------------------------------------------
+
+const FOLLOWERS = 'GET /2/users/1/followers';
+const POST_ANALYTICS = 'GET /2/tweets/analytics';
+const MEDIA_ANALYTICS = 'GET /2/media/analytics';
+const OWN = {
+  id: '101',
+  attachments: { media_keys: ['3_55'] },
+  non_public_metrics: { impression_count: 0 },
+  organic_metrics: { impression_count: 0 },
+  edit_controls: { edits_remaining: 5 },
+};
+
+const ownX = (): Routes => ({
+  [FOLLOWERS]: { body: { data: [{ id: '9' }] } },
+  [SEARCH]: { body: { data: [{ id: '30' }, { id: '31', article: { title: 'A' } }] } },
+  [LOOKUP]: { body: { data: [OWN] } },
+  [POST_ANALYTICS]: { body: { data: [{ id: '101' }] } },
+  [MEDIA_ANALYTICS]: { body: { data: [{ media_key: '3_55' }] } },
+});
+
+test('the own-data probes report each field and both analytics endpoints, then delete the post', async (t) => {
+  const asked: URLSearchParams[] = [];
+  let balance = 10;
+  const x = fakeX(
+    t,
+    acceptingX({
+      ...ownX(),
+      [CREDITS]: () => ({ body: { data: { total_balance: (balance -= 0.25) } } }),
+      [POST_ANALYTICS]: (query) => (asked.push(query), { body: { data: [] } }),
+      [MEDIA_ANALYTICS]: (query) => (asked.push(query), { body: { data: [] } }),
+    }),
+  );
+  await runOwnProbes(x.prober, WRITE);
+  assert.ok(logged('balance change after nothing but a balance reading: -0.2500 USD', x));
+  assert.ok(logged('tweet.fields=article: HONOURED, keys title', x));
+  assert.ok(logged('tweet.fields=non_public_metrics: HONOURED {"impression_count":0}', x));
+  assert.ok(logged('tweet.fields=organic_metrics: HONOURED', x));
+  assert.ok(logged('tweet.fields=edit_controls: HONOURED {"edits_remaining":5}', x));
+  const [posts, media] = asked;
+  assert.equal(posts?.get('ids'), '101');
+  assert.equal(media?.get('media_keys'), '3_55');
+  for (const query of asked) {
+    assert.match(query.get('start_time') ?? '', /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    assert.ok((query.get('start_time') ?? '') < (query.get('end_time') ?? ''));
+  }
+  assert.deepEqual(deletesIn(x), ['DELETE /2/tweets/101']);
+});
+
+test('refusals do not stop the own-data probes, and a missing media key skips one', async (t) => {
+  const refused = fakeX(
+    t,
+    acceptingX({
+      ...ownX(),
+      [FOLLOWERS]: REFUSED,
+      [SEARCH]: { body: { data: [{ id: '30' }] } },
+      [LOOKUP]: REFUSED,
+      [POST_ANALYTICS]: REFUSED,
+    }),
+  );
+  await runOwnProbes(refused.prober, WRITE);
+  assert.ok(logged('tweet.fields=article: INCONCLUSIVE', refused));
+  assert.ok(logged('tweet.fields=organic_metrics: REFUSED 403', refused));
+  assert.ok(logged('probe post analytics: REFUSED 403', refused));
+  assert.ok(logged('probe media analytics: SKIPPED', refused));
+  assert.deepEqual(deletesIn(refused), ['DELETE /2/tweets/101']);
+
+  const noPost = fakeX(t, acceptingX({ ...ownX(), [POST]: REFUSED }));
+  await runOwnProbes(noPost.prober, WRITE);
+  assert.ok(logged('own metrics and analytics: SKIPPED', noPost));
+  assert.deepEqual(deletesIn(noPost), []);
+});
+
+// --- Posting --------------------------------------------------------------------------
+
+const deletePosts = (...ids: number[]): string[] =>
+  ids.map((id) => `DELETE /2/tweets/${String(id)}`);
+
+test('a replayed key is recognised by the id and the header, and deleted once', async (t) => {
+  const original = globalThis.fetch;
+  const replay = { ...created(101), headers: { 'idempotency-replayed': 'true' } };
+  const x = fakeX(
+    t,
+    acceptingX({ [POST]: inTurn(created(101), replay, REFUSED, REFUSED, created(102)) }),
+  );
+  await runPostProbes(x.prober, WRITE);
+  assert.ok(logged('Idempotency-Key: REPLAYED', x));
+  assert.ok(logged('idempotency-replayed header: true', x));
+  assert.ok(logged('duplicate post: REFUSED', x));
+  assert.ok(logged('post with two cashtags: REFUSED', x));
+  assert.ok(logged('edit within the edit window: ACCEPTED', x));
+  assert.deepEqual(deletesIn(x), deletePosts(102, 101));
+
+  const posts = x.sent.flatMap((line, i) => (line === POST ? [i] : []));
+  const keys = posts.map((i) => x.keys[i]);
+  assert.ok(keys[0] !== undefined);
+  assert.deepEqual(keys, [keys[0], keys[0], undefined, undefined, undefined]);
+  // The key is sent with posts only, and the global fetch is put back.
+  assert.equal(x.keys.filter((key) => key !== undefined).length, 2);
+  assert.equal(globalThis.fetch, original);
+
+  const [first, second, duplicate, cashtags, edit] = posts.map(
+    (i) => JSON.parse(x.bodies[i] ?? '') as { text: string; edit_options?: object },
+  );
+  assert.equal(second?.text, first?.text);
+  assert.equal(duplicate?.text, first?.text);
+  assert.match(cashtags?.text ?? '', /\$AAPL \$MSFT$/);
+  assert.deepEqual(edit?.edit_options, { previous_post_id: '101' });
+});
+
+test('an ignored key leaves two posts, and every accepted post is deleted', async (t) => {
+  const x = fakeX(t, acceptingX());
+  await runPostProbes(x.prober, WRITE);
+  assert.ok(logged('Idempotency-Key: IGNORED', x));
+  assert.ok(logged('idempotency-replayed header: absent', x));
+  assert.deepEqual(deletesIn(x), deletePosts(105, 104, 103, 102, 101));
+});
+
+test('a first post that is refused skips what builds on it; the cashtags are still asked', async (t) => {
+  const x = fakeX(t, acceptingX({ [POST]: REFUSED }));
+  await runPostProbes(x.prober, WRITE);
+  assert.equal(x.sent.filter((line) => line === POST).length, 2);
+  assert.ok(logged('replay, duplicate and edit: SKIPPED', x));
+  assert.deepEqual(deletesIn(x), []);
+});
+
+test('an older version gone with its edit is no failed cleanup; any other refusal is', async (t) => {
+  const gone: Reply = { status: 404, body: { title: 'Not Found Error' } };
+  const x = fakeX(t, acceptingX({ 'DELETE /2/tweets/101': gone }));
+  await runPostProbes(x.prober, WRITE);
+
+  const stuck = fakeX(t, acceptingX({ 'DELETE /2/tweets/103': REFUSED }));
+  await assert.rejects(runPostProbes(stuck.prober, WRITE), AggregateError);
+  assert.ok(logged('LIVE CLEANUP FAILED — delete duplicate post without a key 103', stuck));
+  assert.equal(deletesIn(stuck).length, 5);
+});
+
+test('a keyed post with no clear answer restores fetch and is named for a check', async (t) => {
+  const original = globalThis.fetch;
+  const x = fakeX(t, acceptingX({ [POST]: BROKEN }));
+  await assert.rejects(runPostProbes(x.prober, WRITE));
+  assert.ok(logged('CHECK BY HAND: post with an idempotency key', x));
+  assert.equal(globalThis.fetch, original);
+});
+
+// --- Clip and bookmarks -----------------------------------------------------------------
+
+const BOOKMARK = 'POST /2/users/1/bookmarks';
+const UNBOOKMARK = ['DELETE /2/users/1/bookmarks/42', 'DELETE /2/users/1/bookmarks/41'];
+const videos = (duration: number): Reply => ({
+  body: {
+    data: [
+      { id: '41', attachments: { media_keys: ['7_1'] } },
+      { id: '42', attachments: { media_keys: ['7_2'] } },
+      { id: '43', attachments: { media_keys: ['7_1', '7_2'] } },
+    ],
+    includes: {
+      media: [
+        { media_key: '7_1', duration_ms: 30_000 },
+        { media_key: '7_2', duration_ms: duration },
+      ],
+    },
+  },
+});
+const VIDEO: Routes = {
+  [SEARCH]: videos(180_000),
+  [BOOKMARK]: { body: { data: [{ tweet_id: '41', bookmarked: true }] } },
+  [UNBOOKMARK[0] ?? '']: { body: { data: { bookmarked: false } } },
+  [UNBOOKMARK[1] ?? '']: { body: { data: { bookmarked: false } } },
+};
+
+test('the video probes clip a long video, bookmark two posts at once and undo both', async (t) => {
+  const x = fakeX(t, acceptingX(VIDEO));
+  await runVideoProbes(x.prober, WRITE);
+  const sentBody = (key: string): unknown => JSON.parse(x.bodies[x.sent.indexOf(key)] ?? '');
+  assert.deepEqual((sentBody(POST) as { clip: object }).clip, {
+    post_id: '42',
+    start_seconds: 0,
+    end_seconds: 5,
+  });
+  assert.deepEqual(sentBody(BOOKMARK), { tweet_ids: ['41', '42'] });
+  assert.deepEqual(deletesIn(x), [...UNBOOKMARK, ...deletePosts(101)]);
+});
+
+test('no long video skips the clip; no posts skip the bookmarks; a refusal undoes nothing', async (t) => {
+  const short = fakeX(t, acceptingX({ ...VIDEO, [SEARCH]: videos(60_000), [BOOKMARK]: REFUSED }));
+  await runVideoProbes(short.prober, WRITE);
+  assert.ok(logged('probe clip: SKIPPED', short));
+  assert.ok(short.sent.includes(BOOKMARK));
+  assert.deepEqual(deletesIn(short), []);
+
+  const none = fakeX(t, acceptingX({ [SEARCH]: REFUSED }));
+  await runVideoProbes(none.prober, WRITE);
+  assert.ok(logged('probe bulk bookmark: SKIPPED', none));
+  assert.equal(none.sent.includes(BOOKMARK), false);
+});
+
+test('bookmarks with no clear answer are removed all the same', async (t) => {
+  const x = fakeX(t, acceptingX({ ...VIDEO, [BOOKMARK]: BROKEN }));
+  await assert.rejects(runVideoProbes(x.prober, WRITE));
+  assert.deepEqual(deletesIn(x), [...UNBOOKMARK, ...deletePosts(101)]);
+});
+
+test('the peer lookup prints the relationship values, and names one that is missing', async (t) => {
+  const peer = { id: '2', connection_status: ['followed_by'], receives_your_dm: true };
+  const x = fakeX(t, acceptingX({ [PEER]: { body: { data: peer } } }));
+  await runPeerProbes(x.prober, WITH_PEER);
+  assert.ok(logged('user.fields=connection_status: ["followed_by"]', x));
+  assert.ok(logged('user.fields=receives_your_dm: true', x));
+  assert.ok(logged('user.fields=receives_your_chat: NOT RETURNED', x));
+});
+
 // --- Spend and session ------------------------------------------------------------------
 
 test('the longest run of each probe file fits both live caps, end-of-run summary included', async (t) => {
@@ -549,6 +835,11 @@ test('the longest run of each probe file fits both live caps, end-of-run summary
     },
     { units: 11, run: (p: Prober) => runPeerProbes(p, WITH_PEER), routes: {} },
     { units: 7, run: runNameProbes, routes: { [SEARCH]: FOUND, [LOOKUP]: FULL_POST } },
+    // For these four, X accepting what it should refuse is the longest path: more to delete.
+    { units: 12, run: (p: Prober) => runDraftProbes(p, WRITE), routes: draftsX() },
+    { units: 18, run: (p: Prober) => runOwnProbes(p, WRITE), routes: ownX() },
+    { units: 18, run: (p: Prober) => runPostProbes(p, WRITE), routes: {} },
+    { units: 11, run: (p: Prober) => runVideoProbes(p, WRITE), routes: VIDEO },
   ];
   for (const { units, run, routes } of runs) {
     const x = fakeX(t, acceptingX(routes));

@@ -42,8 +42,9 @@
 // its own process, so the cap is per live test file, not per `npm run test:live` invocation.
 // The read spot-checks use 4 units, the write e2e 5 and the capture 1. The probe files are
 // bigger: at most 5, 7, 16, 11 and 15 units for the read, names, write, peer and sign-in
-// probes, pinned in probes.test.ts and probe-signin.test.ts. A new live file gets its own fresh 20, and that is the number to keep an
-// eye on.
+// probes, and 12, 18, 18 and 11 for the drafts, own-data, posting and video probes, pinned in
+// probes.test.ts and probe-signin.test.ts. A new live file gets its own fresh 20, and that is
+// the number to keep an eye on.
 // docs/14-live-testing.md §2 carries the same warning for operators.
 
 import { COST_TABLE, createSessionBudget, priceOf } from '../../../src/core/budget.js';

@@ -32,6 +32,9 @@ development chronology lives in `WORKLOG.md`.
   bookmark folder with `folder_id`. X bills such a request once ($0.005). Posts X could not
   save are listed in `missing`. Tested against hand-written fixtures only, like the rest.
   +480 B of `tools/list`, to 75,716 of 80,000 B (model-visible 41,194 of 44,000 B).
+- Live-test probes for drafts, private metrics and analytics, `Idempotency-Key`, refused posts,
+  edits, clips and bulk bookmarks (docs/14 §7). They run only when an operator opts in, each file
+  under the $0.20 cap. No change to the server.
 
 ## [0.9.0] - 2026-12-25
 

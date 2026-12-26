@@ -459,6 +459,10 @@ None open. Closed since:
   `(app, user)`. Signing in from a second client with the same X app revokes the first
   client's tokens." (<https://docs.x.com/x-ads-api/mcp>). X states it on its Ads MCP page, not
   on the OAuth 2.0 pages; it has not been checked against the live API.
+- Q51: four more probe files of [14-live-testing.md](14-live-testing.md) §7 ask about drafts,
+  private metrics and analytics, `Idempotency-Key`, refused posts, edits, clips and bulk
+  bookmarks. Requests checked against X's OpenAPI document 2.175; tested offline, the answers
+  come with the live session (H2).
 - Q40: the startup security warnings are printed at every `X_MCP_LOG_LEVEL`, `silent` included
   (docs/07 LOG-11).
 - Q41: the write-rate guard counts each post of a thread (docs/07 WRATE-10).
@@ -489,7 +493,7 @@ Order: the Q33 fixes should reach the commit that is tagged 0.9.0.
 | Item | What it unlocks |
 |---|---|
 | npm trusted publisher, then the `v0.9.0` tag | 0.9.0 on npm and the registry; the `.mcpb` bundle on a release for the first time |
-| H2 live session with the one-off probes (docs/14 §7, Q32), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of DRIFT-7, write confirmation and sign-in seen in a client; then H4 can start |
+| H2 live session with the one-off probes (docs/14 §7, Q32, Q51), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of DRIFT-7, write confirmation and sign-in seen in a client; then H4 can start |
 | [decisions/0003](decisions/0003-streamable-http-transport.md) (HTTP transport): accept the recommendation to defer, or name a use case | Closes the open record |
 | Context budget: what to spend the 4,284 B on that are free after Q46 | A credit balance in `x_usage_get` (`GET /2/usage/credits`), or trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces |
 | Repository settings: Dependabot alerts and security updates; a ruleset for `v*` tags and against force-pushes on `main` | Advisories for development dependencies; a publish can start only from an owner's tag |
