@@ -80,7 +80,9 @@
 // 22 (−1,232 B); both are documented once in docs/03 "Result shape", model-visible +0 B:
 // **75,236 bytes** — ~4,764 B of headroom. Q46 then added `post_ids` and `folder_id` to
 // x_bookmark_set, with the per-post result of a bulk add (+480 B, model-visible +264 B):
-// **75,716 bytes** — ~4,284 B of headroom. The
+// **75,716 bytes** — ~4,284 B of headroom. Q47 then added `exclude_replies` and
+// `exclude_reposts` to x_timeline_home, with one wording shared with x_timeline_user (+123 B,
+// model-visible +123 B): **75,839 bytes** — ~4,161 B of headroom. The
 // nine remaining design-catalogue rows were already cut for the same reason (docs/decisions/
 // 0002); landing anything else means trimming descriptions first, or raising the cap as a
 // deliberate, reviewable act — state in the PR what grew and why the agent should pay for it.
@@ -124,13 +126,13 @@ const BUILD = new URL('build/src/', REPO);
 const BUDGET_BYTES = 80_000;
 
 /** The measurement this budget was set from — printed so drift against it is visible. */
-const BASELINE_BYTES = 75_716;
+const BASELINE_BYTES = 75_839;
 
 /** The enforced cap, in UTF-8 bytes, on the model-visible view (header, Q13 / e1). */
 const MODEL_VISIBLE_BUDGET_BYTES = 44_000;
 
 /** The model-visible measurement its cap was set from. */
-const MODEL_VISIBLE_BASELINE_BYTES = 41_194;
+const MODEL_VISIBLE_BASELINE_BYTES = 41_317;
 
 /** Listed tools in every configuration (hide-denied off). Changing it is deliberate (e3). */
 const TOOL_COUNT_BASELINE = 49;

@@ -434,6 +434,13 @@ credits, not tiers, for post-2026-02-06 developers.)*
   page request per call, regardless of parameters. Auto-pagination is a design
   refusal, enforced by test.
 
+- **PAGE-6 — Timeline exclude flags** `P3` `[Q47]`
+  `exclude_replies` and `exclude_reposts` on `x_timeline_home` and `x_timeline_user`
+  become one comma-joined `exclude` value in X's vocabulary (`replies`, `retweets`).
+  When neither is `true`, the parameter is absent and the request is byte-identical to
+  one without the flags. The mentions endpoint declares no `exclude`, so
+  `x_timeline_mentions` has no such input.
+
 ## 8. POST — Post creation & writes
 
 - **POST-1 — Text passes through byte-identical** `P2` `[QA-22]`

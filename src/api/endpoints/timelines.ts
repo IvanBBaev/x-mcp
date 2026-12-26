@@ -44,11 +44,14 @@ export interface TimelineParams {
   readonly sinceId?: string;
 }
 
-/** `exclude` values accepted by `GET /2/users/:id/tweets` (v2 wire vocabulary). */
+/** `exclude` values the home and user timelines accept (v2 wire vocabulary). */
 export type TimelineExclude = 'replies' | 'retweets';
 
-/** Parameters for {@link userTimeline}: the shared set plus the `exclude` flags. */
-export interface UserTimelineParams extends TimelineParams {
+/**
+ * Parameters for {@link homeTimeline} and {@link userTimeline}: the shared set plus the
+ * `exclude` flags. The mentions endpoint has no such parameter.
+ */
+export interface FilteredTimelineParams extends TimelineParams {
   readonly exclude?: readonly TimelineExclude[];
 }
 
@@ -67,6 +70,15 @@ function timelineQuery(params: TimelineParams): Record<string, QueryValue> {
   };
 }
 
+/** {@link timelineQuery} plus the comma-joined `exclude`, omitted when nothing is excluded. */
+function filteredTimelineQuery(params: FilteredTimelineParams): Record<string, QueryValue> {
+  const query = timelineQuery(params);
+  if (params.exclude !== undefined && params.exclude.length > 0) {
+    query['exclude'] = params.exclude.join(',');
+  }
+  return query;
+}
+
 /**
  * `GET /2/users/:id/timelines/reverse_chronological` — the authenticated user's home
  * timeline (docs/03 `x_timeline_home`). User-context only; under app-only auth the http
@@ -74,12 +86,12 @@ function timelineQuery(params: TimelineParams): Record<string, QueryValue> {
  */
 export async function homeTimeline(
   http: EndpointInvoker,
-  params: TimelineParams,
+  params: FilteredTimelineParams,
 ): Promise<RawListResponse<RawTweet>> {
   return http.send<RawListResponse<RawTweet>>({
     method: 'GET',
     path: `/2/users/${encodeURIComponent(params.userId)}/timelines/reverse_chronological`,
-    query: timelineQuery(params),
+    query: filteredTimelineQuery(params),
     scopes: TIMELINE_SCOPES,
   });
 }
@@ -100,16 +112,12 @@ export async function mentionsTimeline(
 /** `GET /2/users/:id/tweets` — a user's own posts (docs/03 `x_timeline_user`). */
 export async function userTimeline(
   http: EndpointInvoker,
-  params: UserTimelineParams,
+  params: FilteredTimelineParams,
 ): Promise<RawListResponse<RawTweet>> {
-  const query = timelineQuery(params);
-  if (params.exclude !== undefined && params.exclude.length > 0) {
-    query['exclude'] = params.exclude.join(',');
-  }
   return http.send<RawListResponse<RawTweet>>({
     method: 'GET',
     path: `/2/users/${encodeURIComponent(params.userId)}/tweets`,
-    query,
+    query: filteredTimelineQuery(params),
     scopes: TIMELINE_SCOPES,
   });
 }

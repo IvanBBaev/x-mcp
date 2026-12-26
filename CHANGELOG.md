@@ -35,6 +35,9 @@ development chronology lives in `WORKLOG.md`.
 - Live-test probes for drafts, private metrics and analytics, `Idempotency-Key`, refused posts,
   edits, clips and bulk bookmarks (docs/14 §7). They run only when an operator opts in, each file
   under the $0.20 cap. No change to the server.
+- `x_timeline_home` takes `exclude_replies` and `exclude_reposts`, as `x_timeline_user` does.
+  They are sent as X's `exclude` parameter; without them the request is unchanged. It costs
+  +123 B of `tools/list`, to 75,839 of 80,000 B (model-visible 41,317 of 44,000 B).
 
 ## [0.9.0] - 2026-12-25
 

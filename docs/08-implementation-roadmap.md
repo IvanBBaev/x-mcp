@@ -218,6 +218,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > Bulk and folder bookmarks (2026-12-26, Q46): no new tool, +480 B (**75,716 B**);
 > model-visible +264 B (**41,194 B** of 44,000 B).
+>
+> Exclude flags on `x_timeline_home` (2026-12-26, Q47): no new tool, +123 B (**75,839 B**);
+> model-visible +123 B (**41,317 B** of 44,000 B).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -429,6 +432,13 @@ charge. docs/07 BKF-7..9. The bulk fixture is hand-written, pending H2 capture, 
 one-charge billing is not confirmed live. +480 B, to **75,716 B**; model-visible +264 B, to
 **41,194 B**.
 
+**Exclude flags on the home timeline shipped 2026-12-26 (queue Q47):** `x_timeline_home` takes
+`exclude_replies` and `exclude_reposts`, the names `x_timeline_user` already had; both tools now
+share one wording. They map to `exclude=replies,retweets`, which X's OpenAPI document (2.175,
+checked 2026-12-26) declares on `GET /2/users/{id}/timelines/reverse_chronological`. Without
+them the request is byte-identical to before. Not live-probed. docs/07 PAGE-6. `tools/list`
++123 B, to **75,839 B**; model-visible +123 B, to **41,317 B**.
+
 ---
 
 ## Open work as of 2026-12-24
@@ -542,9 +552,10 @@ above; this is the single list to walk before tagging:
       additions (see the Phase 4 note) put it at **77,015 B** after Q15; Q16–Q19 added +0 B,
       and the `x_user_search` `query` cap (2026-12-22) +15 B (77,030 B); Q20 then
       added 429 B, Q21 253 B and Q39 128 B (77,840 B);
-      the Q43 trims took off 2,604 B (75,236 B), and Q46 added 480 B: **75,716 B** (5.4% headroom).
+      the Q43 trims took off 2,604 B (75,236 B), Q46 added 480 B (75,716 B)
+      and Q47 123 B: **75,839 B** (5.2% headroom).
       From Q13 (2026-11-21) the same gate also caps the model-visible sub-measure at
-      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, 40,930 B after Q20, Q21 and Q39, now **41,194 B / 44,000 B** after Q46; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
+      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, 40,930 B after Q20, Q21 and Q39, 41,194 B after Q46, now **41,317 B / 44,000 B** after Q47; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
       baseline (49); see the Phase 4 note.*
 - [x] Security re-audit of the **implementation** against T1–T17 + kill-chains A–D.
       *T-320, 2026-08-07 — [reviews/07-implementation-audit.md](reviews/07-implementation-audit.md).

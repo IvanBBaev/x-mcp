@@ -369,6 +369,8 @@ Takes no input fields.
 
 | Field | Type | Required | Description |
 |---|---|:--:|---|
+| `exclude_replies` | boolean |  | Omit replies. |
+| `exclude_reposts` | boolean |  | Omit reposts (retweets). |
 | `max_results` | integer |  | Page size 5-100 (clamped). |
 | `page_token` | string |  | next_token from a previous call. |
 | `start_time` | string |  | Oldest post time (ISO-8601 UTC). |
@@ -405,8 +407,8 @@ Takes no input fields.
 | Field | Type | Required | Description |
 |---|---|:--:|---|
 | `user` | string (non-empty) | ✅ | User to read: numeric id, handle, @handle, profile URL, or "me". |
-| `exclude_replies` | boolean |  | Omit the user's replies. |
-| `exclude_reposts` | boolean |  | Omit the user's reposts (retweets). |
+| `exclude_replies` | boolean |  | Omit replies. |
+| `exclude_reposts` | boolean |  | Omit reposts (retweets). |
 | `max_results` | integer |  | Page size 5-100 (clamped). |
 | `page_token` | string |  | next_token from a previous call. |
 | `start_time` | string |  | Oldest post time (ISO-8601 UTC). |

@@ -276,7 +276,13 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
   'search.getNews': [(http) => search.getNews(http, POST)],
   'timelines.homeTimeline': [
     (http) => timelines.homeTimeline(http, { userId: USER }),
-    (http) => timelines.homeTimeline(http, { userId: USER, ...PAGE, ...window() }),
+    (http) =>
+      timelines.homeTimeline(http, {
+        userId: USER,
+        ...PAGE,
+        ...window(),
+        exclude: ['replies', 'retweets'],
+      }),
   ],
   'timelines.mentionsTimeline': [
     (http) => timelines.mentionsTimeline(http, { userId: USER }),

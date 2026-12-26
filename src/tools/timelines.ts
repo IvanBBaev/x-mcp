@@ -106,6 +106,20 @@ function prepareRequest(
   };
 }
 
+/**
+ * Map the `exclude_*` flags to the endpoint's `exclude` list. The key is absent when no flag is
+ * `true`, so the request is then the one sent without the flags.
+ */
+function excludeParam(input: {
+  readonly exclude_replies?: boolean | undefined;
+  readonly exclude_reposts?: boolean | undefined;
+}): { readonly exclude?: readonly TimelineExclude[] } {
+  const exclude: TimelineExclude[] = [];
+  if (input.exclude_replies === true) exclude.push('replies');
+  if (input.exclude_reposts === true) exclude.push('retweets');
+  return exclude.length > 0 ? { exclude } : {};
+}
+
 // --- User resolution (REND-8, inline per the compose.ts Phase-1 read-tool stance) --
 
 /** Resolve the authenticated user's numeric id via `GET /2/users/me`. */
@@ -187,6 +201,8 @@ function renderTimelinePage(
 
 // --- Shared schema fields --------------------------------------------------------
 
+const excludeRepliesField = z.boolean().optional().describe('Omit replies.');
+const excludeRepostsField = z.boolean().optional().describe('Omit reposts (retweets).');
 const maxResultsField = z.number().int().optional().describe(maxResultsDesc(5, 100));
 const pageTokenField = z.string().optional().describe(PAGE_TOKEN_DESC);
 const startTimeField = z.string().optional().describe(START_TIME_DESC);
@@ -202,6 +218,8 @@ const userField = z
 
 const homeInput = z
   .object({
+    exclude_replies: excludeRepliesField,
+    exclude_reposts: excludeRepostsField,
     max_results: maxResultsField,
     page_token: pageTokenField,
     start_time: startTimeField,
@@ -229,7 +247,11 @@ export const xTimelineHome = defineTool({
   handler: async (input, ctx) => {
     const prepared = prepareRequest(input, HOME_PAGE, ctx.ports.clock.now());
     const userId = await resolveMeId(ctx.http);
-    const res = await homeTimeline(ctx.http, { userId, ...prepared.params });
+    const res = await homeTimeline(ctx.http, {
+      userId,
+      ...prepared.params,
+      ...excludeParam(input),
+    });
     return renderTimelinePage(res, input.raw === true, prepared.notes);
   },
 });
@@ -280,8 +302,8 @@ export const xTimelineMentions = defineTool({
 const userTimelineInput = z
   .object({
     user: userField,
-    exclude_replies: z.boolean().optional().describe("Omit the user's replies."),
-    exclude_reposts: z.boolean().optional().describe("Omit the user's reposts (retweets)."),
+    exclude_replies: excludeRepliesField,
+    exclude_reposts: excludeRepostsField,
     max_results: maxResultsField,
     page_token: pageTokenField,
     start_time: startTimeField,
@@ -309,13 +331,10 @@ export const xTimelineUser = defineTool({
   handler: async (input, ctx) => {
     const prepared = prepareRequest(input, USER_POSTS_PAGE, ctx.ports.clock.now());
     const userId = await resolveTimelineUser(input.user, ctx);
-    const exclude: TimelineExclude[] = [];
-    if (input.exclude_replies === true) exclude.push('replies');
-    if (input.exclude_reposts === true) exclude.push('retweets');
     const res = await userTimeline(ctx.http, {
       userId,
       ...prepared.params,
-      ...(exclude.length > 0 ? { exclude } : {}),
+      ...excludeParam(input),
     });
     return renderTimelinePage(res, input.raw === true, prepared.notes);
   },

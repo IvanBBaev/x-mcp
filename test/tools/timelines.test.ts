@@ -138,6 +138,52 @@ test('x_timeline_home: resolves me then renders a compact page (REND-8/REND-6)',
   await http.close();
 });
 
+/** Read the home timeline once and return the exact timeline URL the client requested. */
+async function homeRequestPath(input: object): Promise<string> {
+  const http = mockHttp();
+  const paths: string[] = [];
+  http.pool
+    .intercept({ path: '/2/users/me', method: 'GET', query: USERS_PROJECTION })
+    .reply(200, loadFixture<RawSingleResponse<RawUser>>('users/me.json'));
+  http.pool
+    .intercept({
+      path: (path) => path.startsWith(`/2/users/${ME_ID}/timelines/reverse_chronological?`),
+      method: 'GET',
+    })
+    .reply(200, (request) => {
+      paths.push(request.path);
+      return loadFixture<RawListResponse<RawTweet>>('search/recent-page.json');
+    });
+
+  await xTimelineHome.handler(xTimelineHome.input.parse(input), makeCtx(http));
+  http.assertDone();
+  await http.close();
+
+  assert.equal(paths.length, 1);
+  return paths[0] ?? '';
+}
+
+test('PAGE-6: x_timeline_home maps its exclude flags to the wire `exclude` list', async () => {
+  const cases: readonly [object, string][] = [
+    [{ exclude_replies: true }, 'replies'],
+    [{ exclude_reposts: true }, 'retweets'],
+    [{ exclude_replies: true, exclude_reposts: false }, 'replies'],
+    [{ exclude_replies: true, exclude_reposts: true }, 'replies,retweets'],
+  ];
+  for (const [input, expected] of cases) {
+    const url = new URL(await homeRequestPath(input), 'https://api.x.com');
+    assert.deepEqual(url.searchParams.getAll('exclude'), [expected]);
+  }
+});
+
+test('PAGE-6: without a true exclude flag the x_timeline_home request is unchanged', async () => {
+  const before =
+    `/2/users/${ME_ID}/timelines/reverse_chronological?` +
+    new URLSearchParams({ ...TIMELINE_FIELD_PARAMS, max_results: '100' }).toString();
+  assert.equal(await homeRequestPath({}), before);
+  assert.equal(await homeRequestPath({ exclude_replies: false, exclude_reposts: false }), before);
+});
+
 test('PAGE-3: x_timeline_home clamps max_results below the window up to 5 and notes it', async () => {
   const http = mockHttp();
   http.pool
