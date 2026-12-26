@@ -408,6 +408,11 @@ work between today and them. None of the queue items changes `tools/list` (+0 B 
 
 None open. Closed since:
 
+- Q49: `authorize` says before the browser opens that X keeps one grant per app and user
+  (docs/07 AUTH-21). Source, read 2026-12-26: "X keeps one active OAuth grant per
+  `(app, user)`. Signing in from a second client with the same X app revokes the first
+  client's tokens." (<https://docs.x.com/x-ads-api/mcp>). X states it on its Ads MCP page, not
+  on the OAuth 2.0 pages; it has not been checked against the live API.
 - Q40: the startup security warnings are printed at every `X_MCP_LOG_LEVEL`, `silent` included
   (docs/07 LOG-11).
 - Q41: the write-rate guard counts each post of a thread (docs/07 WRATE-10).
