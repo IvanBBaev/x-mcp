@@ -473,6 +473,8 @@ None open. Closed since:
   private metrics and analytics, `Idempotency-Key`, refused posts, edits, clips and bulk
   bookmarks. Requests checked against X's OpenAPI document 2.175; tested offline, the answers
   come with the live session (H2).
+- Q72: `x-mcp-ai call <tool> --json '{…}'` runs one tool call from the shell through the
+  composed server, with an exit code by error class (docs/07 §31, docs/10 §7).
 - Q40: the startup security warnings are printed at every `X_MCP_LOG_LEVEL`, `silent` included
   (docs/07 LOG-11).
 - Q41: the write-rate guard counts each post of a thread (docs/07 WRATE-10).
