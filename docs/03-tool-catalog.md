@@ -275,9 +275,9 @@ Split into two tools (corner case MEDIA-3); `alt_text` is folded into upload (fo
 
 ## Deliberate omissions
 
-- **No batch write tools** (mass-follow, mass-like, thread-blast) — Automation Rules
-  risk; a thread is composed one `x_post_create` (with `reply_to_id`) at a time, which
-  keeps the human/agent in a reviewable loop.
+- **No mass-engagement write tools** (mass-follow, mass-like, mass-repost) — Automation Rules
+  risk. Two writes take several targets, up to 25 per call: `x_thread_create` (the posts of
+  one thread) and `x_bookmark_set` with `post_ids` (`add` only; bookmarks are private).
 - **No filtered-stream tools** in v1 — long-lived connections don't fit the stdio
   request/response model; revisit with Streamable HTTP (roadmap Phase 4).
 - **No list-conversations DM tool** — v2 exposes no such endpoint; DM reads go through

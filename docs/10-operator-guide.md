@@ -484,6 +484,8 @@ $0 write still counts. A safety rail against a runaway loop:
 - **Each post of a thread counts as one.** A thread that does not fit in what is left is
   refused whole, before its first post. If a thread stops part-way, the posts it never sent
   are un-counted. A cap below 25 therefore also limits how long a thread can be.
+- **A bulk bookmark counts as one.** `x_bookmark_set` with `post_ids` adds up to 25 bookmarks
+  in one request, and that call takes one write from the cap, however many posts it names.
 - **Fixed UTC windows.** The hourly count resets at the top of each UTC hour, the daily one
   at 00:00 UTC. Up to twice an hourly cap can therefore land in the minutes around the top of
   an hour; set a daily cap as well if that matters.
