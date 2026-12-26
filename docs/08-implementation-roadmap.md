@@ -575,6 +575,14 @@ before the charge. Limit: a 1:1 conversation passes by the other account's id on
 account pin, because nothing else local says which of the two ids is the signed-in one. Cases:
 docs/07 §35 (DMALLOW-*). `tools/list` +0 B. Not run against the live API.
 
+**Per-call cost ceiling shipped 2026-12-26 (queue Q69):** `X_MCP_MAX_CALL_COST` refuses one call
+whose worst-case estimate is above it, reads included, in both budget modes. It lives in the budget
+gate, not among the write checks: a read has a price too, and every call already has an estimate
+there. It compares that estimate, so there is no second price table, and it applies wherever the
+gate quotes or charges, which puts it before a sign-in and a confirmation question without a change
+to the registry. Limits: it bounds one call and not the total, and it knows only what the local
+price table knows. Cases: COST-10 to COST-13. `tools/list` +0 B, one new setting.
+
 ---
 
 **One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a
