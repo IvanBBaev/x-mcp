@@ -65,7 +65,8 @@ src/
     resolve.ts        #   id / @handle / status-URL resolution + per-process cache
     guards/           #   local write checks: guard.ts (contract, runner), index.ts (the list) (Q64),
                       #   pause.ts (kill switch, Q68),
-                      #   dmallow.ts (X_MCP_DM_ALLOW, Q66)
+                      #   dmallow.ts (X_MCP_DM_ALLOW, Q66),
+                      #   secrets.ts (X_MCP_BLOCK_PATTERNS, Q67)
     accountpin.ts     #   X_MCP_EXPECT_USER: compares the recorded account before a call (Q61)
     paginate.ts       #   pagination contract helper (opaque token round-trip, clamping)
     timebounds.ts     #   start_time/end_time normalization shared by the time-bounded reads
@@ -173,6 +174,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_DM_ALLOW` | — (off) | Who may get a DM: comma-separated numeric account ids, `@handles`, 1:1 conversation ids (`42-77`) and `group:<conversation id>`, at most 1000; a malformed value is fatal. A recipient the list does not cover in the form the call uses is a typed `policy` refusal before any request or charge; nothing is looked up ([07 §35](07-corner-cases.md) DMALLOW-*) |
 | `X_MCP_SIGN_IN` | `0` (off) | `1`: a call that needs the user token while none is stored shows X's authorization link over MCP elicitation (URL mode) and waits, before the write confirmation and the charge; ignored with a warning outside `oauth2` mode ([07 §27](07-corner-cases.md) SIGNIN-*) |
 | `X_MCP_EXPECT_USER` | — (off) | The one account this server may act as: a numeric account id or an `@handle`; anything else, or `app-only` mode, is refused at startup. A stored token of another account, or with none recorded, is a typed `auth` refusal before any request or charge; `X_MCP_SIGN_IN` is ignored with a warning ([07 §32](07-corner-cases.md) PIN-*) |
+| `X_MCP_BLOCK_PATTERNS` | — (off) | Outgoing secret scan: comma-separated entries, `@builtin` for the built-in set, anything else a plain case-insensitive substring (`\,` `\\` `\@` escape; 2–200 characters, at most 50 entries). A malformed value is fatal and the message names the entry's number, never its text ([07 §36](07-corner-cases.md) SCAN-*) |
 | `X_MCP_AVAILABILITY` | conservative (none) | Which account-gated surface is reachable; gates only `pilot`/`premium-user`/`enterprise` tool registration (archive & `user_search` are `app+user`, budget-guarded), surfaced in `auth_status`. Value vocabulary is defined by [01](01-api-landscape.md) (WP-0.10) |
 | `X_MCP_MEDIA_DIR` | — (default-deny) | **Required** for `media_upload`; every upload must `realpath` inside it (SEC-T9/MEDIA-5) |
 | `X_MCP_PROFILES_FILE` | — | JSON file defining multiple named accounts (work/personal/bot) |
@@ -442,12 +444,13 @@ The shipped guards, in order:
   server obeys it at its next write. Core does no I/O: `mcp/compose.ts` passes the guard a
   synchronous reader (`readPause`) from `api/pauseflag.ts`. Only a missing file means "not paused";
   anything else that cannot be read counts as paused.
+- `secret-scan` (Q67): `X_MCP_BLOCK_PATTERNS`, off unless set.
 
 A guard is `{ id, applies(tool), check(tool, input, facts) }`; `check` returns an `XError` or
 nothing. `facts` carries what the pipeline already knows: the price, the handles resolved so far,
-and `outbound`, the texts, URLs and recipients the call would send. The write tools that carry text
-to X as posts, threads, DMs and Article drafts declare `outbound`, so a guard never parses a tool's
-input. To add a guard:
+and `outbound`, the texts, URLs and recipients the call would send. The write tools that carry free
+text to X declare `outbound` (posts, threads, DMs, Article drafts, list names and descriptions,
+bookmark folder names, media alt text), so a guard never parses a tool's input. To add a guard:
 
 1. one file under `src/core/guards/` that exports its factory, which returns nothing when its
    setting is off;

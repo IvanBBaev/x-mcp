@@ -200,6 +200,13 @@
           "format": "string"
         },
         {
+          "name": "X_MCP_BLOCK_PATTERNS",
+          "description": "Refuse a write whose text or URL carries a secret. Comma-separated: @builtin for the built-in set (private keys, token and key formats, this server's own configured secrets), and plain substrings of your own in any case. Unset = no scan.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
           "name": "X_MCP_ALLOW_PROXY",
           "description": "Set to 1 to mark a Node env-proxying HTTP(S) proxy as trusted and silence the startup warning.",
           "isRequired": false,

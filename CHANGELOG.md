@@ -45,7 +45,14 @@ development chronology lives in `WORKLOG.md`.
   (170 B of it model-visible). Not yet confirmed on a live call.
 - A place in the call pipeline for local write checks. It runs before a write is counted,
   confirmed or charged, also on a dry run; a refusal names the check, in the result and as `check`
-  in the audit file. No new setting, no tool change (0 B `tools/list`).
+  in the audit file. Without a check switched on nothing changes: no tool change (0 B
+  `tools/list`).
+- `X_MCP_BLOCK_PATTERNS`: refuse a write whose text or URL carries a secret, before anything is sent,
+  asked or charged. The entry `@builtin` turns on the built-in set (private-key blocks, token and key
+  formats, this server's configured bearer token and client secret); every other comma-separated entry
+  is a plain substring of your own, in any case. The refusal names the field and the rule, never the
+  text or the pattern. Unset, nothing changes. Not covered: the stored OAuth access and refresh
+  tokens. 0 B of `tools/list`.
 - `x_post_get` takes `include`, a list of opt-in field groups that appear under `extra` on each
   post. The first group is `poll`: the options with their votes, the voting status and the end
   time. It is part of the same post read, so the price does not change; without `include` the

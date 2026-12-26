@@ -1,4 +1,4 @@
-// The write check seam end to end (docs/07 GUARD-*): test-only guards registered through the
+// The write check seam end to end (docs/07 GUARD-*), and the shipped secret scan (SCAN-*): test-only guards registered through the
 // same list mechanism as a shipped one, the real composition, a real SDK client, on both
 // protocol revisions. The network is the undici MockAgent: a request without an interceptor
 // fails loudly, and every refusal also asserts that no request line was logged.
@@ -24,6 +24,7 @@ import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
 import { policyError } from '../../src/core/errors.js';
 import type { WriteGuardFactory } from '../../src/core/guards/guard.js';
+import { WRITE_GUARDS } from '../../src/core/guards/index.js';
 import type { WriteCountEntry } from '../../src/core/writerate.js';
 import { composeServer } from '../../src/mcp/compose.js';
 import {
@@ -278,6 +279,86 @@ test('GUARD-10: a call confirmed in a round is checked again when it comes back'
   // The refusal came before the answer was read, so the human's yes still counts.
   assert.ok(!isInputRequiredResult(again) && again.isError !== true, JSON.stringify(again));
   assert.equal(h.writes.length, 1);
+  await h.close();
+});
+
+// --- Q67: the outgoing secret scan, through the shipped guard list --------------------------
+
+/** The pattern an operator set, and a text that contains it in another case. */
+const PATTERN = 'Project-Falcon';
+const LEAK = 'about PROJECT-falcon today';
+const KEY_BLOCK = `${'-'.repeat(5)}BEGIN ${['PRIVATE', 'KEY'].join(' ')}${'-'.repeat(5)} fake-body`;
+const SCAN_ENV = { X_MCP_BLOCK_PATTERNS: `@builtin,${PATTERN}` };
+
+for (const revision of REVISIONS) {
+  test(`SCAN-8: a refused text costs nothing and is written nowhere (${revision})`, async () => {
+    const h = await harness(revision, { guards: WRITE_GUARDS, env: SCAN_ENV });
+    const calls: readonly (readonly [string, object, RegExp])[] = [
+      ['x_post_create', { text: LEAK }, /"text" matches operator pattern 2/],
+      ['x_post_create', { text: LEAK, dry_run: true }, /operator pattern 2/],
+      ['x_thread_create', { posts: ['fine', KEY_BLOCK] }, /"posts\[1\]" matches a private key/],
+      ['x_dm_send', { ...DM, text: KEY_BLOCK }, /a private key block/],
+      ['x_list_create', { name: 'n', description: LEAK }, /"description" matches/],
+      ['x_list_update', { list_id: '1', name: PATTERN }, /"name" matches/],
+      ['x_bookmark_folder_create', { name: PATTERN }, /"name" matches/],
+      ['x_media_upload', { path: 'a.png', alt_text: LEAK }, /"alt_text" matches/],
+    ];
+    const answers: unknown[] = [];
+    for (const [tool, args, rule] of calls) {
+      const error = refused(await h.call(tool, args));
+      assert.equal(error.kind, 'policy', tool);
+      assert.equal(error.check, 'secret-scan', tool);
+      assert.match(error.message, rule);
+      answers.push(error);
+    }
+    h.nothingHappened();
+    assert.equal(h.audit.length, calls.length);
+    assert.ok(h.audit.every((e) => e.outcome === 'refused' && e.check === 'secret-scan'));
+    const written = JSON.stringify([answers, h.audit, h.lines]);
+    assert.ok(!/falcon|fake-body|BEGIN/i.test(written), 'neither the text nor the pattern');
+    await h.close();
+  });
+}
+
+test('SCAN-1: with the setting unset, the same text is sent and the surface is the same', async () => {
+  const off = await harness('2025-11-25', { guards: WRITE_GUARDS });
+  const on = await harness('2025-11-25', { guards: WRITE_GUARDS, env: SCAN_ENV });
+  assert.equal(
+    JSON.stringify((await off.client.listTools()).tools),
+    JSON.stringify((await on.client.listTools()).tools),
+  );
+  off.mock.pool
+    .intercept({ path: '/2/tweets', method: 'POST', body: JSON.stringify({ text: KEY_BLOCK }) })
+    .reply(201, { data: { id: '1', text: 'x' } });
+  const sent = await off.call('x_post_create', { text: KEY_BLOCK });
+  assert.ok(!isInputRequiredResult(sent) && sent.isError !== true, JSON.stringify(sent));
+  await off.close();
+  await on.close();
+});
+
+test('SCAN-7: the write tools without outbound are the ones that send no free text', async () => {
+  const h = await harness('2025-11-25');
+  const silent = h.composition.registry
+    .all()
+    .filter((tool) => !tool.policy.startsWith('read:') && tool.outbound === undefined)
+    .map((tool) => tool.name)
+    .sort();
+  // A new write tool lands here: give it `outbound`, or list it once it carries no text.
+  assert.deepEqual(silent, [
+    'x_article_publish',
+    'x_block_set',
+    'x_bookmark_set',
+    'x_follow_set',
+    'x_like_set',
+    'x_list_delete',
+    'x_list_follow_set',
+    'x_list_member_set',
+    'x_list_pin_set',
+    'x_mute_set',
+    'x_post_delete',
+    'x_post_hide_reply',
+    'x_repost_set',
+  ]);
   await h.close();
 });
 

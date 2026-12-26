@@ -77,7 +77,8 @@ model picks the tool. Three representative asks:
   `X_MCP_MAX_CALL_COST` refuses any single call that may cost more than you allow.
 - **Write guard rails, all opt-in** — write-rate caps per UTC hour/day
   (`X_MCP_WRITE_LIMITS`), human confirmation of writes over MCP elicitation
-  (`X_MCP_CONFIRM_WRITES`), a list of allowed DM recipients (`X_MCP_DM_ALLOW`), a local write audit log (`X_MCP_AUDIT_FILE`), and `dry_run: true`
+  (`X_MCP_CONFIRM_WRITES`), a list of allowed DM recipients (`X_MCP_DM_ALLOW`), a scan of outgoing
+  text for secrets (`X_MCP_BLOCK_PATTERNS`), a local write audit log (`X_MCP_AUDIT_FILE`), and `dry_run: true`
   on `x_post_create`, `x_thread_create` and `x_dm_send` to preview a request without sending it.
 - **Two auth modes** — OAuth 2.0 PKCE user context (primary, rotating refresh tokens,
   single-flight refresh) and app-only bearer for read-only deployments.
@@ -231,6 +232,7 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_DM_ALLOW` | | | Who may get a DM: comma-separated account ids, `@handles`, 1:1 conversation ids (`42-77`), `group:<conversation id>`. Anyone else is refused before any request or charge. Unset = no limit beyond the policy. |
 | `X_MCP_SIGN_IN` | off | | `1` = when no token is stored, a call that needs your account shows X's sign-in link (URL-mode elicitation) and waits. `oauth2` mode only; needs `http://127.0.0.1:8371/callback` on the app. |
 | `X_MCP_EXPECT_USER` | | | The one X account this server may act as: a numeric account id or an `@handle`. A stored token of another account is refused before any request or charge. `oauth2` mode only; run `authorize` once more if your token was stored by 0.9.0 or older. |
+| `X_MCP_BLOCK_PATTERNS` | | ✅ | Refuse a write whose text or URL contains a secret: `@builtin` turns on the built-in set (private-key blocks, token and key formats, this server's own configured secrets); every other comma-separated entry is a plain substring of your own, in any case. Unset = off. |
 | `X_MCP_AVAILABILITY` | | | Comma-separated availability classes to enable (`pilot`, `premium-user`, `enterprise`). |
 | `X_MCP_MEDIA_DIR` | | | Directory uploads must `realpath` inside (media default-deny). |
 | `X_MCP_PROFILES_FILE` | | | Multi-account profiles file. |

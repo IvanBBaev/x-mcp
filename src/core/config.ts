@@ -33,6 +33,8 @@ import path from 'node:path';
 import { z } from 'zod';
 
 import { parseExpectedUser } from './accountpin.js';
+import { parseBlockPatterns } from './guards/secrets.js';
+import type { BlockPatterns } from './guards/secrets.js';
 import type { ExpectedUser } from './accountpin.js';
 import { CONFIRM_FALLBACKS, parseConfirmWrites } from './confirm.js';
 import type { ConfirmWritesConfig } from './confirm.js';
@@ -100,6 +102,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_TOKEN_KEYCHAIN',
   'X_MCP_SIGN_IN',
   'X_MCP_EXPECT_USER',
+  'X_MCP_BLOCK_PATTERNS',
   'X_MCP_POLICY',
   'X_MCP_POLICY_ALLOW',
   'X_MCP_POLICY_DENY',
@@ -214,6 +217,11 @@ export interface Config {
   readonly signIn?: true;
   /** The one account this server may act as (`X_MCP_EXPECT_USER`; Q61, PIN-4). oauth2 only. */
   readonly expectUser?: ExpectedUser;
+  /**
+   * The outgoing secret scan (Q67, docs/07 §36): on exactly when `X_MCP_BLOCK_PATTERNS` is set.
+   * The patterns are secret-like values: never print or log them.
+   */
+  readonly blockPatterns?: BlockPatterns;
   /**
    * Human confirmation of writes (Q18, docs/07 §24): on exactly when `X_MCP_CONFIRM_WRITES` is
    * set (CONFIRM-1). `fallback` is `X_MCP_CONFIRM_FALLBACK`, default `refuse`.
@@ -568,6 +576,14 @@ function dmAllowField() {
   });
 }
 
+/** `X_MCP_BLOCK_PATTERNS` — `@builtin` and substrings (Q67, SCAN-2); the value is never echoed. */
+function blockPatternsField() {
+  return z.string().superRefine((v, ctx) => {
+    const result = parseBlockPatterns(v);
+    if ('error' in result) ctx.addIssue({ code: 'custom', message: result.error });
+  });
+}
+
 /** `X_MCP_CONFIRM_WRITES` — `all` or write cells (Q18, CONFIRM-1); one legible reason. */
 function confirmWritesField() {
   return z.string().superRefine((v, ctx) => {
@@ -597,6 +613,7 @@ const EnvObject = z.object({
   X_MCP_TOKEN_KEYCHAIN: flag().default('0'),
   X_MCP_SIGN_IN: flag().default('0'),
   X_MCP_EXPECT_USER: expectUserField().optional(),
+  X_MCP_BLOCK_PATTERNS: blockPatternsField().optional(),
   X_MCP_POLICY: enumField(POLICY_PRESETS).default('read-only'),
   X_MCP_POLICY_ALLOW: cellListField().optional(),
   X_MCP_POLICY_DENY: cellListField().optional(),
@@ -906,6 +923,7 @@ export function parseConfig(
     X_MCP_TOKEN_KEYCHAIN: normTrim(env.X_MCP_TOKEN_KEYCHAIN),
     X_MCP_SIGN_IN: normTrim(env.X_MCP_SIGN_IN),
     X_MCP_EXPECT_USER: normTrim(env.X_MCP_EXPECT_USER),
+    X_MCP_BLOCK_PATTERNS: normTrim(env.X_MCP_BLOCK_PATTERNS),
     X_MCP_POLICY: normTrim(env.X_MCP_POLICY),
     X_MCP_POLICY_ALLOW: normTrim(env.X_MCP_POLICY_ALLOW),
     X_MCP_POLICY_DENY: normTrim(env.X_MCP_POLICY_DENY),
@@ -1093,6 +1111,9 @@ export function parseConfig(
   }
   // WRATE-8 — a write cap that can never bind before another one.
   warnings.push(...writeLimitWarnings(limitList));
+  // SCAN-2 — already validated by the schema above; parsed again for its value.
+  const blockPatterns =
+    d.X_MCP_BLOCK_PATTERNS === undefined ? undefined : parseBlockPatterns(d.X_MCP_BLOCK_PATTERNS);
   // PIN-4 — a pin that cannot hold is refused, not ignored: app-only mode acts as no user.
   const expectUser =
     d.X_MCP_EXPECT_USER === undefined ? undefined : parseExpectedUser(d.X_MCP_EXPECT_USER);
@@ -1159,6 +1180,7 @@ export function parseConfig(
     ...(writeLimits !== undefined ? { writeLimits } : {}),
     ...(signIn ? { signIn } : {}),
     ...(expectUser !== undefined ? { expectUser } : {}),
+    ...(blockPatterns !== undefined && !('error' in blockPatterns) ? { blockPatterns } : {}),
     ...(confirmWrites !== undefined ? { confirmWrites } : {}),
     ...(dmAllow !== undefined && 'list' in dmAllow ? { dmAllow: dmAllow.list } : {}),
     ...(profile !== undefined ? { profile } : {}),

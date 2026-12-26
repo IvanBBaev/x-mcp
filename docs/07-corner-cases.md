@@ -1917,8 +1917,8 @@ so every guard is the server's own.
 ## 33. GUARD — Write checks *(Q64, Phase 4)*
 
 `[Q64]` = the Q64 item. Local rules about what may leave the machine, in `core/guards`, run by the
-registry. No rule ships with the seam: the cases use test-only guards registered through the same
-list. No setting and no tool change (0 B `tools/list`).
+registry. The cases use test-only guards registered through the same list; the shipped rules have
+sections of their own. No setting and no tool change (0 B `tools/list`).
 
 - **GUARD-1 — Order and place** `P1` `[Q64]`
   The checks run for every tool outside `read:*`, in list order, after the credential mode and
@@ -1943,7 +1943,8 @@ list. No setting and no tool change (0 B `tools/list`).
   repeated `id` stops the start.
 
 - **GUARD-6 — What leaves** `P1` `[Q64]`
-  `outbound` lists every text (poll options, each post of a thread, title and blocks of an Article),
+  `outbound` lists every text (poll options, each post of a thread, title and blocks of an Article;
+  list, bookmark folder and alt texts are SCAN-7),
   the URLs as COST-4 prices them, and the recipient of a DM in the form the caller used.
 
 - **GUARD-7 — Dry run** `P1` `[Q64]`
@@ -2037,3 +2038,48 @@ so a recipient passes only when the list proves it in the form the call used. No
 
 - **DMALLOW-8 — Off, and what it leaves alone** `P1` `[Q66]`
   Unset: same calls, same `tools/list`. Set: DM reads and `tools/list` do not change.
+
+---
+
+## 36. SCAN — Outgoing secret scan *(Q67, Phase 4)*
+
+`[Q67]` = the Q67 item. The write check `secret-scan`, set by `X_MCP_BLOCK_PATTERNS`. No tool change
+(0 B `tools/list`).
+
+- **SCAN-1 — Unset** `P1` `[Q67]`
+  Unset or blank, there is no check: the same text is sent and `tools/list` is the same.
+
+- **SCAN-2 — Syntax** `P1` `[Q67]`
+  Comma-separated entries, spaces around them ignored. `@builtin` turns on the built-in set; any other
+  entry is a pattern. `\,` `\\` `\@` write a comma, a backslash and a leading `@`. At most 50 entries
+  of 2 to 200 characters. An empty entry, an unknown `@` word, `builtin` without its `@`, a stray
+  backslash or a broken bound stops the start. The message names the entry's number, not its text.
+
+- **SCAN-3 — The built-in set** `P1` `[Q67]`
+  Refused: a PEM private-key marker, the token and key formats the log layer redacts, and the
+  configured bearer token and client secret by value, plain or URL-encoded.
+
+- **SCAN-4 — Ordinary writing passes** `P1` `[Q67]`
+  "Basic principles", a long run of `A`, a sentence about private keys, `barcode=123`. A configured
+  secret under 8 characters is not looked for, because it would match ordinary words.
+
+- **SCAN-5 — Operator patterns** `P1` `[Q67]`
+  A plain substring, compared without regard to case or Unicode composition; `a.c` does not match
+  `abc`. Patterns alone do not turn the built-in set on.
+
+- **SCAN-6 — What the refusal says** `P1` `[Q67]`
+  The rule class and the field (`posts[1].text`), never the match, the text or the pattern. A pattern
+  is named by the position of its entry in the setting.
+
+- **SCAN-7 — What is scanned** `P1` `[Q67]`
+  Every text and URL of `outbound`: posts, polls, threads, DMs, Article drafts, list names and
+  descriptions, bookmark folder names, media alt text. A test pins the write tools without `outbound`;
+  they take ids and switches only.
+
+- **SCAN-8 — No effect, no trace** `P1` `[Q67]`
+  A refused call, dry run included, sends and charges nothing on either protocol revision. The audit
+  entry and the log hold neither the text nor the pattern.
+
+Not covered: the stored OAuth access and refresh tokens; key formats of other vendors, unless their
+prefix is added as a pattern; a `Basic` or `Bearer` value under 20 characters or without a digit; text
+encoded, spaced out or split over several calls; the content and the name of a media file; reads.

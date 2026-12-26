@@ -63,6 +63,7 @@ import { defineTool } from '../core/tooldef.js';
 import type { ToolContext, ToolOutput } from '../core/tooldef.js';
 import { withSelfServeRemovalNote } from './self-serve.js';
 import { PAGE_TOKEN_DESC, RAW_PAGE_DESC, maxResultsDesc } from './params.js';
+import { urlsIn } from './posts.js';
 
 /**
  * Resolve the authenticated user's numeric id via `GET /2/users/me` (the AUTH-15 seam).
@@ -621,6 +622,7 @@ export const xBookmarkFolderCreate = defineTool({
   },
   phase: 3,
   input: folderCreateInput,
+  outbound: (input) => ({ texts: [input.name], urls: urlsIn([input.name]), recipients: [] }),
   handler: async (input, ctx) => {
     const userId = await resolveSelfId(
       ctx,

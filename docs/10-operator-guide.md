@@ -612,6 +612,38 @@ the model passed — the post text, the DM, the ids:
   included: nothing is sent, charged, counted or asked. The message says which form the list
   lacks, but not this variable's name, for the reason given in §6.3. DM reads are not affected.
 
+**Outgoing secret scan** (opt-in). `X_MCP_BLOCK_PATTERNS` refuses a write whose text or URL contains
+something that must not leave the machine. It is checked before anything is sent, asked or charged,
+on a dry run too:
+
+```bash
+X_MCP_BLOCK_PATTERNS='@builtin'                          # the built-in set
+X_MCP_BLOCK_PATTERNS='@builtin,Project Falcon,corp.lan'  # plus two patterns of your own
+X_MCP_BLOCK_PATTERNS='Falcon\, phase 2'                  # one pattern with a comma in it
+```
+
+- **Off unless set.** `@builtin` turns the built-in set on; patterns alone do not.
+- **The built-in set** refuses private-key blocks (PEM), the token and key formats the log
+  redaction knows (a `Bearer` or `Basic` credential, an app-only bearer token, `token=…`,
+  `client_secret=…`, `password=…`, a `?code=…` link and the like), and the bearer token or client
+  secret this server is configured with. A post that quotes such a form as an example is refused too.
+- **Your patterns** are plain text, not regular expressions, matched anywhere in the text in any
+  case. Short ones match inside words: `ion` refuses "version".
+- **Syntax.** Separate entries with commas; spaces around an entry are ignored. Write `\,` for a
+  comma, `\\` for a backslash and `\@` for a leading `@`. In a JSON client config each backslash is
+  doubled (`"Falcon\\, phase 2"`). At most 50 entries of 2 to 200 characters. A malformed value
+  stops the server at startup.
+- **What you see.** The refusal names the field and the rule, for example `The field "text" matches
+  operator pattern 2`: the number is the entry's position in the setting, `@builtin` included. The
+  pattern and the text are never printed, logged or written to the audit file.
+- **What is scanned.** Posts, poll options, threads, DMs, Article drafts, list names and
+  descriptions, bookmark folder names and media alt text. Not the content or name of a media file,
+  and nothing you read.
+- **Not covered: the stored OAuth access and refresh tokens.** The scan does not know their values.
+  Neither does it know key formats of other vendors (add a prefix as a pattern), a configured secret
+  under 8 characters, or text that was encoded or split. It catches accidents; the policy decides
+  what the agent may do.
+
 ## 6. Env recipes
 
 The full variable table is in the [README](../README.md#environment-variables); docs/02 §4

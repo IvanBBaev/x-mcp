@@ -54,6 +54,7 @@ import { XError, apiError, networkError, validationError } from '../core/errors.
 import { formatLogLine } from '../core/log.js';
 import { defineTool } from '../core/tooldef.js';
 import type { EndpointInvoker } from '../core/tooldef.js';
+import { urlsIn } from './posts.js';
 
 // Extension -> claimed MIME type (MEDIA-1). This is the supported-format surface;
 // anything else is refused locally before any I/O. The extension only ever CLAIMS a
@@ -662,6 +663,10 @@ function buildUploadTool(deps: MediaToolDeps) {
     },
     phase: 3,
     input: uploadInput,
+    outbound: (input) => {
+      const texts = input.alt_text === undefined ? [] : [input.alt_text];
+      return { texts, urls: urlsIn(texts), recipients: [] };
+    },
     handler: async (input, ctx) => {
       // Cancelled before we even started: no file is opened, no session is spent.
       throwIfCancelled(ctx.signal, 'No upload session had been opened yet — nothing was uploaded.');

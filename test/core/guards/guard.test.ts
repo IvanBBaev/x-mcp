@@ -1,5 +1,6 @@
 // The write check contract (docs/07 GUARD-*): the runner, the index builder and `outbound` of
-// the four tools that declare it. The end-to-end half is test/mcp/guards.test.ts.
+// the tools that declare it; for lists, folders and media see secrets.test.ts. The end-to-end half
+// is test/mcp/guards.test.ts.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

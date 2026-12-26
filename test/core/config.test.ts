@@ -1122,6 +1122,25 @@ test('DMALLOW-1: X_MCP_DM_ALLOW is off when blank and stops the start when malfo
   );
 });
 
+test('SCAN-2: X_MCP_BLOCK_PATTERNS is parsed at startup; unset or blank, the field is absent', () => {
+  const app = { X_MCP_AUTH_MODE: 'app-only', X_MCP_BEARER_TOKEN: 'app-bearer' };
+  assert.equal(Object.hasOwn(parseConfig(app), 'blockPatterns'), false);
+  assert.equal(
+    Object.hasOwn(parseConfig({ ...app, X_MCP_BLOCK_PATTERNS: ' ' }), 'blockPatterns'),
+    false,
+  );
+  const cfg = parseConfig({ ...app, X_MCP_BLOCK_PATTERNS: '@builtin,internal' });
+  assert.deepEqual(cfg.blockPatterns, {
+    builtin: true,
+    patterns: [{ entry: 2, text: 'internal' }],
+  });
+  assert.ok(!cfg.warnings.some((w) => /BLOCK_PATTERNS|unknown/i.test(w)));
+  assertFatal(
+    () => parseConfig({ ...app, X_MCP_BLOCK_PATTERNS: 'internal,' }),
+    /X_MCP_BLOCK_PATTERNS entry 2 is empty/,
+  );
+});
+
 test('PIN-6: with the pin, X_MCP_SIGN_IN=1 is ignored with a warning', () => {
   const cfg = parseConfig({
     X_MCP_AUTH_MODE: 'oauth2',

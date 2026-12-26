@@ -57,6 +57,7 @@ import { classifyUserRef, resolveUserId } from '../core/resolve.js';
 import { defineTool } from '../core/tooldef.js';
 import type { CostEstimate, ToolContext, ToolOutput } from '../core/tooldef.js';
 import { PAGE_TOKEN_DESC, RAW_PAGE_DESC, maxResultsDesc } from './params.js';
+import { urlsIn } from './posts.js';
 
 // --- List-id normalization (REND-8; core/resolve has no list parser, so it lives here) --
 
@@ -269,6 +270,10 @@ export const xListCreate = defineTool({
   },
   phase: 3,
   input: createInput,
+  outbound: (input) => {
+    const texts = [input.name, input.description].filter((text) => text !== undefined);
+    return { texts, urls: urlsIn(texts), recipients: [] };
+  },
   handler: async (input, ctx) => {
     const res = await createList(ctx.http, {
       name: input.name,
@@ -318,6 +323,10 @@ export const xListUpdate = defineTool({
   },
   phase: 3,
   input: updateInput,
+  outbound: (input) => {
+    const texts = [input.name, input.description].filter((text) => text !== undefined);
+    return { texts, urls: urlsIn(texts), recipients: [] };
+  },
   handler: async (input, ctx) => {
     const listId = parseListId(input.list_id);
     if (

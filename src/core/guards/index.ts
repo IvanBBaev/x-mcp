@@ -3,11 +3,13 @@
 import { dmAllow } from './dmallow.js';
 import type { WriteGuard, WriteGuardDeps, WriteGuardFactory } from './guard.js';
 import { pauseGuard } from './pause.js';
+import { secretScanGuard } from './secrets.js';
 
 export const WRITE_GUARDS: readonly WriteGuardFactory[] = [
   // First: a pause answers before any rule about the content (Q68).
   pauseGuard,
   dmAllow, // X_MCP_DM_ALLOW (Q66)
+  secretScanGuard,
 ];
 
 /** `id` goes into the audit file and into messages, so its shape is fixed here. */
