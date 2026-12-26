@@ -496,6 +496,21 @@ Cases: docs/07 §32 (PIN-*). `tools/list` +0 B, one new setting. Not yet run aga
 
 ---
 
+**One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a
+second cashtag in the input schema of `x_post_create` and `x_thread_create`, for every caller. X's
+rule is narrower. Read 2026-12-26, the
+[Manage Posts integration guide](https://docs.x.com/x-api/posts/manage-tweets/integrate) says "Posts
+created via the API are limited to a maximum of 1 cashtag (e.g. `$TICKER`) per post. Requests that
+include more than 1 cashtag will be rejected.", under a heading that says the restrictions "apply to
+self-serve (Pay Per Use) API customers only. Enterprise API customers are not subject to these
+limits." The [introduction page](https://docs.x.com/x-api/posts/manage-tweets/introduction) repeats
+it for "Self-serve customers". The schema does not know the account's plan, so a refusal there would
+block posts that X accepts from Enterprise accounts. X's
+[changelog](https://docs.x.com/changelog) has no entry for the limit, so its start date is not
+documented; the pages do not define a cashtag or say whether a repeated symbol counts twice. The
+live probe `probe-posts` ([docs/14](14-live-testing.md)) already asks whether two cashtags are
+refused, and billed when refused. No tool, parameter or `tools/list` change.
+
 ## Open work as of 2026-12-24
 
 A gap analysis of `main` (`a6628b5`) on 2026-12-24 compared the code with the checklist
