@@ -630,6 +630,15 @@ change their price, and they have their own cell. A value `confirm` is not built
 all 24 sampled mutants there are killed, the kill switch and the DM allowlist included. The last run
 over the whole core, before those two were merged, killed 141 of 152 (92.8 %, seed 1).
 
+**Confirmation after reads, shipped 2026-12-27 (queue Q71):** `X_MCP_CONFIRM_WRITES=after-read`
+sends a write without a question until this server process has returned content from X, and asks
+the human before every write from then on. The mark is set by a successful call in a `read:*` cell
+that sent a request to X, whoever wrote the content, and is never cleared while the process lives.
+Listed cells still always ask; `all` stands alone. Limits: it narrows the window and does not make
+an agent safe, the policy stays the real control; content from elsewhere is not seen; a restart
+starts unmarked, and `x-mcp-ai call` runs one process per call, so the mark never carries over
+there. Cases: docs/07 CONFIRM-11, CONFIRM-12. `tools/list` +0 B.
+
 ---
 
 **One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a
