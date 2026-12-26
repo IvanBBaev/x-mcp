@@ -676,6 +676,7 @@ requests the same way.
 | `revoke` | Revoke the stored refresh and access tokens at X (`POST /2/oauth2/revoke`), then delete them from the token file or keychain entry the server reads. Exit 1 if any step failed. |
 | `init [--client <name>] [--dry-run] [--yes]` | Add the server to one MCP client's config, then run `doctor` and offer `authorize` ([§2](#guided-setup)). Exit 1 on a refusal or a failed step. |
 | `spend [--json]` | Print the persisted spend ledger's day and month totals and, when `X_MCP_AUDIT_FILE` is set, the audited write calls. No X call, no write. Exit 1 if a file could not be read. |
+| `call <tool> [--json '{…}']` | One tool call through the same policy, budget, guards and audit as the server. Prints the result as JSON; the exit code tells the error class (below). |
 
 **`revoke`** uses the same configuration as the server (`X_MCP_AUTH_MODE=oauth2`, the
 client id/secret and the token file or keychain), so it removes exactly the pair the server
@@ -701,12 +702,51 @@ Run it with the same environment as the server (the MCP client config's `env` bl
 looks at a different ledger or none. The figures are the server's local estimates, not X's
 billing; `--json` prints the same data as one JSON object.
 
+**`call`** starts the server in-process, sends it one tool call and prints the answer:
+
+```text
+$ npx x-mcp-ai call x_post_get --json '{"ids":["1460323737035677698"]}'
+```
+
+It is a real call: a read or write is sent to X, billed and, for a write, audited. Without
+`--json` the tool gets `{}`. Run it with the same environment as the server. What to know:
+
+- stdout has one JSON document: the tool's structured result, or `{"error":{"kind":…}}` as an
+  MCP client sees it. Diagnostics go to stderr. After exit 1 or a bad command line stdout is empty.
+- Nobody can be asked. A write covered by `X_MCP_CONFIRM_WRITES` follows
+  `X_MCP_CONFIRM_FALLBACK`: refused by default, sent unconfirmed with `proceed`. There is no
+  flag that skips it. In-session sign-in is not available either; run `authorize` first.
+- Each `call` is a session of its own, so `X_MCP_CREDIT_BUDGET` limits one call, not a script
+  that makes many. `X_MCP_DAILY_BUDGET`, `X_MCP_MONTHLY_BUDGET` and `X_MCP_WRITE_LIMITS` are
+  kept in files and count across calls and servers.
+- Arguments are visible in the shell history and the process list.
+- Ctrl-C or SIGTERM cancels the call. A request that was already sent may have taken effect.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The tool succeeded |
+| 1 | Startup failure or an internal error |
+| 2 | Bad command line, unknown tool or input the tool refuses (`validation`) |
+| 3 | `auth` |
+| 4 | `scope` |
+| 5 | `forbidden` |
+| 6 | `rate-limit`: X's limit or `X_MCP_WRITE_LIMITS` |
+| 7 | `budget` |
+| 8 | `billing` |
+| 9 | `policy`, including a write that was not confirmed |
+| 10 | `not-found` |
+| 11 | `api` |
+| 12 | `network` |
+| 130 | Interrupted (SIGINT or SIGTERM) |
+
+A bad command line, an unknown tool and refused input fail before anything is sent or charged.
+
 There is no `--help` or `--version` flag. Unknown leading tokens fall through to `serve`
 and are rejected by the config contract.
 
 ## 8. Operating notes
 
-- **stdout is JSON-RPC only.** All diagnostics, warnings and fatal reasons go to stderr.
+- **Under `serve`, stdout is JSON-RPC only.** All diagnostics, warnings and fatal reasons go to stderr.
   Never wrap the command in a shell script that echoes to stdout.
 - **Startup is fail-closed.** A configuration problem prints one
   `x-mcp-ai: fatal: <reason>` line and exits non-zero rather than starting degraded.

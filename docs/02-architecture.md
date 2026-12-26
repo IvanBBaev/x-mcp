@@ -98,6 +98,8 @@ src/
     revoke.ts         #   under the refresh lock: revoke the stored tokens at X (POST /2/oauth2/revoke),
                       #   delete locally (Q17)
     spend.ts          #   read-only ledger + audit totals, no X call, --json (Q17)
+    call.ts           #   one tools/call to the composed server over an in-process transport;
+                      #   exit code by error class (Q72)
   mcp/                # MCP adapter
     compose.ts        #   serve-path wiring: ports, gates, tools, registry from a Config
     server.ts         #   McpServer wiring, capability negotiation, tool registration

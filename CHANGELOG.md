@@ -38,6 +38,10 @@ development chronology lives in `WORKLOG.md`.
 - `x_timeline_home` takes `exclude_replies` and `exclude_reposts`, as `x_timeline_user` does.
   They are sent as X's `exclude` parameter; without them the request is unchanged. It costs
   +123 B of `tools/list`, to 75,839 of 80,000 B (model-visible 41,317 of 44,000 B).
+- `x-mcp-ai call <tool> --json '{…}'` runs one tool call from the shell through the same policy,
+  budget, guards and audit as the server. The result goes to stdout as JSON and the exit code
+  tells the error class (table in `docs/10-operator-guide.md` §7). A write that needs a
+  confirmation follows `X_MCP_CONFIRM_FALLBACK`.
 
 ## [0.9.0] - 2026-12-25
 

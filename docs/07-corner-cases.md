@@ -1726,3 +1726,38 @@ directory. Sources for paths and shapes: docs/08 (Q53).
 - **INIT-10 — Doctor, then sign-in** `P3` `[Q53]`
   `doctor` runs with the entry's `X_MCP_*` values, references and placeholders left out. Sign-in is
   offered only for `oauth2` with a known client ID, a passing `doctor` and a terminal, on port 8371.
+
+## 31. CALL — CLI `call` *(Q72, Phase 4)*
+
+`[Q72]` = the Q72 item. `x-mcp-ai call <tool> --json '{…}'` is a client of the composed server,
+so every guard is the server's own.
+
+- **CALL-1 — One call, one JSON document** `P3` `[Q72]`
+  stdout has the tool's structured result and the exit code is 0. The charge, the ledger entry
+  and the audit event are those of a server call. Without `--json` the arguments are `{}`.
+
+- **CALL-2 — A bad command line** `P3` `[Q72]`
+  A missing tool, malformed or non-object JSON, a repeated `--json` or an unknown argument: exit 2
+  with the usage on stderr, before the server is composed. The message never quotes the JSON.
+
+- **CALL-3 — Unknown tool and refused input** `P3` `[Q72]`
+  A `validation` error, exit 2, with zero charge, zero requests and no write counted.
+
+- **CALL-4 — The guards of the server** `P3` `[Q72]`
+  Policy, credential mode, budget and write rate refuse as they do for any client. The ledger
+  and the write counter span calls; `X_MCP_CREDIT_BUDGET` covers one call.
+
+- **CALL-5 — Confirmation** `P3` `[Q72]`
+  Nobody can be asked, so `X_MCP_CONFIRM_FALLBACK` decides (CONFIRM-5). No prompt and no flag.
+
+- **CALL-6 — Exit code by error class** `P3` `[Q72]`
+  Every class has a fixed code (docs/10 §7). A failure without a class exits 1 with an empty
+  stdout.
+
+- **CALL-7 — Interrupted** `P3` `[Q72]`
+  SIGINT or SIGTERM cancels the call and exits 130. The call still settles its charge and leaves
+  its audit event. An interrupt before the call sends nothing.
+
+- **CALL-8 — The built command** `P3` `[Q72]`
+  `call` is routed by the entry point, stdout carries only the result and the process exits with
+  the code above.

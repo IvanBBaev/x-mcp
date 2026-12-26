@@ -305,8 +305,9 @@ X_MCP_POLICY=read-only node build/src/index.js serve
 | `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix; no billable calls. `--connect` adds one unauthenticated reachability GET. |
 | `revoke` | Revoke the stored OAuth 2.0 tokens at X (`POST /2/oauth2/revoke`) and delete them from the token file / keychain, all under the token store's refresh lock (nothing is touched if the lock cannot be taken). The local delete also runs when X cannot be reached; exit 1 if any step failed. |
 | `spend [--json]` | Print today's and this month's spend from the persisted ledger and, with `X_MCP_AUDIT_FILE`, the audited write calls by outcome and tool. Read-only; no X call. |
+| `call <tool> [--json '{…}']` | Run one tool call from the shell through the same policy, budget, guards and audit as the server, and print the result as JSON. The exit code tells the error class ([table](docs/10-operator-guide.md#7-command-line-interface)). |
 
-stdout carries JSON-RPC only; diagnostics, warnings and the single
+Under `serve`, stdout carries JSON-RPC only; diagnostics, warnings and the single
 `x-mcp-ai: fatal: <reason>` startup line go to stderr. Symptom-driven fixes are in
 [`docs/11-troubleshooting.md`](docs/11-troubleshooting.md).
 
@@ -463,7 +464,7 @@ src/
 ├── tools/              # one module per package (posts, search, graph, …)
 ├── mcp/                # compose, server, rounds, schema, structured, gates, session, prompts,
 │                       #   progress
-└── cli/                # dispatch, authorize, doctor, revoke, spend
+└── cli/                # dispatch, authorize, doctor, revoke, spend, call
 ```
 
 `manifest.json` at the root is the Claude Desktop bundle manifest (MCPB 0.3);

@@ -24,6 +24,7 @@ import {
   createStdinReadLine,
   createSystemBrowserOpener,
 } from './cli/authorize.js';
+import { createCallCli } from './cli/call.js';
 import { createDoctorCli } from './cli/doctor.js';
 import type { DoctorStat } from './cli/doctor.js';
 import { parseSubcommand } from './cli/dispatch.js';
@@ -430,12 +431,43 @@ async function runInit(rest: readonly string[]): Promise<number> {
   return run(rest);
 }
 
+/**
+ * Q72 — `call`: one tool call through the composed server, so with the startup notices, the
+ * file-backed ledger, counters and audit of `serve`. The first SIGINT/SIGTERM cancels the
+ * call and lets it settle; a second one ends the process.
+ */
+async function runCall(rest: readonly string[]): Promise<number> {
+  const { config, warnings } = loadConfig();
+  const logger = loggerFor(config);
+  const permissionWarnings = tokenFileWarnings(config);
+  for (const warning of [...warnings, ...permissionWarnings]) logger.security(warning);
+  for (const warning of config.warnings) {
+    if (config.securityWarnings.includes(warning)) logger.security(warning);
+    else logger.warn(warning);
+  }
+  const interrupt = new AbortController();
+  process.once('SIGINT', () => interrupt.abort());
+  process.once('SIGTERM', () => interrupt.abort());
+  const run = createCallCli({
+    createServer: () =>
+      composeServer(config, {
+        tokenFilePermissionAlreadyReported: permissionWarnings.length > 0,
+        logSink: stderrSink,
+      }).createServer(),
+    signal: interrupt.signal,
+    stdout: writeLine(process.stdout),
+    stderr: writeLine(process.stderr),
+  });
+  return run(rest);
+}
+
 const CLI_COMMANDS: Partial<Record<Subcommand, (rest: readonly string[]) => Promise<number>>> = {
   authorize: runAuthorize,
   doctor: runDoctor,
   revoke: runRevoke,
   spend: runSpend,
   init: runInit,
+  call: runCall,
 };
 
 // docs/04 §6 — a failing log write must never fail (or crash) the process: a closed stderr
