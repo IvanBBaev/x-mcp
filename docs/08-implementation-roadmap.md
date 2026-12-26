@@ -559,6 +559,14 @@ on 2025-11-25 a write already waiting for a confirmation is still sent if the hu
 an agent with a shell can run `resume` itself. Cases: docs/07 PAUSE-1 to PAUSE-7. `tools/list` +0 B,
 no new setting.
 
+**Limits shown where they are needed, shipped 2026-12-26 (queue Q70):** a result of a call that
+reached X carries `meta.rate_limit { remaining, reset_at }` for that call's bucket, so a model can
+pace itself without another call. `x_rate_limit_status` reports what is left of each configured
+write cap, which under OAuth 2.0 was visible only through a dry run. Both reuse the tracked table
+and the write-rate guard. Limits: a failed call carries no `meta`, and the state is what X last
+reported to this process, so another process on the same token is not counted. Cases: RATE-8,
+WRATE-11. `tools/list` +0 B.
+
 ---
 
 **One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a
