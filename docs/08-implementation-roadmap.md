@@ -621,6 +621,15 @@ staying at two more tools (3,403 B wire and 2,295 B model-visible free). It reco
 now, and the passthrough only as an opt-in package for a named use case. OpenAPI 2.175 and the
 pricing page were read 2026-12-27. No `src/` change, `tools/list` +0 B.
 
+**URL-post rule shipped 2026-12-27 (queue Q65):** `X_MCP_URL_POSTS=refuse` refuses a post, a thread
+or an Article draft whose text carries a URL, before anything is counted, asked or charged
+([10 §5](10-operator-guide.md)). It reads the detection that sets the $0.20 price (COST-4), so the
+rule and the quote agree. The default `allow` changes nothing. DMs are not covered: a URL does not
+change their price, and they have their own cell. A value `confirm` is not built. Cases: docs/07 §38
+(URLP-*). `tools/list` +0 B, one new setting. The mutation run now covers `src/core/guards`:
+all 24 sampled mutants there are killed, the kill switch and the DM allowlist included. The last run
+over the whole core, before those two were merged, killed 141 of 152 (92.8 %, seed 1).
+
 ---
 
 **One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a
