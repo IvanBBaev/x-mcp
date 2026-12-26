@@ -293,6 +293,28 @@ Nothing was sent or charged in any case.
 | Changes to env have no effect | The client caches the spawned server. Fully restart the client. |
 | Windows path errors | Escape backslashes in JSON, or use forward slashes. |
 
+## 10. A DM conversation or message is missing
+
+The DM tools use X's `/2/dm_*` endpoints, which return less than the X app shows. In order of
+likelihood:
+
+1. **The chat is encrypted X Chat.** From 2027-01-01 00:00 UTC X upgrades 1:1 chats between two
+   accounts that both have X Chat keys. It can happen earlier, when an account sets up X Chat,
+   and it cannot be undone. New messages in such a chat are available only through X's separate
+   X Chat API, which this server does not implement: read and send them in the X app. Older
+   unencrypted messages stay listed within the 30-day window, so the chat looks as if it had
+   stopped.
+2. **The events are older than about 30 days.** X does not return them.
+3. **The page is not the last one.** Pass `next_token` back as `page_token`.
+
+Chats with an account that has no X Chat keys stay on these endpoints. For group conversations
+X's pages disagree: the [migration guide](https://docs.x.com/xchat/migrate-from-legacy-dms.md)
+names only 1:1 chats, the [X Chat troubleshooting page](https://docs.x.com/xchat/troubleshooting.md)
+says all conversations are converted.
+
+An `x_dm_send` that X refuses ends with the same note. It is one possible reason, not a
+diagnosis: look at `refusal` and `platform_detail` in the error first.
+
 When reporting a problem, include the `doctor` output (it is already secret-scrubbed), the
 client name and version, and the `kind`/`message` of the failing tool result — never a
 token.

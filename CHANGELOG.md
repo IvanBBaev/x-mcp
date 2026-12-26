@@ -43,6 +43,13 @@ development chronology lives in `WORKLOG.md`.
   tells the error class (table in `docs/10-operator-guide.md` §7). A write that needs a
   confirmation follows `X_MCP_CONFIRM_FALLBACK`.
 
+### Changed
+
+- The three DM reads, the `x_dm_send` result and a refused `x_dm_send` say what the DM tools
+  cannot reach: from 2027-01-01 00:00 UTC (for some chats earlier), new messages in a 1:1 chat
+  between two accounts that both have X Chat keys are encrypted. The requests are unchanged.
+  See docs/11 §10 and docs/12 §4.
+
 ## [0.9.0] - 2026-12-25
 
 The first release since 0.8.0: 49 tools, up from 41. There is no recorded run against the live

@@ -389,6 +389,20 @@ next to 2025-11-25. On the new revision write confirmation and sign-in are asked
 (MODERN-*). `tools/list` +0 B, 49 tools, no new setting or dependency. Meant for the release
 after 0.9.0. Not yet seen: the dialogs in a real client (H3).
 
+**DM results name the X Chat cutover, shipped 2026-12-26 (queue Q45):** the three DM reads,
+the `x_dm_send` result and its refused sends say that encrypted X Chat messages are out of
+reach. Fact-checked 2026-12-26 against X's
+[migration guide](https://docs.x.com/xchat/migrate-from-legacy-dms.md), its
+[FAQ](https://docs.x.com/xchat/migrate-from-legacy-dms/faq.md) and the
+[X Chat troubleshooting page](https://docs.x.com/xchat/troubleshooting.md). From 2027-01-01
+00:00 UTC eligible 1:1 chats between accounts with X Chat keys are upgraded; this can happen
+earlier, when an account sets up X Chat. Only new messages leave `/2/dm_*`: the endpoints stay
+on, with no sunset scheduled, for older unencrypted messages and for accounts without keys.
+Two points are open. The guide and the FAQ name only 1:1 chats, while the troubleshooting page
+says "all conversations convert to encrypted", so nothing is promised about groups. The answer
+of a legacy send into an encrypted chat is undocumented (H2 can capture it). docs/07 DM-6.
+No request changes. `tools/list` +0 B; model-visible +0 B.
+
 **One-click install links shipped 2026-12-26 (queue Q54):** README and docs/10 §4.6 link to the
 installers of VS Code, Cursor, LM Studio and Goose. Formats checked on 2026-12-26:
 [VS Code](https://code.visualstudio.com/api/extension-guides/ai/mcp) (`vscode:mcp/install?` +

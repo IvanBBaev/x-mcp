@@ -99,6 +99,15 @@ any other read. The bookmark-folder reads (`x_bookmark_folders_list`,
 `x_bookmark_folder_posts`) are the same class: folder names are the owner's own labels
 (sanitized and marked untrusted), and a folder's posts come back as ids only.
 
+**Encrypted X Chat.** The DM tools read and send unencrypted messages only. From 2027-01-01
+00:00 UTC (for some chats earlier) new messages in a 1:1 chat between two accounts that both
+have X Chat keys are end-to-end encrypted. This server holds no X Chat keys and does not call
+the X Chat API, so it can neither read those messages nor pass them to a model. Two things do
+not follow from that: older unencrypted messages of the same chat can still be returned within
+the 30-day window, and chats with an account that has no X Chat keys stay unencrypted and
+readable with `read:dm`. Every DM result carries a note about this. Source:
+[X's migration guide](https://docs.x.com/xchat/migrate-from-legacy-dms.md), read 2026-12-26.
+
 **Third-party data.** Posts, profiles and especially DMs are other people's personal data.
 If you enable `read:dm`, you are routing private correspondence — including messages
 written by people who never consented to an AI reading them — into a model context. Treat

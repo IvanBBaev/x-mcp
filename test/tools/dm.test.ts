@@ -11,7 +11,13 @@ import assert from 'node:assert/strict';
 
 import { mapHttpError } from '../../src/api/errors.js';
 import { WRITE_AMBIGUITY, createHttpClient } from '../../src/api/http.js';
-import { XError, apiError } from '../../src/core/errors.js';
+import {
+  XError,
+  apiError,
+  forbiddenError,
+  hadUnansweredAttempt,
+  markUnansweredAttempt,
+} from '../../src/core/errors.js';
 import {
   POLICY_PRESETS,
   classifyTool,
@@ -29,6 +35,7 @@ import type { AnyToolDef, ToolContext } from '../../src/core/tooldef.js';
 import {
   DM_BODIES_OMITTED_NOTE,
   DM_RETENTION_NOTE,
+  DM_XCHAT_NOTE,
   dmTools,
   xDmConversationEventsList,
   xDmEventsList,
@@ -374,7 +381,7 @@ test('x_dm_send to a participant: POST /2/dm_conversations/with/:id/messages wit
     conversation_id: '9-777',
     event_id: '1900000000000000009',
   });
-  assert.equal(out.summary, 'Sent DM to conversation 9-777.');
+  assert.equal(out.summary, `Sent DM to conversation 9-777. ${DM_XCHAT_NOTE}`);
   mock.assertDone();
   await mock.close();
 });
@@ -412,7 +419,7 @@ test('x_dm_send: a 2xx confirmation without the documented envelope still report
 
   const out = await xDmSend.handler({ participant: '777', text: 'ping' }, contextFor(mock));
   assert.deepEqual(out.data, { sent: true });
-  assert.equal(out.summary, 'Sent DM.');
+  assert.equal(out.summary, `Sent DM. ${DM_XCHAT_NOTE}`);
   mock.assertDone();
   await mock.close();
 });
@@ -770,4 +777,120 @@ test('DM-5: the dry-run preview shows the attachment on both routes', () => {
       },
     ],
   );
+});
+
+// --- DM-6: what the X Chat cutover hides (Q45) ------------------------------------
+
+test('DM-6: the note names the date, the condition and the limit of the DM tools', () => {
+  assert.match(DM_XCHAT_NOTE, /2027-01-01 00:00 UTC/);
+  assert.match(DM_XCHAT_NOTE, /1:1 chat between two accounts that both have X Chat keys/);
+  assert.match(DM_XCHAT_NOTE, /neither list nor send/);
+});
+
+test('DM-6: all three reads carry the X Chat note, on empty pages and with bodies', async () => {
+  const mock = mockHttp();
+  const routes = [
+    '/2/dm_events',
+    '/2/dm_conversations/9-777/dm_events',
+    '/2/dm_conversations/with/777/dm_events',
+  ];
+  for (const fixture of ['dm/events-empty.json', 'dm/events-page.json']) {
+    for (const path of routes) {
+      mock.pool
+        .intercept({ path, method: 'GET', query: DM_PROJECTION })
+        .reply(200, loadFixture<Record<string, unknown>>(fixture));
+    }
+  }
+  for (const include_text of [false, true]) {
+    const outs = [
+      await xDmEventsList.handler({ include_text }, contextFor(mock)),
+      await xDmConversationEventsList.handler(
+        { conversation_id: '9-777', include_text },
+        contextFor(mock),
+      ),
+      await xDmParticipantEventsList.handler(
+        { participant: '777', include_text },
+        contextFor(mock),
+      ),
+    ];
+    for (const out of outs) {
+      const page = out.data as Page<unknown>;
+      assert.ok(page.note?.includes(DM_XCHAT_NOTE));
+    }
+  }
+  mock.assertDone();
+  await mock.close();
+});
+
+test('DM-6: a refused send keeps its class and data and gains the X Chat note, on both routes', async () => {
+  const cases = [
+    { status: 403, kind: 'forbidden' },
+    { status: 404, kind: 'not-found' },
+    { status: 400, kind: 'api' },
+  ] as const;
+  const targets = [
+    { path: '/2/dm_conversations/with/777/messages', input: { participant: '777' } },
+    { path: '/2/dm_conversations/9-777/messages', input: { conversation_id: '9-777' } },
+  ];
+  for (const { status, kind } of cases) {
+    for (const { path, input } of targets) {
+      const mock = mockHttp();
+      mock.pool
+        .intercept({ path, method: 'POST' })
+        .reply(status, { title: 'Refused', detail: 'No delivery.', status, type: 'about:blank' });
+      await assert.rejects(
+        () => xDmSend.handler({ ...input, text: 'hi' }, contextFor(mock)),
+        (err: unknown) => {
+          assert.ok(XError.is(err));
+          assert.equal(err.kind, kind);
+          assert.equal(err.retryable, false);
+          assert.equal(err.data.http_status, status);
+          assert.equal(err.data.platform_detail, 'No delivery.');
+          assert.ok(err.message.endsWith(` ${DM_XCHAT_NOTE}`));
+          return true;
+        },
+      );
+      mock.assertDone();
+      await mock.close();
+    }
+  }
+});
+
+test('DM-6: errors the encrypted chat cannot explain are left as they are', async () => {
+  for (const status of [401, 429, 503]) {
+    const mock = mockHttp();
+    mock.pool
+      .intercept({ path: '/2/dm_conversations/with/777/messages', method: 'POST' })
+      .reply(status, { title: 'Failed', status });
+    await assert.rejects(
+      () => xDmSend.handler({ participant: '777', text: 'hi' }, contextFor(mock)),
+      (err: unknown) => {
+        assert.ok(XError.is(err));
+        assert.ok(!err.message.includes(DM_XCHAT_NOTE), `HTTP ${status}`);
+        return true;
+      },
+    );
+    await mock.close();
+  }
+});
+
+test('DM-6: the note keeps the "unanswered attempt" mark the budget settlement reads', async () => {
+  for (const marked of [true, false]) {
+    const refusal = forbiddenError('Refused.', { fix: 'operator', data: { http_status: 403 } });
+    if (marked) markUnansweredAttempt(refusal);
+    const ctx: ToolContext = {
+      ports: makePorts(),
+      http: { send: () => Promise.reject(refusal) },
+    };
+    await assert.rejects(
+      () => xDmSend.handler({ participant: '777', text: 'hi' }, ctx),
+      (err: unknown) => {
+        assert.ok(XError.is(err));
+        assert.equal(err.message, `Refused. ${DM_XCHAT_NOTE}`);
+        assert.equal(err.fix, 'operator');
+        assert.equal(hadUnansweredAttempt(err), marked);
+        return true;
+      },
+    );
+  }
 });

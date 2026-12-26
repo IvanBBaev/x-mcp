@@ -25,6 +25,8 @@
 //   DM-5  `x_dm_send` takes ONE optional `media_id` (X supports one attachment per message),
 //         sent as `attachments: [{ media_id }]` on both send routes; `text` is then optional,
 //         but a send with neither is refused in the schema, before any charge (Q21).
+//   DM-6  these endpoints carry unencrypted messages only. Every read page, every send result
+//         and every refused send says that encrypted X Chat messages are out of reach (Q45).
 //
 // Policy note (POL-3/POL-4): `read:dm` and `write:dm` appear in NO preset, including
 // `full`. The ToolDefs below only DECLARE the cells; enforcement lives in core/policy.
@@ -34,7 +36,12 @@ import { z } from 'zod';
 import { defineTool } from '../core/tooldef.js';
 import type { ToolContext, ToolOutput, ToolPreview, XApiRequest } from '../core/tooldef.js';
 import type { ResolveCache } from '../core/resolve.js';
-import { validationError, XError } from '../core/errors.js';
+import {
+  XError,
+  hadUnansweredAttempt,
+  markUnansweredAttempt,
+  validationError,
+} from '../core/errors.js';
 import { PAGE_DEFAULTS, pageCost } from '../core/pagecost.js';
 import type { PageSpec } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
@@ -56,7 +63,7 @@ import type { DmMessage, RawDmSendResult } from '../api/endpoints/dm.js';
 import type { RawSingleResponse } from '../core/render.js';
 import { DRY_RUN_DESC, PAGE_TOKEN_DESC, maxResultsDesc } from './params.js';
 
-// --- Notes (DM-2 / DM-3) ---------------------------------------------------------
+// --- Notes (DM-2 / DM-3 / DM-6) --------------------------------------------------
 
 /** Retention note attached to EVERY DM read result — even empty pages (DM-2). */
 export const DM_RETENTION_NOTE = 'X returns at most the last 30 days of DM events.';
@@ -64,6 +71,15 @@ export const DM_RETENTION_NOTE = 'X returns at most the last 30 days of DM event
 /** Note attached to minimized pages so the agent knows how to opt in to bodies (DM-3). */
 export const DM_BODIES_OMITTED_NOTE =
   'Message bodies and media omitted; pass include_text: true to include them.';
+
+/**
+ * What the X Chat cutover hides (DM-6). Source: docs.x.com/xchat/migrate-from-legacy-dms and
+ * its FAQ, read 2026-12-26. Only NEW messages leave these endpoints; older unencrypted ones
+ * stay readable, and a chat can be encrypted before the cutover date.
+ */
+export const DM_XCHAT_NOTE =
+  'From 2027-01-01 00:00 UTC (for some chats earlier), new messages in a 1:1 chat between two ' +
+  'accounts that both have X Chat keys are encrypted; the DM tools can neither list nor send them.';
 
 // --- Input validation ------------------------------------------------------------
 
@@ -144,7 +160,7 @@ function prepareDmRequest(input: SharedDmInput): PreparedDmRequest {
   };
 }
 
-// --- Output shaping (DM-2 / DM-3) ------------------------------------------------
+// --- Output shaping (DM-2 / DM-3 / DM-6) -----------------------------------------
 
 /** The default, minimized DM event render: ids, timestamps, participants — no body (DM-3). */
 interface MinimizedDm {
@@ -166,7 +182,7 @@ function minimizeDmPage(page: Page<CompactDm>): Page<MinimizedDm> {
 }
 
 /**
- * Shape one DM-event response. Every page carries the DM-2 retention note; without
+ * Shape one DM-event response. Every page carries the DM-2 and DM-6 notes; without
  * `include_text: true` the items are minimized to ids/timestamps/participants (DM-3), with
  * it they carry the sanitized bodies (REND-6 via renderDmPage).
  */
@@ -177,6 +193,7 @@ function renderDmEvents(
 ): ToolOutput {
   const extraNotes = [
     DM_RETENTION_NOTE, // DM-2
+    DM_XCHAT_NOTE, // DM-6
     ...notes,
     ...(includeText ? [] : [DM_BODIES_OMITTED_NOTE]), // DM-3
   ];
@@ -462,6 +479,39 @@ function previewDmSend(
   };
 }
 
+/** The classes X's refusal of a send maps to, when the target itself may be the reason. */
+const UNDELIVERED_KINDS: ReadonlySet<XError['kind']> = new Set(['forbidden', 'not-found', 'api']);
+
+/**
+ * DM-6: X does not document how `/2/dm_*` answers a send into an encrypted chat, so every
+ * refusal that could be one says what these tools cannot reach. Only a 4xx is a refusal: a
+ * 5xx or a transport failure may have been delivered and keeps its NET-4 text unchanged.
+ */
+function withXChatNote(err: unknown): unknown {
+  if (!XError.is(err) || !UNDELIVERED_KINDS.has(err.kind)) return err;
+  const status = err.data.http_status ?? 0;
+  if (status < 400 || status >= 500) return err;
+  const noted = new XError(err.kind, `${err.message} ${DM_XCHAT_NOTE}`, {
+    retryable: err.retryable,
+    fix: err.fix,
+    data: err.data,
+    cause: err,
+  });
+  if (hadUnansweredAttempt(err)) markUnansweredAttempt(noted);
+  return noted;
+}
+
+/** Run the send itself (not the handle lookup before it) under the DM-6 error note. */
+async function deliver(
+  send: Promise<RawSingleResponse<RawDmSendResult>>,
+): Promise<RawSingleResponse<RawDmSendResult>> {
+  try {
+    return await send;
+  } catch (err) {
+    throw withXChatNote(err);
+  }
+}
+
 export const xDmSend = defineTool({
   name: 'x_dm_send',
   title: 'Send a direct message',
@@ -497,10 +547,10 @@ export const xDmSend = defineTool({
     let res: RawSingleResponse<RawDmSendResult>;
     if (input.conversation_id !== undefined) {
       const conversationId = parseConversationId(input.conversation_id);
-      res = await sendDmToConversation(ctx.http, { conversationId, ...message });
+      res = await deliver(sendDmToConversation(ctx.http, { conversationId, ...message }));
     } else if (input.participant !== undefined) {
       const participantId = await resolveParticipantId(input.participant, ctx);
-      res = await sendDmToParticipant(ctx.http, { participantId, ...message });
+      res = await deliver(sendDmToParticipant(ctx.http, { participantId, ...message }));
     } else {
       // Unreachable via the registry (the schema guarantees exactly one target); kept as a
       // defensive fallback for direct handler calls that bypass schema validation (e.g. tests).
@@ -510,14 +560,15 @@ export const xDmSend = defineTool({
     // DRIFT-1: tolerate a 2xx confirmation without the documented envelope.
     const conversationId = res.data?.dm_conversation_id;
     const eventId = res.data?.dm_event_id;
+    const sent =
+      conversationId !== undefined ? `Sent DM to conversation ${conversationId}.` : 'Sent DM.';
     return {
       data: {
         sent: true,
         ...(conversationId !== undefined ? { conversation_id: conversationId } : {}),
         ...(eventId !== undefined ? { event_id: eventId } : {}),
       },
-      summary:
-        conversationId !== undefined ? `Sent DM to conversation ${conversationId}.` : 'Sent DM.',
+      summary: `${sent} ${DM_XCHAT_NOTE}`, // DM-6
     };
   },
 });

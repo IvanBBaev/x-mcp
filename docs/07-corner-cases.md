@@ -621,6 +621,16 @@ credits, not tiers, for post-2026-02-06 developers.)*
   schema, before any budget charge. The confirmation question names the `media_id`; the
   audit event records it as a target id and never the text.
 
+- **DM-6 — Encrypted X Chat messages are out of reach, and the results say so** `P3` `[Q45]`
+  The `/2/dm_*` endpoints carry unencrypted messages only. From 2027-01-01 00:00 UTC (for
+  some chats earlier) new messages in a 1:1 chat between two accounts that both have X Chat
+  keys are encrypted and leave these endpoints. Every DM read page (empty ones too) says so in
+  `note`, `x_dm_send` says so in `summary`, and a send that X refuses with a 4xx mapped to
+  `forbidden`, `not-found` or `api` carries the same sentence at the end of its message, with
+  class, `fix`, `retryable` and `data` unchanged. A 5xx or a transport failure keeps its NET-4
+  text, and `auth` and `rate-limit` errors are not touched. No request changes and there is no
+  extra call. How X answers a legacy send into an encrypted chat is undocumented.
+
 ## 11. REND — Rendering & partial results
 
 - **REND-1 — Zero results render explicitly** `P1` `[DX-F3]`
