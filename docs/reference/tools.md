@@ -87,6 +87,7 @@ Takes no input fields.
 | Field | Type | Required | Description |
 |---|---|:--:|---|
 | `ids` | string[] (1–100 items) | ✅ | Post references to fetch. Each is a numeric post id or a full status URL (e.g. https://x.com/user/status/123). 1-100 per call. |
+| `include` | `poll`[] |  | Adds under `extra`: poll (options with votes, status, end time). |
 | `raw` | boolean |  |  |
 
 ### `x_post_create`

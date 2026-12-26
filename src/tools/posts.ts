@@ -30,6 +30,7 @@ import type {
 } from '../api/endpoints/posts.js';
 import { WRITE_AMBIGUITY } from '../api/http.js';
 import { CONTENT_MANAGE_USD, POST_DELETE_USD } from '../core/budget.js';
+import { POST_INCLUDE_GROUPS, describeInclude, selectGroups } from '../core/include/index.js';
 import { XError, forbiddenError, notFoundError, validationError } from '../core/errors.js';
 import {
   RAW_MAX_RESULTS,
@@ -54,6 +55,7 @@ const TITLE = 'Get posts';
  * numeric post id or a full status URL; returns compacted posts plus a `missing[]` list for
  * ids that could not be fetched (deleted / protected / not found — REND-2). `raw: true`
  * bypasses compaction and returns the uncompacted, size-capped API envelope (REND-10).
+ * `include` opts into field groups (core/include); the list there drives the enum.
  */
 const getInput = z
   .object({
@@ -65,6 +67,10 @@ const getInput = z
         'Post references to fetch. Each is a numeric post id or a full status URL ' +
           '(e.g. https://x.com/user/status/123). 1-100 per call.',
       ),
+    include: z
+      .array(z.enum(POST_INCLUDE_GROUPS.map((group) => group.name)))
+      .optional()
+      .describe(describeInclude(POST_INCLUDE_GROUPS)),
     raw: z.boolean().optional(),
   })
   .strict()
@@ -104,7 +110,8 @@ export const xPostGet = defineTool({
     // POST-8: duplicates are de-duplicated AFTER normalization (so a bare id and a
     // status URL of the same post collapse) and before the request is sent.
     const ids = [...new Set(input.ids.map(parsePostId))];
-    const res = await getPosts(ctx.http, { ids });
+    const include = selectGroups(POST_INCLUDE_GROUPS, input.include);
+    const res = await getPosts(ctx.http, { ids, include });
 
     // Billed per post X actually returned, not per call and not per id asked for (COST-3):
     // ids that came back in `errors[]` (deleted, protected) returned no resource. Counted
@@ -124,7 +131,7 @@ export const xPostGet = defineTool({
       };
     }
 
-    const batch = renderPosts(res);
+    const batch = renderPosts(res, include);
     const summary = `${batch.items.length} post(s)${
       batch.missing?.length ? `, ${batch.missing.length} missing` : ''
     }`;

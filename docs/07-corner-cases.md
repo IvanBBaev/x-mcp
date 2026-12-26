@@ -707,6 +707,18 @@ credits, not tiers, for post-2026-02-06 developers.)*
   the **same** render object and can never diverge; output schemas join the public
   API under the semver rules.
 
+- **REND-12 — Opt-in field groups (`include`)** `P3` `[Q48]`
+  Without `include`, or with an empty list, the request, the result and the price are
+  byte-identical to a tool that has no such parameter. An unknown group is refused by the
+  schema: no charge, no request. A repeated group counts once, and no value is sent twice in
+  one selector (X declares the lists unique). `raw: true` returns the added fields. A post
+  with nothing to show for any group has no `extra` key.
+
+- **REND-13 — The `poll` group** `P3` `[Q48]`
+  Options come in ballot order; labels are third-party text and are sanitized (REND-6). A
+  field X withholds is left out. A poll id without its expansion object, or a null
+  `poll_ids`, gives a post without `extra.poll`, never an error (REND-5).
+
 ## 12. NET — Network & parser failures
 
 - **NET-1 — Non-JSON error bodies** `P1` `[QA-F10]`

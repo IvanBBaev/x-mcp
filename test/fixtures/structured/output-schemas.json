@@ -342,6 +342,9 @@
             },
             "paid_partnership": {
               "type": "boolean"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "author", "text"]
@@ -1224,6 +1227,9 @@
             },
             "paid_partnership": {
               "type": "boolean"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "author", "text"]
@@ -1830,6 +1836,9 @@
             },
             "paid_partnership": {
               "type": "boolean"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "author", "text"]
@@ -2093,6 +2102,9 @@
             },
             "paid_partnership": {
               "type": "boolean"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "author", "text"]
@@ -2225,6 +2237,9 @@
             },
             "paid_partnership": {
               "type": "boolean"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "author", "text"]
@@ -2433,6 +2448,9 @@
             },
             "paid_partnership": {
               "type": "boolean"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "author", "text"]
@@ -2565,6 +2583,9 @@
             },
             "paid_partnership": {
               "type": "boolean"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "author", "text"]
@@ -2697,6 +2718,9 @@
             },
             "paid_partnership": {
               "type": "boolean"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "author", "text"]

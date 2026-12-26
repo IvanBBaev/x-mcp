@@ -30,6 +30,7 @@
   "posts/degraded-includes.json": "GET /2/tweets",
   "posts/long-note.json": "GET /2/tweets",
   "posts/partial-missing.json": "GET /2/tweets",
+  "posts/poll.json": "GET /2/tweets",
   "posts/two-posts.json": "GET /2/tweets",
   "scenarios/conversation-page.json": "GET /2/tweets/search/recent",
   "scenarios/mentions-page.json": "GET /2/users/{id}/mentions",

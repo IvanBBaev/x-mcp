@@ -252,6 +252,128 @@ test('raw: true returns the uncompacted, size-capped envelope', async () => {
   await mock.close();
 });
 
+// --- include (Q48, docs/07 REND-12 / REND-13) -------------------------------------
+
+/** The exact query `include: ["poll"]` sends: the default one plus the poll selectors. */
+function pollQueryFor(ids: string): Record<string, string> {
+  return {
+    ...queryFor(ids),
+    expansions: `${COMMON_QUERY.expansions},attachments.poll_ids`,
+    'poll.fields': 'options,voting_status,end_datetime,duration_minutes',
+  };
+}
+
+test('REND-13: include ["poll"] requests the poll and renders it under extra.poll', async () => {
+  const mock = mockHttp();
+  mock.pool
+    .intercept({ path: '/2/tweets', method: 'GET', query: pollQueryFor('501,502') })
+    .reply(200, loadFixture<RawListResponse<RawTweet>>('posts/poll.json'));
+
+  const out = await xPostGet.handler({ ids: ['501', '502'], include: ['poll'] }, contextFor(mock));
+  const [withPoll, without] = (out.data as BatchResult<CompactPost>).items;
+
+  assert.deepEqual(withPoll?.extra, {
+    poll: {
+      options: [
+        { label: 'Tabs', votes: 40 },
+        { label: 'Spaces', votes: 60 },
+      ],
+      status: 'closed',
+      ends_at: '2026-12-21T09:00:00.000Z',
+    },
+  });
+  assert.ok(without !== undefined && !('extra' in without), 'a post with no poll has no extra');
+  assert.equal(out.units, 2); // still one resource per post: the poll adds no charge
+
+  mock.assertDone();
+  await mock.close();
+});
+
+test('REND-12: without include the request, the result and the price are unchanged', async () => {
+  // The response carries a poll nobody asked for, so a leak into the result would show.
+  const results = [];
+  for (const include of [undefined, []]) {
+    const mock = mockHttp();
+    mock.pool
+      .intercept({ path: '/2/tweets', method: 'GET', query: queryFor('501,502') })
+      .reply(200, loadFixture<RawListResponse<RawTweet>>('posts/poll.json'));
+    const input = { ids: ['501', '502'], ...(include === undefined ? {} : { include }) };
+    results.push(await xPostGet.handler(input, contextFor(mock)));
+    mock.assertDone();
+    await mock.close();
+  }
+
+  const author = '@author_one';
+  const expected = JSON.stringify({
+    data: {
+      items: [
+        {
+          id: '501',
+          author,
+          text: 'Tabs or spaces?',
+          url: 'https://x.com/i/status/501',
+          created_at: '2026-12-20T09:00:00.000Z',
+        },
+        {
+          id: '502',
+          author,
+          text: 'No poll here.',
+          url: 'https://x.com/i/status/502',
+          created_at: '2026-12-20T09:05:00.000Z',
+        },
+      ],
+    },
+    summary: `2 post(s) ${UNTRUSTED_CONTENT_NOTE}`,
+    units: 2,
+  });
+  assert.deepEqual(
+    results.map((result) => JSON.stringify(result)),
+    [expected, expected],
+  );
+  // The reservation does not depend on `include` either.
+  assert.deepEqual(reservation(xPostGet, { ids: ['20', '21'], include: ['poll'] }), ['r:post', 2]);
+  assert.deepEqual(reservation(xPostGet, { ids: ['20', '21'] }), ['r:post', 2]);
+});
+
+test('REND-12: a repeated group is requested once', async () => {
+  const mock = mockHttp();
+  mock.pool
+    .intercept({ path: '/2/tweets', method: 'GET', query: pollQueryFor('501') })
+    .reply(200, loadFixture<RawListResponse<RawTweet>>('posts/poll.json'));
+  await xPostGet.handler({ ids: ['501'], include: ['poll', 'poll'] }, contextFor(mock));
+  mock.assertDone();
+  await mock.close();
+});
+
+test('REND-12: raw: true with include returns the added fields uncompacted', async () => {
+  const mock = mockHttp();
+  const fixture = loadFixture<RawListResponse<RawTweet>>('posts/poll.json');
+  mock.pool
+    .intercept({ path: '/2/tweets', method: 'GET', query: pollQueryFor('501,502') })
+    .reply(200, fixture);
+
+  const input = { ids: ['501', '502'], include: ['poll'], raw: true };
+  const out = await xPostGet.handler(input, contextFor(mock));
+  const raw = out.data as RawListResponse<RawTweet>;
+  assert.deepEqual(raw.includes, fixture.includes);
+  assert.deepEqual(raw.data, fixture.data);
+
+  mock.assertDone();
+  await mock.close();
+});
+
+test('REND-12: an unknown include group is refused before any charge or request', async () => {
+  const { reg, budgetChecks } = chargeCountingRegistry(xPostGet);
+  const ctx = noHttpCtx();
+  for (const include of [['polls'], ['poll', 'owner_metrics'], 'poll']) {
+    await assert.rejects(
+      () => reg.call('x_post_get', { ids: ['501'], include }, ctx),
+      xErrorOf('validation', /include/),
+    );
+  }
+  assert.equal(budgetChecks(), 0);
+});
+
 test('POST-8: 101 ids fail input validation before any HTTP; 100 ids pass', () => {
   // The registry runs `tool.input` validation before the handler, so the limit is
   // exercised at the schema boundary — no context (and no network) is ever built.

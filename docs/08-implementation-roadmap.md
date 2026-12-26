@@ -224,6 +224,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > `api_version` in `x_auth_status` (2026-12-26, Q50): no tool or parameter change, +32 B
 > (**75,871 B**); model-visible +0 B.
+>
+> `include` on `x_post_get` (2026-12-26, Q48): no new tool, +358 B (**76,229 B**);
+> model-visible +150 B (**41,467 B** of 44,000 B).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -440,6 +443,26 @@ new setting or dependency. Not yet run against a real client (H3). Sources, all 
   (<https://docs.x.com/fundamentals/developer-apps>,
   <https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code>).
 
+**`include` on `x_post_get` shipped 2026-12-26 (queue Q48):** opt-in field groups under `extra`,
+first group `poll`. A group is one file in `src/core/include/` and one line in its `index.ts`;
+the schema, the description, the request and the rendering follow from that line. Checked
+2026-12-26 against X's OpenAPI document (2.175): `GET /2/tweets` declares `poll.fields` and the
+`attachments.poll_ids` expansion, and the response carries `includes.polls`. The pricing page
+bills per resource returned and has no row for polls, so the read is billed per post as before;
+that is not confirmed on a live call. The fixture `posts/poll.json` is hand-written from that
+document and waits for the H2 capture. docs/07 REND-12, REND-13. `tools/list` +358 B
+(**76,229 B**: 150 B for the parameter, 208 B for `extra` in the 8 tools that return posts);
+model-visible +150 B (**41,467 B** of 44,000 B).
+*`include` on the list reads: not added.* Their output schemas already carry `extra`, so the
+parameter alone would cost 150 B per tool, wire and model-visible: `x_search_recent`,
+`x_search_archive`, `x_timeline_user`, `x_timeline_home`, `x_timeline_mentions`,
+`x_list_timeline` and `x_bookmarks_list`, 1,050 B for all seven, plus each later group's
+text once per tool. All seven would take 41% of the remaining model-visible headroom. The detour
+through `x_post_get` is one more call but normally no more money: X does not bill the same post
+twice within a UTC day (a soft guarantee), though the session budget here counts it again. So
+the list reads should not get `include` by default; if a concrete need appears, start with
+`x_search_recent` and `x_timeline_user` (300 B).
+
 **Bulk and folder bookmarks shipped 2026-12-26 (queue Q46):** `x_bookmark_set` takes
 `post_ids` (up to 25 posts, `add` only) next to `post`, and an optional `folder_id` (`add`
 only). Fact-checked 2026-12-26 against docs.x.com `create-bookmark`, the pricing page and
@@ -581,9 +604,9 @@ above; this is the single list to walk before tagging:
       added 429 B, Q21 253 B and Q39 128 B (77,840 B);
       the Q43 trims took off 2,604 B (75,236 B), Q46 added 480 B (75,716 B)
       and Q47 123 B: 75,839 B.
-      Q50 then added 32 B: **75,871 B** (5.2% headroom).
+      Q50 then added 32 B (75,871 B) and Q48 358 B: **76,229 B** (4.7% headroom).
       From Q13 (2026-11-21) the same gate also caps the model-visible sub-measure at
-      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, 40,930 B after Q20, Q21 and Q39, 41,194 B after Q46, now **41,317 B / 44,000 B** after Q47; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
+      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, 40,930 B after Q20, Q21 and Q39, 41,194 B after Q46, 41,317 B after Q47, now **41,467 B / 44,000 B** after Q48; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
       baseline (49); see the Phase 4 note.*
 - [x] Security re-audit of the **implementation** against T1–T17 + kill-chains A–D.
       *T-320, 2026-08-07 — [reviews/07-implementation-audit.md](reviews/07-implementation-audit.md).

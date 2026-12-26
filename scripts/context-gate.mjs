@@ -83,7 +83,9 @@
 // **75,716 bytes** — ~4,284 B of headroom. Q47 then added `exclude_replies` and
 // `exclude_reposts` to x_timeline_home, with one wording shared with x_timeline_user (+123 B,
 // model-visible +123 B): **75,839 bytes**. Q50 then declared `api_version` in the
-// x_auth_status outputSchema (+32 B, model-visible +0 B): **75,871 bytes** — ~4,129 B of
+// x_auth_status outputSchema (+32 B, model-visible +0 B): **75,871 bytes**. Q48 then added
+// `include` to x_post_get (+150 B) and one loose `extra` key to the compact post, paid by the 8
+// tools that return posts (+208 B): +358 B, model-visible +150 B: **76,229 bytes** — ~3,771 B of
 // headroom. The
 // nine remaining design-catalogue rows were already cut for the same reason (docs/decisions/
 // 0002); landing anything else means trimming descriptions first, or raising the cap as a
@@ -98,7 +100,7 @@
 // `{"tools":[…]}` envelope (scripts/lib/context-budget.mjs `modelVisibleView`). It is taken
 // over the same configurations and enforced against its own worst case (again `read-only`,
 // whose " (disabled by policy …)" suffixes sit in the descriptions). Measured at the 49-tool
-// surface: **39,802 bytes**; Q14's three `dry_run` inputs then cost +303 B: **40,105 bytes**; the x_user_search `maxLength` (2026-12-22) +15 B: **40,120 bytes**; Q20's thread-post media and `made_with_ai` +429 B: **40,549 bytes**; Q21's DM media +253 B: **40,802 bytes**; Q39's `paid_partnership` +128 B: **40,930 bytes**; Q46's bulk and folder bookmarks +264 B: **41,194 bytes**. The cap was set at 40,000 B in Q13 (198 B of headroom, effectively a
+// surface: **39,802 bytes**; Q14's three `dry_run` inputs then cost +303 B: **40,105 bytes**; the x_user_search `maxLength` (2026-12-22) +15 B: **40,120 bytes**; Q20's thread-post media and `made_with_ai` +429 B: **40,549 bytes**; Q21's DM media +253 B: **40,802 bytes**; Q39's `paid_partnership` +128 B: **40,930 bytes**; Q46's bulk and folder bookmarks +264 B: **41,194 bytes**; Q47's exclude flags +123 B: **41,317 bytes**; Q48's `include` +150 B: **41,467 bytes**. The cap was set at 40,000 B in Q13 (198 B of headroom, effectively a
 // freeze) and raised by the owner on 2026-11-24 to **44,000 bytes** — ~4,198 B (9.5%) of
 // headroom at the Q13 measure (3,895 B / 8.9% after Q14), enough for a few small additions while still catching silent growth. The wire cap stays
 // 80,000 B; the two caps are independent and both must hold.
@@ -128,13 +130,13 @@ const BUILD = new URL('build/src/', REPO);
 const BUDGET_BYTES = 80_000;
 
 /** The measurement this budget was set from — printed so drift against it is visible. */
-const BASELINE_BYTES = 75_871;
+const BASELINE_BYTES = 76_229;
 
 /** The enforced cap, in UTF-8 bytes, on the model-visible view (header, Q13 / e1). */
 const MODEL_VISIBLE_BUDGET_BYTES = 44_000;
 
 /** The model-visible measurement its cap was set from. */
-const MODEL_VISIBLE_BASELINE_BYTES = 41_317;
+const MODEL_VISIBLE_BASELINE_BYTES = 41_467;
 
 /** Listed tools in every configuration (hide-denied off). Changing it is deliberate (e3). */
 const TOOL_COUNT_BASELINE = 49;

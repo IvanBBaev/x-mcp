@@ -72,6 +72,8 @@ export interface CompactPost {
   readonly truncated?: boolean;
   /** Present (true) only when the author disclosed the post as a paid promotion. */
   readonly paid_partnership?: boolean;
+  /** Opt-in field groups by name (`include`, core/include); absent unless one was asked for. */
+  readonly extra?: Readonly<Record<string, object>>;
 }
 
 /** Public metrics on a user profile. Omitted fields mean the API withheld them. */

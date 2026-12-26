@@ -195,6 +195,8 @@ const COMPACT_POST: SchemaNode = {
     note_tweet: STR,
     truncated: BOOL,
     paid_partnership: BOOL,
+    // Loose on purpose: each `include` group (core/include) owns the shape of its own key.
+    extra: { type: 'object' },
   },
   required: ['id', 'author', 'text'],
 };

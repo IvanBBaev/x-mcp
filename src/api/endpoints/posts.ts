@@ -5,6 +5,8 @@
 // (core/render, T-117). No I/O, auth, retry, or error mapping lives here; `http.send`
 // owns all of that.
 
+import { widenQuery } from '../../core/include/group.js';
+import type { IncludeGroup } from '../../core/include/group.js';
 import type { EndpointInvoker, OAuthScope, XApiRequest } from '../../core/tooldef.js';
 import type { RawListResponse, RawSingleResponse, RawTweet } from '../../core/render.js';
 
@@ -26,21 +28,30 @@ const POST_LOOKUP_SCOPES: readonly OAuthScope[] = ['tweet.read', 'users.read'];
 /**
  * Batch-fetch posts by numeric id via `GET /2/tweets?ids=…` (up to 100 per call). Ids are
  * comma-joined onto the query; the response envelope's `errors[]` carries any that could not
- * be fetched (the tool maps those to `missing[]`, REND-2). Returns the raw typed envelope.
+ * be fetched (the tool maps those to `missing[]`, REND-2). Each `include` group widens the
+ * field selectors; without one the query is the default set. Returns the raw typed envelope.
  */
 export async function getPosts(
   http: EndpointInvoker,
-  params: { readonly ids: readonly string[] },
+  params: {
+    readonly ids: readonly string[];
+    readonly include?: readonly IncludeGroup<RawTweet>[];
+  },
 ): Promise<RawListResponse<RawTweet>> {
   const req: XApiRequest = {
     method: 'GET',
     path: '/2/tweets',
     query: {
       ids: params.ids.join(','),
-      'tweet.fields': TWEET_FIELDS,
-      expansions: EXPANSIONS,
-      'user.fields': USER_FIELDS,
-      'media.fields': MEDIA_FIELDS,
+      ...widenQuery(
+        {
+          'tweet.fields': TWEET_FIELDS,
+          expansions: EXPANSIONS,
+          'user.fields': USER_FIELDS,
+          'media.fields': MEDIA_FIELDS,
+        },
+        params.include ?? [],
+      ),
     },
     scopes: POST_LOOKUP_SCOPES,
   };

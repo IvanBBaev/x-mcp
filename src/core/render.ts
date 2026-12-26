@@ -34,6 +34,8 @@ import type {
 // Re-export the canonical partial-failure shapes so batch tools can import them alongside
 // the renderers from this module (the definitions live in ./render-shapes.ts — INT-4).
 export type { BatchResult, Missing, MissingReason } from './render-shapes.js';
+import { renderExtra } from './include/group.js';
+import type { IncludeGroup } from './include/group.js';
 import { FIELD_CAPS, sanitizeOptional, sanitizeText } from './sanitize.js';
 
 // ---------------------------------------------------------------------------------------
@@ -729,10 +731,20 @@ function withMissing<T>(
 // Batch lookups (post_get / user_get with N ids) -> BatchResult (REND-2).
 // ---------------------------------------------------------------------------------------
 
-/** Compact a batch post lookup, surfacing unresolved ids in `missing[]`. */
-export function renderPosts(res: RawListResponse<RawTweet>): BatchResult<CompactPost> {
+/**
+ * Compact a batch post lookup, surfacing unresolved ids in `missing[]`. Each `include` group
+ * the caller asked for adds its block under `extra` on the posts that have one.
+ */
+export function renderPosts(
+  res: RawListResponse<RawTweet>,
+  include: readonly IncludeGroup<RawTweet>[] = [],
+): BatchResult<CompactPost> {
   const inc = buildIncludes(res.includes);
-  const items = asArray(res.data).map((t) => renderPostWith(t, inc));
+  const items = asArray(res.data).map((t): CompactPost => {
+    const post = renderPostWith(t, inc);
+    const extra = renderExtra(include, t, res.includes);
+    return extra === undefined ? post : { ...post, extra };
+  });
   return withMissing(items, res.errors);
 }
 

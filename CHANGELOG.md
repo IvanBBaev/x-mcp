@@ -10,6 +10,11 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- `x_post_get` takes `include`, a list of opt-in field groups that appear under `extra` on each
+  post. The first group is `poll`: the options with their votes, the voting status and the end
+  time. It is part of the same post read, so the price does not change; without `include` the
+  request and the result are the same as before. `raw: true` returns the added fields too. It
+  costs 358 B of `tools/list` (150 B of it model-visible).
 - MCP revision 2026-07-28 over stdio, next to 2025-11-25; the client's first message decides. On
   the new revision a write confirmation or a sign-in link is returned as an `input_required`
   result and the client calls again with the answer. An answer counts once, within 5 minutes and

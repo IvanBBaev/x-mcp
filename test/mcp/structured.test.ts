@@ -15,6 +15,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/
 import { createRateLimitTracker } from '../../src/api/ratelimit.js';
 import { parseConfig } from '../../src/core/config.js';
 import { ZERO_RESULTS_NOTE } from '../../src/core/render-shapes.js';
+import { POST_INCLUDE_GROUPS } from '../../src/core/include/index.js';
 import {
   buildPage,
   renderDmPage,
@@ -295,6 +296,15 @@ test('REND-11/REND-2/REND-7: a real partial batch render conforms to x_post_get'
     'fixture must exercise missing[]',
   );
   assertConforms('x_post_get', batch, '1 post(s)');
+});
+
+test('REND-11/REND-12: a batch render with every include group conforms to x_post_get', () => {
+  const batch = renderPosts(
+    loadFixture<RawListResponse<RawTweet>>('posts/poll.json'),
+    POST_INCLUDE_GROUPS,
+  );
+  assert.ok(batch.items[0]?.extra !== undefined, 'fixture must exercise extra');
+  assertConforms('x_post_get', batch, '2 post(s)');
 });
 
 test('REND-11: a real batch user render conforms to x_user_get', () => {

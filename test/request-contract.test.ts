@@ -23,6 +23,7 @@ import * as search from '../src/api/endpoints/search.js';
 import * as timelines from '../src/api/endpoints/timelines.js';
 import * as usage from '../src/api/endpoints/usage.js';
 import * as users from '../src/api/endpoints/users.js';
+import { POST_INCLUDE_GROUPS } from '../src/core/include/index.js';
 import type { EndpointInvoker, XApiRequest } from '../src/core/tooldef.js';
 import { deviations, readExtract, readOperations } from './helpers/schema.js';
 import type { RequestDeclaration, Schema } from './helpers/schema.js';
@@ -206,7 +207,11 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
   'media.finalizeUpload': [(http) => media.finalizeUpload(http, { mediaId: MEDIA })],
   'media.getUploadStatus': [(http) => media.getUploadStatus(http, { mediaId: MEDIA })],
   'media.setAltText': [(http) => media.setAltText(http, { mediaId: MEDIA, altText: 'A cat' })],
-  'posts.getPosts': [(http) => posts.getPosts(http, { ids: [POST, USER] })],
+  'posts.getPosts': [
+    (http) => posts.getPosts(http, { ids: [POST, USER] }),
+    // Every `include` group at once, so a new group's selectors are checked by its index line.
+    (http) => posts.getPosts(http, { ids: [POST], include: POST_INCLUDE_GROUPS }),
+  ],
   'posts.createPost': [
     (http) => posts.createPost(http, { text: 'hi' }),
     (http) =>
