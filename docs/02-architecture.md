@@ -170,7 +170,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_AUDIT_FILE` | — (off) | Opt-in append-only JSONL write audit: one line per write-tool call (`ok`/`refused`/`failed`/`dry_run`, cost, ids only — never text). No default path ([07 §22](07-corner-cases.md) AUDIT-*) |
 | `X_MCP_WRITE_LIMITS` | — (off) | Caps on write calls per UTC hour (`/h`) and UTC day (`/d`), `total` or per write cell, e.g. `total=20/h,write:dm=5/d`; a malformed value is fatal ([07 §23](07-corner-cases.md) WRATE-*) |
 | `X_MCP_WRITE_COUNTER_FILE` | resolved (`<config dir>/x-mcp/write-counter.jsonl`) | Path of the append-only write counter; setting it alone counts write calls without a cap |
-| `X_MCP_CONFIRM_WRITES` | — (off) | `all` or comma-separated write cells whose real calls the human confirms over MCP elicitation (form mode) before the charge and the first request; a read or unknown cell is fatal ([07 §24](07-corner-cases.md) CONFIRM-*) |
+| `X_MCP_CONFIRM_WRITES` | — (off) | `all` or comma-separated write cells whose real calls the human confirms over MCP elicitation (form mode) before the charge and the first request; `after-read`, alone or in the list, covers every write cell once a read has returned content from X; a read or unknown cell, or `all` with anything else, is fatal ([07 §24](07-corner-cases.md) CONFIRM-*) |
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | What a covered call does when the client did not declare form elicitation: `refuse` (typed `policy` refusal, fail closed) \| `proceed` (unconfirmed, one stderr warning per process); ignored with a warning when `X_MCP_CONFIRM_WRITES` is unset |
 | `X_MCP_DM_ALLOW` | — (off) | Who may get a DM: comma-separated numeric account ids, `@handles`, 1:1 conversation ids (`42-77`) and `group:<conversation id>`, at most 1000; a malformed value is fatal. A recipient the list does not cover in the form the call uses is a typed `policy` refusal before any request or charge; nothing is looked up ([07 §35](07-corner-cases.md) DMALLOW-*) |
 | `X_MCP_URL_POSTS` | `allow` | `refuse`: a post, a thread or an Article draft whose text carries a URL (COST-4 detection) is a typed `policy` refusal before anything is counted, asked or charged; DMs are not covered; any other value is fatal ([07 §38](07-corner-cases.md) URLP-*) |
@@ -570,7 +570,11 @@ X-F4; cases COST-1…13):
   `accept` continues; decline, cancel, timeout or a client error is a typed `policy` refusal
   (`data.confirmation`) with nothing sent or charged, a cancelled call a non-retryable
   `network` error. A client without form elicitation gets `X_MCP_CONFIRM_FALLBACK`. The
-  server's own capabilities are unchanged ([07 §24](07-corner-cases.md)).
+  server's own capabilities are unchanged ([07 §24](07-corner-cases.md)). With `after-read`
+  (Q71) the coverage depends on a mark in the gate: the registry sets it when a `read:*` call
+  that sent a request succeeds, and the pipeline reads it at step 3c of every run, so on
+  2026-07-28 also in the round that carries the answer. The composition root builds one gate per
+  process, so all of its connections share the mark.
 - **In-session sign-in (Q23, opt-in).** With `X_MCP_SIGN_IN=1` the registry runs step 3b',
   just before the confirmation: a call that needs the user token while none is stored is
   quoted (a hard-cap refusal never asks) and then handed to the `core/signin` gate. The gate

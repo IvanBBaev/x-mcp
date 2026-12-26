@@ -15,6 +15,7 @@ import {
   parseConfirmWrites,
 } from '../../src/core/confirm.js';
 import type { ConfirmRefusal } from '../../src/core/confirm.js';
+import { POLICY_CELLS } from '../../src/core/tooldef.js';
 import type { AnyToolDef } from '../../src/core/tooldef.js';
 import { WRITE_CELLS } from '../../src/core/writerate.js';
 import { xArticlePublish } from '../../src/tools/posts.js';
@@ -43,6 +44,43 @@ test('CONFIRM-1: parseConfirmWrites accepts "all" or write cells and rejects the
   assert.ok('error' in parseConfirmWrites('read:content'));
   assert.ok('error' in parseConfirmWrites('write:everything'));
   assert.ok('error' in parseConfirmWrites('ALL'), 'cell names are case-sensitive');
+});
+
+test('CONFIRM-11: "after-read" stands alone or next to write cells, never next to "all"', () => {
+  assert.deepEqual(parseConfirmWrites('after-read'), { cells: [], afterRead: true });
+  assert.deepEqual(parseConfirmWrites(' write:dm, after-read ,after-read'), {
+    cells: ['write:dm'],
+    afterRead: true,
+  });
+  assert.deepEqual(parseConfirmWrites('all,after-read'), {
+    error: 'X_MCP_CONFIRM_WRITES is "all" or a list of write cells, not both',
+  });
+  assert.ok('error' in parseConfirmWrites('after-reads'));
+  assert.ok('error' in parseConfirmWrites('After-Read'));
+});
+
+test('CONFIRM-11: with "after-read" every write cell is covered from the first read on, for good', () => {
+  const gate = createConfirmGate(
+    { cells: ['write:dm'], afterRead: true, fallback: 'refuse' },
+    () => undefined,
+  );
+  const covered = (): string[] => POLICY_CELLS.filter((cell) => gate.covers(cell));
+  assert.deepEqual(covered(), ['write:dm'], 'a named cell asks from the start');
+  assert.equal(gate.plainRefusals, true);
+  gate.readReturned();
+  assert.deepEqual(covered(), [...WRITE_CELLS], 'a read cell is never covered');
+  gate.readReturned();
+  assert.deepEqual(covered(), [...WRITE_CELLS], 'a second read does not switch it back');
+});
+
+test('CONFIRM-11: without "after-read" a read changes nothing', () => {
+  const gate = createConfirmGate({ cells: ['write:dm'], fallback: 'refuse' }, () => undefined);
+  gate.readReturned();
+  assert.equal(gate.plainRefusals, false);
+  assert.deepEqual(
+    POLICY_CELLS.filter((cell) => gate.covers(cell)),
+    ['write:dm'],
+  );
 });
 
 test('CONFIRM-5: the gate covers only its cells and warns once per process', () => {
@@ -236,6 +274,13 @@ test('CONFIRM-3/5: every refusal is typed, says nothing was sent or charged, and
     assert.deepEqual(err.data, { cell: 'write:dm', confirmation: refusal });
     assert.match(err.message, /"x_dm_send" needs the user's confirmation/);
     assert.match(err.message, /Nothing was sent or charged\./);
+    // CONFIRM-11: the plain wording differs in the text only and names no setting or value.
+    const plain = confirmRefusalError(tool, refusal, true);
+    assert.deepEqual([plain.kind, plain.retryable, plain.fix], [err.kind, err.retryable, err.fix]);
+    assert.deepEqual(plain.data, err.data);
+    assert.match(plain.message, /operator-set rule covers write:dm/);
+    assert.match(plain.message, /Nothing was sent or charged\./);
+    assert.doesNotMatch(plain.message, /X_MCP|after-read|proceed|environment|setting/i);
   }
   assert.match(confirmRefusalError(tool, 'timeout').message, /within 5 minutes/);
   assert.match(confirmRefusalError(tool, 'unavailable').message, /X_MCP_CONFIRM_FALLBACK=proceed/);

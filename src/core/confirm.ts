@@ -15,6 +15,11 @@
 // then decides: `refuse` (the default — fail closed) or `proceed` (run the call unconfirmed,
 // with one stderr warning per process). A dry run never asks: it sends nothing.
 //
+// `after-read` (Q71, CONFIRM-11) covers every write cell too, but only once this process has
+// returned content from X to the client: the registry reports each such read, and the mark
+// stays until the process ends. It narrows the window in which an injected instruction can
+// write unseen; the policy stays the real control.
+//
 // This is a guard against an injected or confused agent, not against the operator: a client
 // that auto-answers elicitation (Claude Code's `Elicitation` hook, for one) answers on the
 // human's behalf, and the server cannot tell the difference. docs/04 says so.
@@ -64,13 +69,22 @@ export const CONFIRM_FALLBACKS = ['refuse', 'proceed'] as const;
 export interface ConfirmWritesConfig {
   /** The write cells whose calls are confirmed; `all` expands to every write cell. */
   readonly cells: readonly PolicyClass[];
+  /** `after-read`: every write cell as well, once a read returned content from X (Q71). */
+  readonly afterRead?: true;
   readonly fallback: ConfirmFallback;
 }
 
 /** The registry's confirmation gate (mcp/compose builds it from the config). */
 export interface ConfirmGate {
-  /** Does a call of this cell need a confirmation? */
+  /** Does a call of this cell need a confirmation now? With `after-read` it can change. */
   covers(cell: PolicyClass): boolean;
+  /**
+   * A `read:*` call that reached X succeeded (Q71). One-way and in memory: nothing clears it
+   * while the process lives. Without `after-read` it changes nothing.
+   */
+  readReturned(): void;
+  /** Refusals name no setting (`confirmRefusalError`); true exactly with `after-read`. */
+  readonly plainRefusals: boolean;
   readonly fallback: ConfirmFallback;
   /** The `proceed` fallback's notice; called once per process. */
   warnUnconfirmed(tool: AnyToolDef): void;
@@ -80,12 +94,17 @@ export interface ConfirmGate {
 export const CONFIRM_TIMEOUT_MS = 5 * 60 * 1000;
 
 const WRITE_CELL_SET: ReadonlySet<string> = new Set(WRITE_CELLS);
+const AFTER_READ = 'after-read';
 
 /**
  * Parse `X_MCP_CONFIRM_WRITES`: `all`, or comma-separated write cells (`write:dm,
- * destructive:content`). A read cell, an unknown cell or `all` mixed with cells is an error.
+ * destructive:content`), or `after-read`, alone or in the list: the named cells always ask,
+ * every other write cell asks after the first read (Q71). A read cell, an unknown cell or `all`
+ * mixed with anything else is an error.
  */
-export function parseConfirmWrites(spec: string): { cells: PolicyClass[] } | { error: string } {
+export function parseConfirmWrites(
+  spec: string,
+): { cells: PolicyClass[]; afterRead?: true } | { error: string } {
   const parts = spec
     .split(',')
     .map((p) => p.trim())
@@ -99,14 +118,15 @@ export function parseConfirmWrites(spec: string): { cells: PolicyClass[] } | { e
   }
   const cells: PolicyClass[] = [];
   for (const part of parts) {
+    if (part === AFTER_READ) continue;
     if (!WRITE_CELL_SET.has(part)) {
       return {
-        error: `X_MCP_CONFIRM_WRITES entry "${part}" is not "all" or a write cell (${WRITE_CELLS.join(', ')})`,
+        error: `X_MCP_CONFIRM_WRITES entry "${part}" is not "all" or a write cell (${WRITE_CELLS.join(', ')}) or "${AFTER_READ}"`,
       };
     }
     if (!cells.includes(part as PolicyClass)) cells.push(part as PolicyClass);
   }
-  return { cells };
+  return parts.includes(AFTER_READ) ? { cells, afterRead: true } : { cells };
 }
 
 /** Build the registry gate. `warn` receives the `proceed` fallback's one notice. */
@@ -116,8 +136,13 @@ export function createConfirmGate(
 ): ConfirmGate {
   const cells: ReadonlySet<PolicyClass> = new Set(config.cells);
   let warned = false;
+  let marked = false;
   return {
-    covers: (cell) => cells.has(cell),
+    covers: (cell) => cells.has(cell) || (marked && WRITE_CELL_SET.has(cell)),
+    readReturned() {
+      if (config.afterRead === true) marked = true;
+    },
+    plainRefusals: config.afterRead === true,
     fallback: config.fallback,
     warnUnconfirmed(tool) {
       if (warned) return;
@@ -289,10 +314,19 @@ export const CONFIRM_REFUSALS: Readonly<Record<Exclude<ConfirmAnswer, 'accept'>,
 /**
  * The typed refusal. `policy` class: an operator-set rule stopped the call. Every variant
  * says that nothing was sent or charged. `declined` / `cancelled` tell the agent not to retry
- * on its own; `unavailable` and `failed` are the operator's to fix.
+ * on its own; `unavailable` and `failed` are the operator's to fix. With `plain` the message
+ * names no variable or value, so it gives the model no recipe for turning the question off
+ * (docs/04 §3); `after-read` always uses it (Q71).
  */
-export function confirmRefusalError(tool: AnyToolDef, refusal: ConfirmRefusal): XError {
-  const head = `"${tool.name}" needs the user's confirmation (X_MCP_CONFIRM_WRITES covers ${tool.policy})`;
+export function confirmRefusalError(
+  tool: AnyToolDef,
+  refusal: ConfirmRefusal,
+  plain = false,
+): XError {
+  const why = plain
+    ? `an operator-set rule covers ${tool.policy} now`
+    : `X_MCP_CONFIRM_WRITES covers ${tool.policy}`;
+  const head = `"${tool.name}" needs the user's confirmation (${why})`;
   const tail = 'Nothing was sent or charged.';
   const data = { cell: tool.policy, confirmation: refusal } as const;
   switch (refusal) {
@@ -323,8 +357,11 @@ export function confirmRefusalError(tool: AnyToolDef, refusal: ConfirmRefusal): 
     case 'unavailable':
       return policyError(
         `${head}, and this MCP client does not support elicitation (form mode), so it cannot ` +
-          `ask. ${tail} Use a client that supports elicitation, or set ` +
-          'X_MCP_CONFIRM_FALLBACK=proceed to run such calls unconfirmed.',
+          `ask. ${tail} ` +
+          (plain
+            ? 'Tell the user that this write was not made.'
+            : 'Use a client that supports elicitation, or set ' +
+              'X_MCP_CONFIRM_FALLBACK=proceed to run such calls unconfirmed.'),
         { data },
       );
     case 'failed':

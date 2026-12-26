@@ -283,6 +283,17 @@ test('CALL-5: a write that needs confirmation follows X_MCP_CONFIRM_FALLBACK', a
   await proceed.close();
 });
 
+test('CONFIRM-12: each call is its own process, so "after-read" never sees an earlier call\'s read', async () => {
+  const h = harness({ X_MCP_CONFIRM_WRITES: 'after-read' });
+  h.mock.pool
+    .intercept({ path: (path) => path.startsWith('/2/tweets?'), method: 'GET' })
+    .reply(200, loadFixture<Record<string, unknown>>('posts/two-posts.json'));
+  assert.equal((await h.run(['x_post_get', '--json', '{"ids":["1"]}'])).code, 0);
+  interceptDm(h.mock).reply(201, loadFixture<Record<string, unknown>>('dm/send-created.json'));
+  assert.equal((await h.run(DM)).code, 0, 'sent without a question: the documented limit');
+  await h.close();
+});
+
 test('CALL-6: every error class has its own exit code, none of them a generic one', () => {
   assert.deepEqual(EXIT_CODES, {
     validation: 2,

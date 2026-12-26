@@ -15,9 +15,9 @@ import type { AuthSessionInfo, AuthSessionProvider, TokenStoreKind } from '../to
  *  - `authMode`  — `app-only` for a bearer-only process, `user` otherwise.
  *  - `policy`    — the full 12-cell allow matrix from the resolved policy (POL-1).
  *  - `availability` — the operator-declared surfaces (`X_MCP_AVAILABILITY`).
- *  - `scopes`    — empty by design (T-203 resolution): no token store schema version and
- *    no `TokenPair` field carries the granted scopes — the `authorize` flow prints the
- *    grant but never persists it — so there is nothing to read here.
+ *  - `scopes`    — empty by design: `authorize` records the granted scopes in the token
+ *    store (`TokenPair.scopes`, Q62) and `doctor` reads them there, but this snapshot does
+ *    no I/O.
  *  - `me`        — omitted. The store may record the account `authorize` signed in
  *    (`TokenPair.account`, Q61), but this snapshot does no I/O and that record serves the
  *    account pin only; in user mode `x_auth_status` falls back to its best-effort

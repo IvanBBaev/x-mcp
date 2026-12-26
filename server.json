@@ -171,7 +171,7 @@
         },
         {
           "name": "X_MCP_CONFIRM_WRITES",
-          "description": "Write cells (or all) whose calls the client must confirm with the human via elicitation, e.g. write:dm,destructive:content.",
+          "description": "Write cells (or all) whose calls the client must confirm with the human via elicitation, e.g. write:dm,destructive:content. after-read: every write once a read has returned content from X.",
           "isRequired": false,
           "format": "string"
         },

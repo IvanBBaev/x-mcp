@@ -139,6 +139,13 @@ function interceptDm(mock: MockHttp): void {
     .reply(201, loadFixture<Record<string, unknown>>('dm/send-created.json'));
 }
 
+/** One read of a post; the field list of the query is pinned in test/tools/posts.test.ts. */
+function interceptPostGet(mock: MockHttp): void {
+  mock.pool
+    .intercept({ path: (path) => path.startsWith('/2/tweets?'), method: 'GET' })
+    .reply(200, loadFixture<Record<string, unknown>>('posts/two-posts.json'));
+}
+
 const DM = { participant: '777', text: 'hello' };
 const FORM: ClientCapabilities = { elicitation: { form: {} } };
 const CONFIRM_DM = { X_MCP_CONFIRM_WRITES: 'write:dm' };
@@ -203,6 +210,47 @@ test('CONFIRM-5: with X_MCP_CONFIRM_FALLBACK=proceed such a client runs the writ
   assert.notEqual(ok.isError, true, text(ok));
   assert.equal(h.warnings.filter((w) => /WITHOUT confirmation/.test(w)).length, 1);
   await h.close();
+});
+
+test('CONFIRM-11: "after-read" asks only once a read has returned content from X', async () => {
+  const h = await harness({ X_MCP_CONFIRM_WRITES: 'after-read' }, FORM, () => ({
+    action: 'accept',
+    content: {},
+  }));
+  interceptDm(h.mock);
+  const before = await call(h.client, 'x_dm_send', DM);
+  assert.notEqual(before.isError, true, text(before));
+  assert.equal(h.asked.length, 0);
+  interceptPostGet(h.mock);
+  const read = await call(h.client, 'x_post_get', { ids: ['1'] });
+  assert.notEqual(read.isError, true, text(read));
+  interceptDm(h.mock);
+  const after = await call(h.client, 'x_dm_send', DM);
+  assert.notEqual(after.isError, true, text(after));
+  assert.equal(h.asked.length, 1);
+  await h.close();
+});
+
+test('CONFIRM-11: after a read a client that cannot ask follows the fallback', async () => {
+  for (const fallback of ['refuse', 'proceed']) {
+    const h = await harness(
+      { X_MCP_CONFIRM_WRITES: 'after-read', X_MCP_CONFIRM_FALLBACK: fallback },
+      {},
+    );
+    interceptPostGet(h.mock);
+    await call(h.client, 'x_post_get', { ids: ['1'] });
+    const charged = h.composition.budget.total();
+    if (fallback === 'proceed') interceptDm(h.mock);
+    const write = await call(h.client, 'x_dm_send', DM);
+    if (fallback === 'proceed') {
+      assert.notEqual(write.isError, true, text(write));
+    } else {
+      assert.equal(errorOf(write).confirmation, 'unavailable');
+      assert.doesNotMatch(JSON.stringify(write), /X_MCP|after-read|proceed/);
+      assert.equal(h.composition.budget.total(), charged, 'only the read is charged');
+    }
+    await h.close();
+  }
 });
 
 test('CONFIRM-6: a dry run and an uncovered write never ask', async () => {

@@ -966,6 +966,27 @@ test('CONFIRM-1: cells or "all" turn it on; the fallback defaults to refuse; bot
   assert.ok(all.confirmWrites?.cells.every((c) => !c.startsWith('read:')));
 });
 
+test('CONFIRM-11: "after-read" is kept as its own switch; together with "all" it is fatal', () => {
+  assert.deepEqual(parseConfig({ X_MCP_CONFIRM_WRITES: 'after-read' }).confirmWrites, {
+    cells: [],
+    afterRead: true,
+    fallback: 'refuse',
+  });
+  const mixed = parseConfig({
+    X_MCP_CONFIRM_WRITES: 'write:dm,after-read',
+    X_MCP_CONFIRM_FALLBACK: 'proceed',
+  });
+  assert.deepEqual(mixed.confirmWrites, {
+    cells: ['write:dm'],
+    afterRead: true,
+    fallback: 'proceed',
+  });
+  assertFatal(
+    () => parseConfig({ X_MCP_CONFIRM_WRITES: 'all,after-read' }),
+    /X_MCP_CONFIRM_WRITES is "all" or a list of write cells, not both/,
+  );
+});
+
 test('CONFIRM-1: a malformed value is fatal and names the variable', () => {
   assertFatal(
     () => parseConfig({ X_MCP_CONFIRM_WRITES: 'read:dm' }),

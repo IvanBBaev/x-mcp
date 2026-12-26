@@ -211,7 +211,8 @@ export interface RegistryDeps {
    * write cell asks the human through `CallContext.confirm` at step 3c — after every local
    * check, including the hard budget cap, and BEFORE the charge and the first request. Only
    * an `accept` lets the call go on; anything else is a typed refusal with nothing charged.
-   * A dry run never asks (CONFIRM-6).
+   * A dry run never asks (CONFIRM-6). The pipeline also tells the gate when a read returned
+   * content from X, which is what `after-read` waits for (Q71, CONFIRM-11).
    */
   readonly confirm?: ConfirmGate;
   /**
@@ -583,6 +584,9 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
     //     handler (core/render + sanitize, T-117); the registry only envelopes payload + cost.
     //     A call that reached X also reports its bucket's rate-limit state (Q70, RATE-8).
     const rateLimit = invoker.sent() > 0 ? rateLimitMeta(deps.rateLimit, tool) : undefined;
+    //     Every successful read that reached X is content from X, whoever wrote it (Q71,
+    //     CONFIRM-11): from here on `after-read` asks before each write.
+    if (invoker.sent() > 0 && !isAuditedCell(tool.policy)) deps.confirm?.readReturned();
     return buildResult(output, reservation, rateLimit);
   };
 
@@ -791,7 +795,8 @@ async function confirmWrite(
 ): Promise<void> {
   const channel = ctx.confirm;
   if (channel === undefined) {
-    if (gate.fallback === 'refuse') throw confirmRefusalError(tool, 'unavailable');
+    if (gate.fallback === 'refuse')
+      throw confirmRefusalError(tool, 'unavailable', gate.plainRefusals);
     gate.warnUnconfirmed(tool);
     return;
   }
@@ -805,11 +810,11 @@ async function confirmWrite(
   } catch (err) {
     if (err instanceof InputNeeded) throw err;
     if (ctx.signal?.aborted === true) throw confirmAbortedError(tool);
-    throw confirmRefusalError(tool, 'failed');
+    throw confirmRefusalError(tool, 'failed', gate.plainRefusals);
   }
   if (ctx.signal?.aborted === true) throw confirmAbortedError(tool);
   if (answer === 'accept') return;
-  throw confirmRefusalError(tool, CONFIRM_REFUSALS[answer]);
+  throw confirmRefusalError(tool, CONFIRM_REFUSALS[answer], gate.plainRefusals);
 }
 
 function cancelledError(tool: AnyToolDef): XError {

@@ -74,7 +74,7 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 | `X_MCP_DAILY_BUDGET` / `X_MCP_MONTHLY_BUDGET must be a positive USD amount` | Same, for the persisted caps. | Use e.g. `2.00`, or unset for no cap. |
 | `X_MCP_MAX_CALL_COST must be a positive USD amount` | Same, for the per-call ceiling. | Use e.g. `0.25`, or unset for no ceiling. |
 | `X_MCP_WRITE_LIMITS entry "…" is not <scope>=<n>/h or <scope>=<n>/d` (or `scope "…" is not "total" or a write cell`, `must allow a positive whole number of calls`, `sets "…" per … more than once`) | Malformed write caps. | e.g. `total=20/h,write:dm=5/d`. |
-| `X_MCP_CONFIRM_WRITES entry "…" is not "all" or a write cell` (or `is "all" or a list of write cells, not both`) | A read cell, an unknown cell, or `all` mixed with cells. | `all`, or write cells only. |
+| `X_MCP_CONFIRM_WRITES entry "…" is not "all" or a write cell` (or `is "all" or a list of write cells, not both`) | A read cell, an unknown cell, or `all` mixed with cells or `after-read`. | `all`, or write cells and/or `after-read`. |
 | `X_MCP_CONFIRM_FALLBACK: Invalid option: expected one of "refuse"\|"proceed", …` | Typo in the fallback. | `refuse` (default) or `proceed`. |
 | `X_MCP_DM_ALLOW entry <n> is not a numeric account id (42), an @handle with its @, …` (or `has no entries`, `has <n> entries; the most is 1000`) | Malformed list of DM recipients; `<n>` counts the non-empty entries. | e.g. `42,@some_user,42-77,group:900`. A handle needs its `@`, a group its `group:`. |
 | `X_MCP_BLOCK_PATTERNS entry N …` / `takes at most 50 entries` | Malformed secret-scan setting. The message gives the entry's number, never its text. | Count the entries from 1, `@builtin` included. Write `\,` for a comma inside a pattern, `\\` for a backslash, `\@` for a leading `@` ([10 §5](10-operator-guide.md)). |
@@ -301,7 +301,9 @@ charged, and reads still work.
 **Write confirmation refusals** (`X_MCP_CONFIRM_WRITES`) are `kind: "policy"` with
 `data.confirmation`: `declined`, `cancelled` or `timeout` — the human did not accept; ask
 before retrying; `unavailable` — the client does not support form elicitation (use one that
-does, or `X_MCP_CONFIRM_FALLBACK=proceed`); `failed` — the client failed the request.
+does, or `X_MCP_CONFIRM_FALLBACK=proceed`); `failed` — the client failed the request. With
+`after-read` they start only after the first successful read, so the same write can pass early in a
+session and be asked about later.
 Nothing was sent or charged in any case.
 
 **A DM refused with `check: "dm-allow"`:** `X_MCP_DM_ALLOW` is set and does not cover the

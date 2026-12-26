@@ -227,7 +227,7 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_AUDIT_FILE` | | | Write audit log (`~` expanded): one JSON line per write-tool call — outcome, cost and ids only, never text. Unset = off. |
 | `X_MCP_WRITE_LIMITS` | | | Write-call caps per UTC hour/day, total or per cell (e.g. `total=20/h,write:dm=5/d`). Refused before any charge. |
 | `X_MCP_WRITE_COUNTER_FILE` | OS-resolved | | Path of the write counter (`~` expanded). Setting it alone counts write calls, uncapped. |
-| `X_MCP_CONFIRM_WRITES` | | | Write cells (or `all`) the client must confirm with the human over elicitation before anything is sent or charged. Unset = off. |
+| `X_MCP_CONFIRM_WRITES` | | | Write cells (or `all`) the client must confirm with the human over elicitation before anything is sent or charged. `after-read` = every write once a read has returned content from X. Unset = off. |
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | | Client without form elicitation: `refuse` (fail closed) \| `proceed` (unconfirmed, one stderr warning). |
 | `X_MCP_DM_ALLOW` | | | Who may get a DM: comma-separated account ids, `@handles`, 1:1 conversation ids (`42-77`), `group:<conversation id>`. Anyone else is refused before any request or charge. Unset = no limit beyond the policy. |
 | `X_MCP_URL_POSTS` | `allow` | | `refuse` = a post, thread or Article draft whose text carries a URL ($0.20 instead of $0.015) is refused before anything is sent or charged. DMs are not covered. |

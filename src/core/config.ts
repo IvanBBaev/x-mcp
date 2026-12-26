@@ -229,7 +229,8 @@ export interface Config {
   readonly blockPatterns?: BlockPatterns;
   /**
    * Human confirmation of writes (Q18, docs/07 §24): on exactly when `X_MCP_CONFIRM_WRITES` is
-   * set (CONFIRM-1). `fallback` is `X_MCP_CONFIRM_FALLBACK`, default `refuse`.
+   * set (CONFIRM-1). `afterRead` is its `after-read` entry (CONFIRM-11). `fallback` is
+   * `X_MCP_CONFIRM_FALLBACK`, default `refuse`.
    */
   readonly confirmWrites?: ConfirmWritesConfig;
   /** Who may get a DM (`X_MCP_DM_ALLOW`; Q66, docs/07 DMALLOW-*). Absent → no check. */
@@ -591,7 +592,7 @@ function blockPatternsField() {
   });
 }
 
-/** `X_MCP_CONFIRM_WRITES` — `all` or write cells (Q18, CONFIRM-1); one legible reason. */
+/** `X_MCP_CONFIRM_WRITES` — `all`, write cells, `after-read` (Q18/Q71, CONFIRM-1/11); one legible reason. */
 function confirmWritesField() {
   return z.string().superRefine((v, ctx) => {
     const result = parseConfirmWrites(v);
@@ -1074,7 +1075,7 @@ export function parseConfig(
     d.X_MCP_CONFIRM_WRITES !== undefined ? parseConfirmWrites(d.X_MCP_CONFIRM_WRITES) : undefined;
   const confirmWrites: ConfirmWritesConfig | undefined =
     parsedConfirm !== undefined && 'cells' in parsedConfirm
-      ? { cells: parsedConfirm.cells, fallback: d.X_MCP_CONFIRM_FALLBACK ?? 'refuse' }
+      ? { ...parsedConfirm, fallback: d.X_MCP_CONFIRM_FALLBACK ?? 'refuse' }
       : undefined;
   const dmAllow = d.X_MCP_DM_ALLOW === undefined ? undefined : parseDmAllow(d.X_MCP_DM_ALLOW);
   const profile: ProfileSelection | undefined =

@@ -227,7 +227,7 @@
     "confirm_writes": {
       "type": "string",
       "title": "Confirm writes",
-      "description": "Write cells (or all) whose calls Claude must confirm with you before anything is sent or charged, e.g. write:dm,destructive:content. Empty = off.",
+      "description": "Write cells (or all) whose calls Claude must confirm with you before anything is sent or charged, e.g. write:dm,destructive:content. after-read = every write once a read has returned content from X. Empty = off.",
       "default": ""
     },
     "confirm_fallback": {

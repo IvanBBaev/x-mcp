@@ -1437,8 +1437,8 @@ agent — not a compromised client, and not a client hook that answers on the hu
 - **CONFIRM-1 — Off by default; validated at startup** `P3` `[Q18]`
   Without `X_MCP_CONFIRM_WRITES` (or with an empty value, as an MCPB host passes for unset
   options) no gate is built and no call ever elicits. The value is `all` (every write cell)
-  or a comma-separated list of write cells; a read cell, an unknown cell, `all` mixed with
-  cells or an empty list is a fatal configuration error naming the entry.
+  or a comma-separated list of write cells and `after-read` (CONFIRM-11); a read cell, an unknown
+  cell, `all` mixed with anything else or an empty list is a fatal configuration error naming the entry.
   `X_MCP_CONFIRM_FALLBACK` is `refuse` (default) or `proceed`; any other value is fatal, and
   setting it without `X_MCP_CONFIRM_WRITES` is accepted with a startup warning that it is
   ignored.
@@ -1503,6 +1503,24 @@ agent — not a compromised client, and not a client hook that answers on the hu
   ones are still shown. The closing accept/decline line is always present. A tool whose
   arguments do not show what becomes public adds a note: `x_article_publish` says that the
   article's text is not in the question, only the draft id.
+
+- **CONFIRM-11 — `after-read`: every write asks once a read returned content from X** `P2` `[Q71]`
+  Until then a write runs exactly as without the variable. A call in a `read:*` cell that sent at
+  least one request and returned a successful result marks the process, whoever wrote the content.
+  From then on a real call of any write cell is covered: same question, same refusals, same
+  fallback, same order after every local refusal (CONFIRM-2 to CONFIRM-10). The mark is one-way,
+  lives in memory and is shared by all connections of the process; an accepted question does not
+  clear it and no input can. The setting is a union: `write:dm,after-read` asks for DMs always and
+  for every other write after the first read. `all,after-read` is fatal, as `all` already asks
+  always. On 2026-07-28 the mark is read in every round, so the call that carries the answer is
+  still covered. With `after-read` a refusal says that an operator-set rule covers the call and
+  names no variable or value (docs/04 §3). Every other value of the variable behaves as before.
+
+- **CONFIRM-12 — `after-read`: what does not mark** `P2` `[Q71]`
+  A read refused locally (schema, policy, budget), a read that failed, a read answered without a
+  request (`x_rate_limit_status`), a dry run, and a write with its own result. The mark is not
+  stored: a restarted server starts unmarked, and each `x-mcp-ai call` is a process of its own, so
+  a read in one call never makes the write in the next one ask.
 
 ## 25. REVOKE / SPEND — CLI `revoke` and `spend` *(Q17, Phase 4)*
 

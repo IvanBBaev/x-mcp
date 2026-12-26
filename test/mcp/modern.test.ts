@@ -228,6 +228,13 @@ function interceptDm(mock: MockHttp): void {
     .reply(201, loadFixture<Record<string, unknown>>('dm/send-created.json'));
 }
 
+/** One read of a post; the field list of the query is pinned in test/tools/posts.test.ts. */
+function interceptPostGet(mock: MockHttp): void {
+  mock.pool
+    .intercept({ path: (path) => path.startsWith('/2/tweets?'), method: 'GET' })
+    .reply(200, loadFixture<Record<string, unknown>>('posts/two-posts.json'));
+}
+
 function interceptToken(mock: MockHttp): void {
   mock.pool
     .intercept({
@@ -550,6 +557,32 @@ test('MODERN-7: a cap reached between the rounds refuses the confirmed write, no
 });
 
 // --- Sign-in -----------------------------------------------------------------------------
+
+test('CONFIRM-11: "after-read" is read on every round: a read opens the question, the answer sends', async () => {
+  const h = await harness({ env: { X_MCP_CONFIRM_WRITES: 'after-read' } });
+  interceptDm(h.mock);
+  succeeded(await h.round('x_dm_send', DM));
+  interceptPostGet(h.mock);
+  succeeded(await h.round('x_post_get', { ids: ['1'] }));
+  const { state } = question(await h.round('x_dm_send', DM));
+  // The retry runs the whole pipeline again and is still covered: a "no" refuses it.
+  assert.equal(
+    errorOf(await h.round('x_dm_send', DM, confirmed(state, 'decline'))).confirmation,
+    'declined',
+  );
+  const again = question(await h.round('x_dm_send', DM));
+  interceptDm(h.mock);
+  succeeded(await h.round('x_dm_send', DM, confirmed(again.state)));
+  await h.close();
+});
+
+test('CONFIRM-11: a client cannot answer ahead: after a read an answer without a question asks', async () => {
+  const h = await harness({ env: { X_MCP_CONFIRM_WRITES: 'after-read' } });
+  interceptPostGet(h.mock);
+  succeeded(await h.round('x_post_get', { ids: ['1'] }));
+  question(await h.round('x_dm_send', DM, { ...confirmed(''), state: undefined }));
+  await h.close();
+});
 
 const SIGN_IN = { X_MCP_SIGN_IN: '1' };
 

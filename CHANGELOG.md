@@ -25,6 +25,12 @@ development chronology lives in `WORKLOG.md`.
   with a `budget` error before anything is sent or charged, reads included and in both budget
   modes. It counts the full page, batch or thread the call asks for. Unset, nothing changes. One
   new setting, no tool change (0 B `tools/list`).
+- `X_MCP_CONFIRM_WRITES` takes `after-read`: writes are sent without a question until the server
+  process has returned content from X, and from then on every write asks you, as for a listed cell.
+  It can stand beside write cells, which always ask (`write:dm,after-read`), but not beside `all`.
+  Any successful read that reached X counts. The mark is not stored, so with `x-mcp-ai call`, one
+  process per call, it does not protect a script. The policy stays the real control. Existing
+  values behave as before; 0 B of `tools/list`.
 - `x-mcp-ai pause [--reason <text>]` stops every write, in servers that are already running too, and
   `x-mcp-ai resume` lifts it. Reads keep working. The refusal tells the model since when, the reason
   and that only the operator can lift the pause, so keep the reason free of anything sensitive. A

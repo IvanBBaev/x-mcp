@@ -29,7 +29,9 @@ import {
   validationError,
   markUnansweredAttempt,
 } from '../../src/core/errors.js';
+import type { WriteGuard } from '../../src/core/guards/guard.js';
 import { InputNeeded } from '../../src/core/inputneeded.js';
+import { POLICY_CELLS } from '../../src/core/tooldef.js';
 import type {
   AnyToolDef,
   AvailabilityClass,
@@ -1589,7 +1591,12 @@ function askingChannel(
 
 function confirmDeps(
   seen: string[],
-  over: { cells?: PolicyClass[]; fallback?: ConfirmFallback; warnings?: string[] } = {},
+  over: {
+    cells?: PolicyClass[];
+    afterRead?: true;
+    fallback?: ConfirmFallback;
+    warnings?: string[];
+  } = {},
 ): RegistryDeps {
   const budget: BudgetGate = {
     check: () => {
@@ -1601,7 +1608,11 @@ function confirmDeps(
   return {
     ...deps({ budget }),
     confirm: createConfirmGate(
-      { cells: over.cells ?? ['write:content', 'write:dm'], fallback: over.fallback ?? 'refuse' },
+      {
+        cells: over.cells ?? ['write:content', 'write:dm'],
+        ...(over.afterRead !== undefined ? { afterRead: over.afterRead } : {}),
+        fallback: over.fallback ?? 'refuse',
+      },
       (message) => over.warnings?.push(message),
     ),
   };
@@ -1841,6 +1852,189 @@ test('CONFIRM-7: every earlier local refusal comes first — nobody is asked for
   assert.equal((await rejected(broke.call('x_post_create', { text: 'x' }, ctx))).kind, 'budget');
   assert.deepEqual(asked, [], 'no refused call ever reached the question');
   assert.equal(counts.checks, 0);
+});
+
+// --- Q71: confirmation after a read (docs/07 §24 CONFIRM-11/12) ---------------------------
+
+/** A read of one policy cell that sends `sends` requests and then succeeds or throws. */
+function readTool(over: { policy?: PolicyClass; sends?: number; fails?: true } = {}): AnyToolDef {
+  return makeTool({
+    name: 'x_read_it',
+    policy: over.policy ?? 'read:content',
+    input: z.object({ id: z.string() }).strict(),
+    handler: async (_input, ctx) => {
+      for (let i = 0; i < (over.sends ?? 1); i += 1) {
+        await ctx.http.send({ method: 'GET', path: '/2/tweets' });
+      }
+      if (over.fails === true) throw validationError('X said no.');
+      return { data: { text: 'from X' } };
+    },
+  });
+}
+
+/** An `after-read` registry with one read and one write; `asked` collects the questions. */
+function afterReadSetup(
+  read: AnyToolDef = readTool(),
+  over: Partial<RegistryDeps> = {},
+  config: Parameters<typeof confirmDeps>[1] = {},
+) {
+  const seen: string[] = [];
+  const asked: string[] = [];
+  const http: EndpointInvoker = { send: () => Promise.resolve({} as never) };
+  const ctx = callCtx({ http, confirm: askingChannel(asked, 'accept') });
+  const reg = createRegistry([read, confirmTool(seen)], {
+    ...confirmDeps(seen, { cells: [], afterRead: true, ...config }),
+    ...over,
+  });
+  return {
+    seen,
+    asked,
+    read: (args: object = { id: '1' }) => reg.call('x_read_it', args, ctx),
+    write: (args: object = { text: 'hi' }) => reg.call('x_post_create', args, ctx),
+  };
+}
+
+test('CONFIRM-11: a write before any read runs unasked; after one read every write asks, for good', async () => {
+  const s = afterReadSetup();
+  await s.write();
+  await s.write();
+  assert.deepEqual(s.asked, [], 'a write and its own result do not mark the process');
+  await s.read();
+  assert.deepEqual(s.asked, [], 'a read is never asked about');
+  await s.write();
+  await s.write();
+  assert.equal(s.asked.length, 2, 'an accepted question does not clear the mark');
+  assert.match(s.asked[0] ?? '', /^Confirm a write to X \(Twitter\): x_post_create/);
+});
+
+for (const policy of POLICY_CELLS.filter((cell) => cell.startsWith('read:'))) {
+  test(`CONFIRM-11: a ${policy} call that reached X marks the process`, async () => {
+    const s = afterReadSetup(readTool({ policy }));
+    await s.read();
+    await s.write();
+    assert.equal(s.asked.length, 1);
+  });
+}
+
+test('CONFIRM-12: a failed read, one answered locally and one refused locally do not mark', async () => {
+  const failed = afterReadSetup(readTool({ fails: true }));
+  await rejected(failed.read());
+  await failed.write();
+  assert.deepEqual(failed.asked, []);
+
+  const local = afterReadSetup(readTool({ sends: 0 }));
+  await local.read();
+  await local.write();
+  assert.deepEqual(local.asked, []);
+
+  const invalid = afterReadSetup();
+  assert.equal((await rejected(invalid.read({ id: 1 }))).kind, 'validation');
+  await invalid.write();
+  assert.deepEqual(invalid.asked, []);
+
+  const denied = afterReadSetup(readTool(), {
+    policy: fakePolicy({ isAllowed: (tool) => tool.policy !== 'read:content' }),
+  });
+  assert.equal((await rejected(denied.read())).kind, 'policy');
+  await denied.write();
+  assert.deepEqual(denied.asked, []);
+});
+
+test('CONFIRM-11: after a read a locally refused write asks nothing and charges nothing', async () => {
+  const guard: WriteGuard = {
+    id: 'test-guard',
+    applies: () => true,
+    check: () => policyError('Refused by the test guard.', {}),
+  };
+  const cases: [XError['kind'], Partial<RegistryDeps>, object?][] = [
+    ['validation', {}, { text: 1 }],
+    ['policy', { policy: fakePolicy({ isAllowed: (tool) => tool.policy === 'read:content' }) }],
+    ['policy', { guards: [guard] }],
+    [
+      'rate-limit',
+      {
+        writeRate: writeGuard('total=1/h', [
+          { at: Date.UTC(2026, 10, 29, 12, 10), cell: 'write:content', n: 1 },
+        ]),
+      },
+    ],
+    ['budget', { budget: quotingBudget({ checks: 0, quotes: 0 }, budgetError('Over the cap.')) }],
+  ];
+  for (const [kind, over, args] of cases) {
+    const s = afterReadSetup(readTool(), over);
+    await s.read();
+    s.seen.length = 0;
+    assert.equal((await rejected(s.write(args))).kind, kind);
+    assert.deepEqual([s.asked, s.seen], [[], []], `${kind}: no question, no charge, no handler`);
+  }
+});
+
+test('CONFIRM-11/12: a dry run asks nothing after a read and is not a read itself', async () => {
+  const runs = { handler: 0, preview: 0 };
+  const asked: string[] = [];
+  const http: EndpointInvoker = { send: () => Promise.resolve({} as never) };
+  const reg = createRegistry([readTool(), previewableTool(runs)], {
+    ...confirmDeps([], { cells: [], afterRead: true }),
+    budget: quotingBudget({ checks: 0, quotes: 0 }),
+  });
+  const ctx = callCtx({ http, confirm: askingChannel(asked, 'decline') });
+  await reg.call('x_preview_me', { text: 'hi', dry_run: true }, ctx);
+  await reg.call('x_preview_me', { text: 'hi' }, ctx);
+  assert.deepEqual([asked.length, runs.handler], [0, 1], 'the dry run did not mark');
+  await reg.call('x_read_it', { id: '1' }, ctx);
+  await reg.call('x_preview_me', { text: 'hi', dry_run: true }, ctx);
+  assert.equal(asked.length, 0);
+  await rejected(reg.call('x_preview_me', { text: 'hi' }, ctx));
+  assert.deepEqual([asked.length, runs.handler], [1, 1]);
+});
+
+test('CONFIRM-11: a client that cannot ask has its writes refused after a read, uncharged', async () => {
+  const seen: string[] = [];
+  const http: EndpointInvoker = { send: () => Promise.resolve({} as never) };
+  const reg = createRegistry(
+    [readTool(), confirmTool(seen)],
+    confirmDeps(seen, { cells: [], afterRead: true }),
+  );
+  await reg.call('x_post_create', { text: 'a' }, callCtx({ http }));
+  await reg.call('x_read_it', { id: '1' }, callCtx({ http }));
+  seen.length = 0;
+  const err = await rejected(reg.call('x_post_create', { text: 'b' }, callCtx({ http })));
+  assert.equal((err.data as { confirmation: string }).confirmation, 'unavailable');
+  assert.deepEqual(seen, []);
+});
+
+test('CONFIRM-11: a refusal under "after-read" gives the model no recipe', async () => {
+  const http: EndpointInvoker = { send: () => Promise.resolve({} as never) };
+  const channels: [string, Partial<CallContext>][] = [
+    ['declined', { confirm: askingChannel([], 'decline') }],
+    ['failed', { confirm: { ask: () => Promise.reject(new Error('client error')) } }],
+    ['unavailable', {}],
+  ];
+  for (const [confirmation, over] of channels) {
+    const reg = createRegistry(
+      [readTool(), confirmTool([])],
+      confirmDeps([], { cells: [], afterRead: true }),
+    );
+    const ctx = callCtx({ http, ...over });
+    await reg.call('x_read_it', { id: '1' }, ctx);
+    const err = await rejected(reg.call('x_post_create', { text: 'x' }, ctx));
+    assert.equal((err.data as { confirmation: string }).confirmation, confirmation);
+    assert.doesNotMatch(err.message, /X_MCP|after-read|proceed/);
+  }
+});
+
+test('CONFIRM-11: named cells without "after-read" are unaffected by a read', async () => {
+  const seen: string[] = [];
+  const asked: string[] = [];
+  const http: EndpointInvoker = { send: () => Promise.resolve({} as never) };
+  const reg = createRegistry(
+    [readTool(), confirmTool(seen)],
+    confirmDeps(seen, { cells: ['write:dm'] }),
+  );
+  const ctx = callCtx({ http, confirm: askingChannel(asked, 'accept') });
+  await reg.call('x_read_it', { id: '1' }, ctx);
+  await reg.call('x_post_create', { text: 'x' }, ctx);
+  assert.deepEqual(asked, []);
 });
 
 // --- Coverage-audit gaps (2026-12-22): DRY-5, AUDIT-4, WRATE-3, CONFIRM-7 -----------------

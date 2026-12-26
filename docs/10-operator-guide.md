@@ -555,12 +555,24 @@ the model passed — the post text, the DM, the ids:
 
 | Variable | Effect |
 |---|---|
-| `X_MCP_CONFIRM_WRITES` | `all`, or comma-separated write cells: `write:content`, `write:engagement`, `write:moderation`, `write:social-graph`, `write:dm`, `destructive:content`, `destructive:social-graph`. Example: `write:dm,destructive:content`. |
+| `X_MCP_CONFIRM_WRITES` | `all`, or comma-separated write cells: `write:content`, `write:engagement`, `write:moderation`, `write:social-graph`, `write:dm`, `destructive:content`, `destructive:social-graph`. Example: `write:dm,destructive:content`. Also `after-read`, alone or in the list: see below. |
 | `X_MCP_CONFIRM_FALLBACK` | What a covered call does in a client that cannot ask: `refuse` (default) or `proceed`. |
 
-- **Off unless set.** A read cell, an unknown cell or `all` mixed with cells stops the server
-  at startup with a message naming the entry. The fallback alone is ignored with a startup
+- **Off unless set.** A read cell, an unknown cell or `all` mixed with anything else stops the
+  server at startup with a message naming the entry. The fallback alone is ignored with a startup
   warning.
+- **`after-read`: ask only after a read.** Writes are sent without a question until this server
+  process has returned content from X; from then on every write asks, until the process ends. Any
+  successful call in a `read:*` cell that sent a request to X counts, whoever wrote the content,
+  your own posts and `x_auth_status` (when it has to look up your handle) included. A read that was
+  refused or failed, one answered without a request (`x_rate_limit_status`) and a dry run do not
+  count. Cells in the same list always ask: `write:dm,after-read` asks for each DM from the start
+  and for the other writes after the first read. `all,after-read` is refused at startup, because
+  `all` already asks every time.
+- **Limits of `after-read`.** It narrows the window for an injected instruction; it does not make an
+  agent safe, and the policy stays the real control. It does not know what the agent read
+  elsewhere, and a restart starts over. In a client that cannot ask, the default fallback refuses
+  every write after the first read.
 - **Asked last.** Schema, policy, the rate-limit window, the write-rate cap and a hard
   budget cap are checked first, so the human is never asked about a call that would be
   refused anyway. A dry run never asks.
@@ -873,6 +885,8 @@ It is a real call: a read or write is sent to X, billed and, for a write, audite
 - Nobody can be asked. A write covered by `X_MCP_CONFIRM_WRITES` follows
   `X_MCP_CONFIRM_FALLBACK`: refused by default, sent unconfirmed with `proceed`. There is no
   flag that skips it. In-session sign-in is not available either; run `authorize` first.
+- `X_MCP_CONFIRM_WRITES=after-read` does not protect a script. Each `call` is a new process, so a
+  read in one call does not make the write in the next one ask. List the write cells, or use `all`.
 - Each `call` is a session of its own, so `X_MCP_CREDIT_BUDGET` limits one call, not a script
   that makes many. `X_MCP_DAILY_BUDGET`, `X_MCP_MONTHLY_BUDGET` and `X_MCP_WRITE_LIMITS` are
   kept in files and count across calls and servers.
