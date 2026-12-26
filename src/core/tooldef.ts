@@ -311,6 +311,28 @@ export interface ToolDef<I = unknown> {
    * ones a stopped call never sent.
    */
   readonly writeUnits?: (input: I) => number;
+  /**
+   * What the call would send to other people, for the local write checks (core/guards). A
+   * pure function of the parsed input. Declared by the write tools that carry free text or a
+   * recipient; the checks read this instead of each tool's input fields.
+   */
+  readonly outbound?: (input: I) => Outbound;
+}
+
+/** Who a call writes to. Handles are without `@`. */
+export type OutboundRecipient =
+  | { readonly kind: 'id'; readonly id: string }
+  | { readonly kind: 'handle'; readonly handle: string }
+  | { readonly kind: 'conversation'; readonly id: string };
+
+/** What a call would send, in the caller's own words: untrusted, never logged or quoted. */
+export interface Outbound {
+  /** Every free text of the call, one entry per post, poll option, title or block. */
+  readonly texts: readonly string[];
+  /** The URLs in the text, by the detection that prices a URL post (COST-4). */
+  readonly urls: readonly string[];
+  /** Who receives it; empty for a public post. */
+  readonly recipients: readonly OutboundRecipient[];
 }
 
 /** The registry holds heterogeneous tools; input types are erased at the collection boundary. */
@@ -338,6 +360,7 @@ export function defineTool<S extends z.ZodType>(def: {
   readonly preview?: ToolPreviewer<z.infer<S>>;
   readonly confirmNote?: string;
   readonly writeUnits?: (input: z.infer<S>) => number;
+  readonly outbound?: (input: z.infer<S>) => Outbound;
 }): ToolDef<z.infer<S>> {
   // zod v4's `ZodType` carries its internals in a third type parameter, so TypeScript
   // cannot prove the generic `S` is a `ZodType<z.infer<S>>` inside this body; the cast

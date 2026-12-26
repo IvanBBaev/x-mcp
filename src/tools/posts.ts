@@ -176,6 +176,11 @@ function containsUrl(text: string): boolean {
   return new RegExp(URL_PATTERN, 'iu').test(text);
 }
 
+/** Every URL {@link containsUrl} finds in the texts, for a tool's `outbound`. */
+export function urlsIn(texts: readonly string[]): string[] {
+  return texts.flatMap((text) => text.match(new RegExp(URL_PATTERN, 'giu')) ?? []);
+}
+
 /**
  * POST-2: cheap ADVISORY weighted-length estimate — twitter-text is NOT embedded. Every
  * URL-ish token weighs the platform's fixed 23; everything else weighs its code-point
@@ -516,6 +521,12 @@ export const xPostCreate = defineTool({
   },
   phase: 2,
   input: createInput,
+  // Only a URL in the text raises the price (COST-4), so a poll option is not searched.
+  outbound: (input) => ({
+    texts: [input.text, ...(input.poll?.options ?? [])],
+    urls: urlsIn([input.text]),
+    recipients: [],
+  }),
   // Q14: `dry_run: true` returns this request instead of sending it (core/registry).
   preview: (input) => ({ requests: [createPostRequest(createParams(input))] }),
   handler: async (input, ctx) => {
@@ -854,6 +865,10 @@ export const xThreadCreate = defineTool({
   },
   // WRATE-10: every post counts toward the operator's write caps.
   writeUnits: (input) => input.posts.length,
+  outbound: (input) => {
+    const texts = input.posts.map(threadPostText);
+    return { texts, urls: urlsIn(texts), recipients: [] };
+  },
   annotations: {
     title: THREAD_TITLE,
     readOnlyHint: false,
@@ -1057,6 +1072,10 @@ export const xArticleDraftCreate = defineTool({
   },
   phase: 3,
   input: articleDraftInput,
+  outbound: (input) => {
+    const texts = [input.title, ...input.blocks.map((b) => b.text)];
+    return { texts, urls: urlsIn(texts), recipients: [] };
+  },
   handler: async (input, ctx) => {
     let res: RawSingleResponse<RawArticleDraft>;
     try {

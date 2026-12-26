@@ -1246,7 +1246,7 @@ no tool, no parameter and no output field (0 B `tools/list`).
 - **AUDIT-2 — One event per write call, none for reads** `P3` `[Q16]`
   Every tool whose policy cell is not `read:*` (all `write:*` and `destructive:*` cells)
   yields exactly one event when its call ends. A line is
-  `{"ts","tool","cell","outcome","error"?,"cost_usd","action"?,"target"?,"result"?,"profile"?,"pid"}`:
+  `{"ts","tool","cell","outcome","error"?,"check"?,"cost_usd","action"?,"target"?,"result"?,"profile"?,"pid"}`:
   `target` holds the ids the validated input named (`participant`, `reply_to_id`,
   `media_ids`, a thread's `posts.media_ids`, a `post`/`user` given as an id…), `result` the ids the result carried (the
   created post's `id`, a thread's `posts.id`, a DM's `conversation_id` and `event_id`, a new
@@ -1878,3 +1878,50 @@ so every guard is the server's own.
   With the setting, `doctor` prints the expected and the recorded account. Another account, none
   recorded or an unreadable store is a failing check; no stored token is a warning. No token
   reaches `doctor`.
+
+## 33. GUARD — Write checks *(Q64, Phase 4)*
+
+`[Q64]` = the Q64 item. Local rules about what may leave the machine, in `core/guards`, run by the
+registry. No rule ships with the seam: the cases use test-only guards registered through the same
+list. No setting and no tool change (0 B `tools/list`).
+
+- **GUARD-1 — Order and place** `P1` `[Q64]`
+  The checks run for every tool outside `read:*`, in list order, after the credential mode and
+  before the rate-limit preflight; the first refusal wins. A refused call sends no request, charges
+  nothing, takes no write-rate slot, asks for no confirmation and starts no sign-in, on both
+  protocol revisions. On 2026-07-28 it opens no `input_required` round.
+
+- **GUARD-2 — The refusal names the check** `P1` `[Q64]`
+  The error keeps its kind and carries the check's `id` in the message and in `check`. The audit
+  event is `refused` with the same `check`. The refused text appears in neither, nor in the log.
+
+- **GUARD-3 — A check that fails** `P1` `[Q64]`
+  A check that throws, or answers with anything but an error or nothing, refuses the call as
+  `policy`. The original message is dropped, because it may quote the text.
+
+- **GUARD-4 — What a check gets** `P2` `[Q64]`
+  The tool, the parsed input, the price and the handles already resolved. `outbound` is computed
+  once, on first use, and is absent for a tool that does not declare it.
+
+- **GUARD-5 — No guard configured** `P1` `[Q64]`
+  The list is empty: same calls, same `tools/list`, no `check` in the audit. A malformed or
+  repeated `id` stops the start.
+
+- **GUARD-6 — What leaves** `P1` `[Q64]`
+  `outbound` lists every text (poll options, each post of a thread, title and blocks of an Article),
+  the URLs as COST-4 prices them, and the recipient of a DM in the form the caller used.
+
+- **GUARD-7 — Dry run** `P1` `[Q64]`
+  A dry run of a refused call reports the refusal, not a price.
+
+- **GUARD-8 — Tools without `outbound`** `P1` `[Q64]`
+  A guard that does not need `outbound` covers every write tool. No guard runs for a read.
+
+- **GUARD-9 — Other ways in** `P1` `[Q64]`
+  The account pin (PIN-1) stands in front of the registry: another account is refused before the
+  checks, the expected one reaches them. `x-mcp-ai call` runs them and exits with the code of the
+  error class.
+
+- **GUARD-10 — Asked, then checked again** `P1` `[Q64]`
+  A call confirmed in a 2026-07-28 round is checked again when the answer comes back. A refusal then
+  leaves the answer unused.

@@ -5,8 +5,8 @@
 // it (the shipped one is api/auditlog, an opt-in JSONL file).
 //
 // WHAT AN EVENT MAY CARRY (docs/04 §6): the tool, its policy cell, the outcome, the error
-// CLASS, the cost charged, the `action` enum, and numeric ids — the targets named by the input
-// and the ids the result produced. Never post or DM text, titles, names, descriptions, handles,
+// CLASS, the id of the local check that refused it, the cost charged, the `action` enum, and
+// numeric ids — the targets named by the input and the ids the result produced. Never post or DM text, titles, names, descriptions, handles,
 // URLs, file paths, tokens or any third-party content. The filter below enforces that by shape,
 // not by a list of forbidden keys: a value is kept only when it is an all-digits id (or a DM
 // conversation id `<digits>-<digits>`) under an id-shaped key, so free text cannot pass even
@@ -31,6 +31,8 @@ export interface AuditEvent {
   readonly outcome: AuditOutcome;
   /** The typed error class of a `refused` or `failed` call; never its message. */
   readonly error?: ErrorClass;
+  /** The local write check that refused the call (core/guards); never what it matched. */
+  readonly check?: string;
   /** What this call was charged: 0 for a refusal or a dry run (AUDIT-4). */
   readonly cost_usd: number;
   /** The `action` enum of a `*_set` tool (`like`, `unlike`, `add`, …). */

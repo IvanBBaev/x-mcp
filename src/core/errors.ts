@@ -105,6 +105,8 @@ export interface XErrorData {
    * abort while waiting)
    */
   readonly sign_in?: string;
+  /** The local write check that refused the call (Q64, docs/07 §33), by its `id`. */
+  readonly check?: string;
 }
 
 /** Per-class defaults for `retryable`/`fix`. A factory may override either. */

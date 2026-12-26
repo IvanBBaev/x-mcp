@@ -14,6 +14,8 @@ import type { Server } from '@modelcontextprotocol/server';
 import { EXIT_CANCELLED, EXIT_CODES, EXIT_FAILURE, createCallCli } from '../../src/cli/call.js';
 import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
+import { policyError } from '../../src/core/errors.js';
+import type { WriteGuardFactory } from '../../src/core/guards/guard.js';
 import type { LedgerEntry } from '../../src/core/ledger.js';
 import type { WriteCountEntry } from '../../src/core/writerate.js';
 import { composeServer } from '../../src/mcp/compose.js';
@@ -59,7 +61,11 @@ interface Harness {
   close(): Promise<void>;
 }
 
-function harness(env: Record<string, string> = {}, appOnly = false): Harness {
+function harness(
+  env: Record<string, string> = {},
+  appOnly = false,
+  writeGuards: readonly WriteGuardFactory[] = [],
+): Harness {
   const mock = mockHttp();
   const events: AuditEvent[] = [];
   const ledger: LedgerEntry[] = [];
@@ -94,6 +100,7 @@ function harness(env: Record<string, string> = {}, appOnly = false): Harness {
             ledgerStore: store(ledger),
             writeCounterStore: store(writes),
             warn: () => undefined,
+            writeGuards,
           });
           compositions.push(composition);
           return composition.createServer();
@@ -373,4 +380,23 @@ test('CALL-8: the built command routes `call`, keeps stdout for the result and s
     if (lines === 1) assert.match(stdout, /"kind":\s*"validation"/);
     assert.match(stderr, /x-mcp-ai call: /);
   }
+});
+
+test('GUARD-9: a call from the shell runs the write checks', async () => {
+  const refuseAll: WriteGuardFactory = () => ({
+    id: 'test-refuse-all',
+    applies: () => true,
+    check: () => policyError('Not allowed.'),
+  });
+  const h = harness({}, false, [refuseAll]);
+  const outcome = await h.run(DM);
+  assert.equal(outcome.code, EXIT_CODES.policy);
+  assert.equal((json(outcome)['error'] as { check?: string }).check, 'test-refuse-all');
+  assert.equal(h.charged(), 0);
+  assert.deepEqual([h.ledger, h.writes], [[], []]);
+  assert.deepEqual(
+    h.events.map((e) => [e.outcome, e.error, e.check]),
+    [['refused', 'policy', 'test-refuse-all']],
+  );
+  await h.close();
 });

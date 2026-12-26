@@ -33,6 +33,8 @@ import { createSessionBudget, createSpendByTool } from '../core/budget.js';
 import { createConfirmGate } from '../core/confirm.js';
 import type { SessionBudget } from '../core/budget.js';
 import type { Config } from '../core/config.js';
+import type { WriteGuardFactory } from '../core/guards/guard.js';
+import { buildWriteGuards } from '../core/guards/index.js';
 import { createSpendLedger } from '../core/ledger.js';
 import { createLogger } from '../core/log.js';
 import type { Logger } from '../core/log.js';
@@ -186,6 +188,8 @@ export interface ComposeOverrides {
   readonly writeCounterStore?: WriteCountStore;
   /** Q23 — replaces the real loopback callback listener; used only when `signIn` is set. */
   readonly listen?: LoopbackListen;
+  /** Q64 — replaces the shipped list of local write checks (core/guards). */
+  readonly writeGuards?: readonly WriteGuardFactory[];
   /**
    * Runtime stderr notices (the audit's one failure warning, the Q18 `proceed` fallback's one
    * unconfirmed-writes notice); default: a line through the composed logger.
@@ -577,6 +581,8 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     // AUTH-17 / OD-1: a call whose endpoint cannot take this process's credential is refused
     // locally, before the budget charge. The tools stay registered (no surface change).
     credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
+    // Q64 — the local write checks the configuration turns on; empty when it sets none.
+    guards: buildWriteGuards({ config }, overrides.writeGuards),
     ...(audit !== undefined ? { audit } : {}),
     ...(writeRate !== undefined ? { writeRate } : {}),
     // Q18 — human confirmation of writes, only when the operator configured it (CONFIRM-1).

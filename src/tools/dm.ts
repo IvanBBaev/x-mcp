@@ -34,7 +34,13 @@
 import { z } from 'zod';
 
 import { defineTool } from '../core/tooldef.js';
-import type { ToolContext, ToolOutput, ToolPreview, XApiRequest } from '../core/tooldef.js';
+import type {
+  Outbound,
+  ToolContext,
+  ToolOutput,
+  ToolPreview,
+  XApiRequest,
+} from '../core/tooldef.js';
 import type { ResolveCache } from '../core/resolve.js';
 import {
   XError,
@@ -62,6 +68,7 @@ import {
 import type { DmMessage, RawDmSendResult } from '../api/endpoints/dm.js';
 import type { RawSingleResponse } from '../core/render.js';
 import { DRY_RUN_DESC, PAGE_TOKEN_DESC, maxResultsDesc } from './params.js';
+import { urlsIn } from './posts.js';
 
 // --- Notes (DM-2 / DM-3 / DM-6) --------------------------------------------------
 
@@ -512,6 +519,17 @@ async function deliver(
   }
 }
 
+/** The one target of a send, as the local write checks see it (core/guards). */
+function recipientsOf(input: z.infer<typeof sendInput>): Outbound['recipients'] {
+  if (input.conversation_id !== undefined) {
+    return [{ kind: 'conversation', id: parseConversationId(input.conversation_id) }];
+  }
+  const ref = classifyUserRef(input.participant ?? '');
+  // The schema refused `me` already; a target nobody can name must not pass as "no target".
+  if (ref.kind === 'me') throw validationError('participant "me" is not a recipient.');
+  return [ref];
+}
+
 export const xDmSend = defineTool({
   name: 'x_dm_send',
   title: 'Send a direct message',
@@ -538,6 +556,10 @@ export const xDmSend = defineTool({
   phase: 3,
   input: sendInput,
   preview: previewDmSend,
+  outbound: (input) => {
+    const texts = input.text === undefined ? [] : [input.text];
+    return { texts, urls: urlsIn(texts), recipients: recipientsOf(input) };
+  },
   handler: async (input, ctx) => {
     // Exactly-one-target, the conversation_id shape, and the participant "me" rejection were
     // validated by the schema; parseConversationId only normalizes (trims) and

@@ -11,9 +11,10 @@
 //
 //   2. The pipeline wrapper. Every `tools/call` runs the exact ordered gauntlet
 //      (docs/02 §6): zod-validate input -> policy check -> credential-mode check (AUTH-17)
-//      -> rate-limit preflight -> write-rate guard (Q19) -> in-session sign-in (Q23) ->
-//      human confirmation (Q18) -> budget check -> invoke handler -> reserve credit ->
-//      attach ResultMeta. Nothing reaches a handler except through this function.
+//      -> local write checks (Q64) -> rate-limit preflight -> write-rate guard (Q19) ->
+//      in-session sign-in (Q23) -> human confirmation (Q18) -> budget check -> invoke
+//      handler -> reserve credit -> attach ResultMeta. Nothing reaches a handler except
+//      through this function.
 //
 // CANCELLATION (MCP-7, T-311): because the pipeline is the only path to a handler, it is also
 // the only place cancellation has to be wired. `buildToolContext` BINDS the call's
@@ -37,6 +38,8 @@ import {
   confirmMessage,
   confirmRefusalError,
 } from './confirm.js';
+import type { WriteGuard } from './guards/guard.js';
+import { refuseWrite } from './guards/guard.js';
 import { InputNeeded } from './inputneeded.js';
 import type { SignInChannel, SignInGate } from './signin.js';
 import type { Ports } from './ports.js';
@@ -170,6 +173,11 @@ export interface RegistryDeps {
    * refusal (mapped by api/errors) is the only signal.
    */
   readonly credentialMode?: CredentialMode;
+  /**
+   * The local write checks (Q64, docs/07 §33), in the order they run at step 2c. Built from
+   * the configuration by core/guards; empty or absent, no check runs.
+   */
+  readonly guards?: readonly WriteGuard[];
   /**
    * The write audit (Q16, docs/07 §22). When it is set, every call of a write tool (any cell
    * that is not `read:*`) reports one event once it has ended, whatever the outcome. The sink
@@ -409,6 +417,24 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       }
     }
 
+    // The price is a pure function of the input. One estimate object serves the whole call:
+    // the budget gate matches `check` and `reserve` by its identity.
+    const estimate = resolveCost(tool, input);
+
+    // (2c) local write checks (Q64, GUARD-1) — the operator's rules about what may leave. They
+    //      run before anything is counted, asked or charged, for a dry run too, and again
+    //      when a call comes back with an answer (MCP 2026-07-28 runs this function anew).
+    if (deps.guards !== undefined && isAuditedCell(tool.policy)) {
+      const refusal = refuseWrite(deps.guards, tool, input, {
+        estimate,
+        resolveCache: ctx.resolveCache,
+      });
+      if (refusal !== undefined) {
+        trace.check = refusal.id;
+        throw refusal.error;
+      }
+    }
+
     // (3) rate-limit preflight — a known-exhausted window -> typed `rate-limit` error. It runs
     //     BEFORE the budget because a call refused here never reaches X (RATE-2), so it must
     //     not be charged; the shipped budget gate charges at `check` (INT-2).
@@ -433,11 +459,6 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       const unsent = writeUnits - Math.max(1, requests);
       if (slot !== undefined && unsent > 0) writeRate?.release(slot, unsent);
     };
-
-    // (4) budget pre-flight — `hard` mode over cap -> typed `budget` error, nothing reserved.
-    //     The check itself is one synchronous step (CONC-2). Only the human confirmation
-    //     (step 3c) may await before it; the write-rate slot stays held across that await.
-    const estimate = resolveCost(tool, input);
 
     // Q14 — the dry-run short-circuit. Every local refusal above (schema, policy, credential
     // mode, rate-limit window) has already run exactly as for a real call; the price is QUOTED
@@ -479,6 +500,9 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       }
     }
 
+    // (4) budget pre-flight — `hard` mode over cap -> typed `budget` error, nothing reserved.
+    //     The check itself is one synchronous step (CONC-2). Only the human confirmation
+    //     (step 3c) may await before it; the write-rate slot stays held across that await.
     let charged: ReturnType<BudgetGate['check']>;
     try {
       charged = deps.budget.check(estimate, tool.name);
@@ -557,6 +581,8 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
 interface CallTrace {
   /** The validated input, once step 1 passed. */
   input?: unknown;
+  /** The id of the local write check that refused the call. */
+  check?: string;
   /** The reservation step 4 took, when the gate returned one. */
   charged?: BudgetReservation;
   /** The handler failed after handing at least one request to its invoker. */
@@ -586,6 +612,7 @@ function emitAudit(
       cell: tool.policy,
       outcome,
       ...(end.error !== undefined ? { error: auditErrorClass(end.error) } : {}),
+      ...(trace.check !== undefined ? { check: trace.check } : {}),
       cost_usd: end.cost_usd,
       ...(action !== undefined ? { action } : {}),
       ...(target !== undefined ? { target } : {}),

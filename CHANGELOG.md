@@ -24,6 +24,10 @@ development chronology lives in `WORKLOG.md`.
   group is refused before anything is sent or charged, and plain lookups work as before. It is
   part of the same user read, so the price does not change. It costs 300 B of `tools/list`
   (170 B of it model-visible). Not yet confirmed on a live call.
+- A place in the call pipeline for local write checks. It runs before a write is counted,
+  confirmed or charged, also on a dry run; a refusal names the check, in the result and as `check`
+  in the audit file. No check ships yet, so nothing changes for a user: no new setting, no tool
+  change (0 B `tools/list`).
 - `x_post_get` takes `include`, a list of opt-in field groups that appear under `extra` on each
   post. The first group is `poll`: the options with their votes, the voting status and the end
   time. It is part of the same post read, so the price does not change; without `include` the

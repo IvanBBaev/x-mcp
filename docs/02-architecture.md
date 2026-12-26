@@ -63,6 +63,7 @@ src/
     render-shapes.ts  #   the compact shape types (frozen contract)
     sanitize.ts       #   untrusted-content pipeline: zero-width/bidi strip, length caps
     resolve.ts        #   id / @handle / status-URL resolution + per-process cache
+    guards/           #   local write checks: guard.ts (contract, runner), index.ts (the list) (Q64)
     accountpin.ts     #   X_MCP_EXPECT_USER: compares the recorded account before a call (Q61)
     paginate.ts       #   pagination contract helper (opaque token round-trip, clamping)
     timebounds.ts     #   start_time/end_time normalization shared by the time-bounded reads
@@ -406,6 +407,7 @@ tool call
   → zod input validation                    (mcp/schema)
   → policy check: classify × resolve        (core/registry → core/policy)  — deny → typed `policy` error
   → credential mode (AUTH-17)               (core/registry) — endpoint cannot take this credential → typed `auth` error
+  → write checks (Q64, writes only)         (core/guards) — an operator rule refuses → typed error with the check's id, nothing counted
   → rate-limit preflight                    (api/ratelimit) — known-exhausted → typed `rate-limit` error, nothing charged
   → write-rate guard (Q19, writes only)     (core/writerate) — operator cap reached → typed `rate-limit` error, nothing counted
   → dry_run: true? (Q14)                    (core/registry) — quote the price, return the preview; nothing sent or charged
@@ -422,6 +424,27 @@ tool call
 
 The write audit (Q16, `X_MCP_AUDIT_FILE`) wraps every write-tool call: one event per call,
 whichever step it left at (`ok`, `refused`, `failed` or `dry_run`).
+
+**Write checks (Q64).** `core/guards` holds an ordered list of local rules about what may leave the
+machine. It runs for every tool whose policy cell is not `read:*`, a dry run included; the first
+refusal ends the call. On MCP 2026-07-28 the call that brings an answer runs the whole pipeline
+again, so it is checked again. A list with no guard switched on costs nothing and changes nothing.
+No guard ships yet.
+
+A guard is `{ id, applies(tool), check(tool, input, facts) }`; `check` returns an `XError` or
+nothing. `facts` carries what the pipeline already knows: the price, the handles resolved so far,
+and `outbound`, the texts, URLs and recipients the call would send. The write tools that carry text
+to X as posts, threads, DMs and Article drafts declare `outbound`, so a guard never parses a tool's
+input. To add a guard:
+
+1. one file under `src/core/guards/` that exports its factory, which returns nothing when its
+   setting is off;
+2. one line in `src/core/guards/index.ts`, where the order is the run order;
+3. its setting in `core/config`, and its tests.
+
+`registry.ts`, `compose.ts` and the tools stay as they are. A check is synchronous and does no I/O;
+its error uses an existing kind and never quotes the text. A check that throws refuses the call.
+The full contract is the header of `src/core/guards/guard.ts`; the cases are docs/07 §33 (GUARD-*).
 
 Retry policy: GETs retry once on 5xx/network with jittered 250–750 ms backoff, or on a
 429 whose reset is ≤ 5 s away (RATE-5, §7) — one retry per request whatever the cause; writes
