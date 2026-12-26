@@ -229,6 +229,16 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   or opens the browser, and in `--manual` before the paste prompt. It is a notice: it asks
   nothing and does not change the exit code.
 
+- **AUTH-22 — `authorize --scopes policy` requests the least the policy needs** `P2` `[Q62]`
+  The set is the scopes declared by the registered tools the active policy allows, plus
+  `tweet.read`, `users.read` and `offline.access` for the sign-in itself, in both flows. It is
+  printed before the link. Any other value, or none, is a usage error with no link and no
+  listener. Without the flag the authorization URL does not change by a byte.
+
+- **AUTH-23 — A policy widened after a narrow sign-in fails safe** `P1` `[Q62]`
+  A tool the policy now allows but the token has no scope for ends in the `scope` error that
+  names the scope and says to run `authorize` again: one request, no retry, no token refresh.
+
 ## 3. OA1 — OAuth 1.0a signing *(dropped — decision NO-GO)*
 
 > **Resolved 2026-07-31 (T-307):** OAuth 1.0a is **dropped** — see

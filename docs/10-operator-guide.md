@@ -18,9 +18,10 @@ Companion pages: [11-troubleshooting.md](11-troubleshooting.md) (when something 
 | **Prepaid X API credits** | The API bills per read and per write — see [§5](#5-cost-and-the-session-budget). |
 | **App-only alternative** | For read-only deployments you can skip OAuth entirely and use an app-only **bearer token** (`X_MCP_AUTH_MODE=app-only`). It cannot reach user-context tools. |
 
-Scopes are requested by `authorize`; you do not configure them. The set includes
-`offline.access`, without which X issues no refresh token and the server cannot keep
-itself authenticated.
+Scopes are requested by `authorize`; you do not list them. By default it asks for every scope
+the tool catalog uses, and `authorize --scopes policy` asks only for those your policy needs
+([§3](#3-authorize-once-oauth-20-user-context)). Both sets include `offline.access`, without which X issues no
+refresh token and the server cannot keep itself authenticated.
 
 ## 2. Install
 
@@ -109,7 +110,7 @@ X_MCP_CLIENT_ID=your-oauth2-client-id \
 node build/src/index.js authorize
 ```
 
-`usage: x-mcp-ai authorize [--manual] [--port <port>]`
+`usage: x-mcp-ai authorize [--manual] [--port <port>] [--scopes policy]`
 
 - Opens `https://x.com/i/oauth2/authorize` in your browser, listens once on
   `127.0.0.1:<port>/callback` (nominal port `8371`), verifies the CSRF `state`, exchanges
@@ -118,6 +119,14 @@ node build/src/index.js authorize
   SSH session) you get a message pointing at the printed URL and at `--manual`.
 - `--manual` — no local listener: print the URL, then paste the **full redirect URL** back.
   A bare authorization code is rejected, because the `state` must be verifiable.
+- `--scopes policy` — least privilege: request only the scopes declared by the tools your policy
+  allows, plus `tweet.read`, `users.read` and `offline.access` for the sign-in itself. The set is
+  printed before the link. It is read from the environment of this command, so pass the same
+  `X_MCP_POLICY*` (or profile) as the server uses. Under `read-only` it is 7 scopes instead of
+  21; one of them is `media.write`, which `x_media_status` declares. If you widen the policy
+  later, a tool whose scope was not granted fails with a `scope` error: run `authorize` again.
+  `doctor` does not list granted scopes that your policy never uses, because the granted scopes
+  are not stored; `authorize` prints them once, as `Granted scopes`.
 - The callback wait times out after 5 minutes; nothing is written on timeout.
 - It ends with `Signed in as @handle`. X authorizes whichever account the browser is logged
   in to, so check it. For another account run `revoke`, switch on x.com and authorize again.
@@ -138,6 +147,7 @@ your approval, stores the tokens in the same place `authorize` does, and then go
 
 - It needs a client that declares URL-mode elicitation, `X_MCP_AUTH_MODE=oauth2`,
   `http://127.0.0.1:8371/callback` on the app (the port is fixed) and that port free.
+- It always requests the default scope set; for a narrower one use `authorize --scopes policy`.
 - The browser must run on the same computer as the server. For a remote or containerized
   server use `authorize --manual`.
 - It asks only when **no** token is stored. A revoked or expired grant is still repaired with
@@ -691,7 +701,7 @@ requests the same way.
 | Command | What it does |
 |---|---|
 | `serve` *(default)* | Start the MCP server over stdio. No subcommand also serves. |
-| `authorize [--manual] [--port <port>]` | One-time OAuth 2.0 PKCE flow; writes the token file. |
+| `authorize [--manual] [--port <port>] [--scopes policy]` | One-time OAuth 2.0 PKCE flow; writes the token file. `--scopes policy` requests only the scopes the active policy needs. |
 | `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix. `--connect` adds one unauthenticated `GET /2/openapi.json` and prints the X API version it reports. Exit 1 on any failing check. |
 | `revoke` | Revoke the stored refresh and access tokens at X (`POST /2/oauth2/revoke`), then delete them from the token file or keychain entry the server reads. Exit 1 if any step failed. |
 | `init [--client <name>] [--dry-run] [--yes]` | Add the server to one MCP client's config, then run `doctor` and offer `authorize` ([§2](#guided-setup)). Exit 1 on a refusal or a failed step. |

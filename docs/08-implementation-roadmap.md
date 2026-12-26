@@ -509,6 +509,12 @@ an `auth` refusal with no request and no charge; `doctor` shows both accounts. N
 in-session sign-in (`X_MCP_SIGN_IN`) does not record the account, so it is off under the pin.
 Cases: docs/07 §32 (PIN-*). `tools/list` +0 B, one new setting. Not yet run against the live API.
 
+**Least-privilege sign-in (queue Q62):** `authorize --scopes policy` requests only the scopes
+the tools allowed by the active policy declare, plus what the sign-in needs: 7 instead of 21
+under `read-only`. The default set and the in-session sign-in are unchanged. Cases: AUTH-22,
+AUTH-23. `tools/list` +0 B. Open: `doctor` cannot yet list granted scopes the policy never uses,
+because the granted scopes are not stored. Not yet run against the live API.
+
 ---
 
 **One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a

@@ -471,7 +471,8 @@ path is treated as adversarial. Controls, in order:
 
 ## 8. Operator checklist (ships in README)
 
-- Create the X app as a **public client** with minimal scopes for your chosen preset.
+- Create the X app as a **public client**, and sign in with `authorize --scopes policy` so the
+  token carries only the scopes your policy needs (AUTH-22).
 - Keep `X_MCP_POLICY=read-only` unless this session genuinely needs writes; reach `full`
   loudly and rarely. `read:dm`/`write:dm` are never in a preset — enabling them is a
   deliberate `X_MCP_POLICY_ALLOW` decision.
@@ -503,7 +504,7 @@ path is treated as adversarial. Controls, in order:
   ([07 §28](07-corner-cases.md) MODERN-5/6).
 - With `X_MCP_SIGN_IN=1` the server may show X's authorization link in the client when no token
   is stored ([07 §27](07-corner-cases.md) SIGNIN-*). Approve it only when you started the
-  work and the page is `x.com`: like `authorize`, it requests every scope the tool catalog
+  work and the page is `x.com`: like `authorize` by default, it requests every scope the tool catalog
   uses, whatever the policy; the policy still decides what may be called. The flow is
   `authorize`'s own (S256 PKCE, `state` compared before the exchange, a listener on
   `127.0.0.1` only that closes after the redirect); no code, token or client secret passes

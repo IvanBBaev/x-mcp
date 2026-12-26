@@ -303,7 +303,7 @@ X_MCP_POLICY=read-only node build/src/index.js serve
 | Command | What it does |
 |---|---|
 | `serve` *(default)* | Start the MCP server over stdio. Running with no subcommand also serves. |
-| `authorize [--manual] [--port <port>]` | Run the one-time OAuth 2.0 PKCE authorization flow and persist the token file. |
+| `authorize [--manual] [--port <port>] [--scopes policy]` | Run the one-time OAuth 2.0 PKCE authorization flow and persist the token file. `--scopes policy` requests only the scopes the active policy needs. |
 | `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix; no billable calls. `--connect` adds one unauthenticated reachability GET. |
 | `revoke` | Revoke the stored OAuth 2.0 tokens at X (`POST /2/oauth2/revoke`) and delete them from the token file / keychain, all under the token store's refresh lock (nothing is touched if the lock cannot be taken). The local delete also runs when X cannot be reached; exit 1 if any step failed. |
 | `spend [--json]` | Print today's and this month's spend from the persisted ledger and, with `X_MCP_AUDIT_FILE`, the audited write calls by outcome and tool. Read-only; no X call. |

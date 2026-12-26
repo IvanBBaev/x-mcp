@@ -11,12 +11,20 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import { join } from 'node:path';
 
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+
 import { parseConfig } from '../../src/core/config.js';
 import type { TokenPair } from '../../src/core/ports.js';
 import { composeServer } from '../../src/mcp/compose.js';
 import { TOKEN_ENDPOINT_PATH } from '../../src/api/oauth2/index.js';
 
-import { fakeClock, inMemoryTokenStore, mockHttp } from '../helpers/index.js';
+import {
+  fakeClock,
+  inMemoryTokenStore,
+  mockHttp,
+  userContextEnv,
+  userTokenStore,
+} from '../helpers/index.js';
 
 // The exact `user.fields` projection the users endpoints request (pinned in
 // test/tools/users.test.ts); undici matches the full query string.
@@ -170,4 +178,39 @@ test('T-203: production defaults compose without overrides — pure wiring, no I
   assert.ok(composition.tracker !== undefined);
   assert.ok(composition.budget !== undefined);
   assert.equal(typeof composition.resolver.lookup, 'function');
+});
+
+test('AUTH-23: a policy widened after a narrow sign-in ends in the typed `scope` refusal', async () => {
+  const mock = mockHttp();
+  // The policy allows the write; the token was minted by `authorize --scopes policy` before.
+  // One interceptor each, and none for the token endpoint: a retry or a refresh would fail.
+  for (const status of [401, 403]) {
+    mock.pool.intercept({ path: '/2/tweets', method: 'POST' }).reply(status, {
+      type: 'https://api.x.com/2/problems/missing-scopes',
+      title: 'Forbidden',
+      detail: 'One or more of your requested scopes are missing.',
+      missing_scopes: ['tweet.write'],
+    });
+  }
+  const composition = composeServer(parseConfig(userContextEnv({ X_MCP_POLICY: 'publish' })), {
+    dispatcher: mock.dispatcher,
+    tokens: userTokenStore(),
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'scope-test', version: '0.0.0' });
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
+  for (const text of ['first', 'second']) {
+    const result = await client.callTool({ name: 'x_post_create', arguments: { text } });
+    assert.equal(result.isError, true);
+    const shown = JSON.stringify(result.content);
+    assert.match(shown, /kind\W+scope\W/);
+    assert.match(shown, /tweet\.write/);
+    assert.match(shown, /run `npx x-mcp-ai authorize`/);
+  }
+  mock.assertDone();
+  await client.close();
+  await mock.close();
 });

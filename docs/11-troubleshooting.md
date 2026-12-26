@@ -183,8 +183,9 @@ then signs out the second. Register one X app per machine and give each its own
 `X_MCP_CLIENT_ID`.
 
 **`scope` errors** — the token was minted without a scope the endpoint needs (typical after
-adding new tool packages, or after re-scoping the app). Re-run `authorize` to mint a token
-with the current scope set.
+adding new tool packages, after re-scoping the app, or after widening the policy of a sign-in
+made with `authorize --scopes policy`). Re-run `authorize` to mint a token with the current
+scope set; with `--scopes policy`, pass the new policy.
 
 **A `<token-file>.lock` that will not go away** — refresh is single-flight through a lock
 file. The stale-lock protocol is deliberately fail-closed: a lock is only reclaimed when it

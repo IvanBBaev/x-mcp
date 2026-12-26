@@ -15,15 +15,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { text as readAll } from 'node:stream/consumers';
+import { fileURLToPath } from 'node:url';
 
+import { parseConfig } from '../../src/core/config.js';
 import { createLogger } from '../../src/core/log.js';
-import { fakeClock, inMemoryTokenStore, mockHttp } from '../helpers/index.js';
+import { POLICY_PRESETS, resolvePolicy } from '../../src/core/policy.js';
+import { composeServer } from '../../src/mcp/compose.js';
+import { fakeClock, inMemoryTokenStore, mockHttp, userContextEnv } from '../helpers/index.js';
 import type { ExpectedUser } from '../../src/core/accountpin.js';
 import type { Random, Sleep, TokenStore } from '../../src/core/ports.js';
 import {
   CALLBACK_PATH,
   DEFAULT_MANUAL_REDIRECT_PORT,
+  DEFAULT_SCOPES,
   DEFAULT_TOKEN_URL,
   LOOPBACK_HOST,
   createAuthorizeCli,
@@ -31,6 +37,7 @@ import {
   createAccountLookup,
   createNodeLoopbackListen,
   createSystemBrowserOpener,
+  scopesForPolicy,
   type AuthorizeDeps,
   type BrowserProcess,
   type BrowserSpawn,
@@ -150,6 +157,7 @@ function makeDeps(
   const clock = fakeClock();
   const deps: AuthorizeDeps = {
     oauth: { clientId: opts.clientId ?? 'client-abc' },
+    policyScopes: () => assert.fail('the policy set is read only with --scopes policy'),
     tokenStore: store,
     http: exchange.http,
     random: seqRandom(),
@@ -810,6 +818,125 @@ test('args: --port pins the listener port and the redirect_uri', async () => {
   assert.equal(await cli(['--port', '51234']), 0);
   assert.deepEqual(bag.loopback.bindings, [{ host: '127.0.0.1', port: 51234 }]);
   assert.equal(bag.exchange.calls[0]?.form.redirect_uri, `http://127.0.0.1:51234${CALLBACK_PATH}`);
+});
+
+// --- AUTH-22: `--scopes policy` ------------------------------------------------------------
+
+const SCOPE_LINE = /^Requesting only the scopes the active policy needs: (.+)$/;
+
+/** The composed registry under `env`, and the set `--scopes policy` derives from it. */
+function policySet(env: Record<string, string>): readonly string[] {
+  const config = parseConfig(userContextEnv(env));
+  const { registry } = composeServer(config, { tokens: inMemoryTokenStore(null) });
+  return scopesForPolicy(registry.all(), resolvePolicy(config.policy));
+}
+
+test('AUTH-22: without --scopes the authorization URL is byte-identical to the one before the flag', async () => {
+  const bag = makeDeps();
+  await createAuthorizeCli(bag.deps)(['--manual']);
+  // Captured from the build before the flag existed, with the same Random.
+  assert.equal(
+    bag.out.find((l) => l.includes('authorize?'))?.trim(),
+    'https://x.com/i/oauth2/authorize?response_type=code&client_id=client-abc&redirect_uri=http%3A%2F%2F127.0.0.1%3A8371%2Fcallback&scope=tweet.read+tweet.write+tweet.moderate.write+users.read+follows.read+follows.write+like.read+like.write+list.read+list.write+bookmark.read+bookmark.write+dm.read+dm.write+mute.read+mute.write+block.read+block.write+space.read+media.write+offline.access&state=GiEoLzY9REtSWWBnbnV8g4qRmJ-mrbS7wsnQ197l7PM&code_challenge=iWv_H_8nnnY9rc_ZlIVLUsQZd3VSF-3UC2y7lyi2tiQ&code_challenge_method=S256',
+  );
+  assert.ok(!bag.out.some((l) => SCOPE_LINE.test(l)));
+});
+
+test('AUTH-22: --scopes policy requests exactly the policy set and prints it before the link, in both flows', async () => {
+  const scopes = ['users.read', 'offline.access'] as const;
+  for (const rest of [
+    ['--scopes', 'policy'],
+    ['--manual', '--scopes=policy'],
+  ]) {
+    const bag = makeDeps();
+    const cli = createAuthorizeCli({
+      ...bag.deps,
+      policyScopes: () => scopes,
+      openBrowser: completingBrowser(bag).open,
+    });
+    // The pasted answer of `--manual` is empty, so that run ends in a refusal; the link is out.
+    assert.equal(await cli(rest), rest.includes('--manual') ? 1 : 0);
+    const link = bag.out.findIndex((l) => l.includes('authorize?'));
+    const said = bag.out.findIndex((l) => SCOPE_LINE.test(l));
+    assert.ok(said >= 0 && said < link, bag.out.join('\n'));
+    assert.equal(SCOPE_LINE.exec(bag.out[said] ?? '')?.[1], scopes.join(' '));
+    assert.equal(new URL((bag.out[link] ?? '').trim()).searchParams.get('scope'), scopes.join(' '));
+  }
+});
+
+test('AUTH-22: any other --scopes value is a usage error, with no link and no listener', async () => {
+  for (const [rest, message] of [
+    [['--scopes'], /missing value for --scopes/],
+    [['--scopes='], /invalid --scopes value ""/],
+    [['--scopes', 'all'], /invalid --scopes value "all" \(expected "policy"\)/],
+    [['--scopes', '--manual'], /invalid --scopes value "--manual"/],
+  ] as const) {
+    const bag = makeDeps();
+    assert.equal(await createAuthorizeCli(bag.deps)(rest), 1);
+    assert.match(bag.errs.join('\n'), message);
+    assert.match(bag.errs.join('\n'), /usage: .*\[--scopes policy\]/);
+    assert.deepEqual(bag.out, []);
+    assert.equal(bag.loopback.bindings.length, 0);
+  }
+});
+
+test('AUTH-22: the set comes from the scopes the registered tools declare, per policy', () => {
+  const readOnly = [
+    'tweet.read',
+    'users.read',
+    'follows.read',
+    'offline.access',
+    'list.read',
+    'bookmark.read',
+    'media.write',
+  ];
+  assert.deepEqual(policySet({}), readOnly);
+  assert.deepEqual(
+    policySet({ X_MCP_POLICY_ALLOW: 'read:dm' }).toSorted(),
+    [...readOnly, 'dm.read'].toSorted(),
+  );
+
+  const config = parseConfig(userContextEnv());
+  const tools = composeServer(config, { tokens: inMemoryTokenStore(null) }).registry.all();
+  for (const preset of POLICY_PRESETS) {
+    const policy = resolvePolicy({ preset });
+    const scopes = scopesForPolicy(tools, policy);
+    for (const tool of tools) {
+      if (!policy.cells.has(tool.policy)) continue;
+      for (const scope of tool.scopes) assert.ok(scopes.includes(scope), `${tool.name}: ${scope}`);
+    }
+    // Narrower than the default, never beside it.
+    assert.ok(scopes.length < DEFAULT_SCOPES.length);
+    for (const scope of scopes) assert.ok(DEFAULT_SCOPES.includes(scope), scope);
+  }
+});
+
+test('AUTH-22: with every cell denied the sign-in still asks for what it needs itself', () => {
+  assert.deepEqual(scopesForPolicy([], resolvePolicy({ preset: 'read-only' })), [
+    'tweet.read',
+    'users.read',
+    'offline.access',
+  ]);
+});
+
+test('AUTH-22: the shipped command reads the policy from the environment', async () => {
+  const entry = fileURLToPath(new URL('../../src/index.js', import.meta.url));
+  const child = spawn(process.execPath, [entry, 'authorize', '--manual', '--scopes', 'policy'], {
+    env: {
+      ...userContextEnv({ X_MCP_POLICY_ALLOW: 'read:dm' }),
+      X_MCP_TOKEN_FILE: '/nonexistent/x-mcp-tokens.json',
+      PATH: process.env.PATH ?? '',
+    },
+  });
+  // An empty pasted line: the run ends before any exchange, store access or request.
+  child.stdin.end('\n');
+  const exit = once(child, 'exit');
+  const [stdout, stderr] = await Promise.all([readAll(child.stdout), readAll(child.stderr)]);
+  assert.deepEqual(await exit, [1, null], stderr);
+  const scopes = policySet({ X_MCP_POLICY_ALLOW: 'read:dm' });
+  assert.ok(scopes.includes('dm.read'));
+  assert.ok(stdout.includes(`the active policy needs: ${scopes.join(' ')}\n`), stdout);
+  assert.ok(stdout.includes(`scope=${scopes.join('+')}&`), stdout);
 });
 
 test('args: an unknown flag prints usage and exits 1 without ever binding a listener', async () => {

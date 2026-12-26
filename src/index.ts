@@ -23,6 +23,7 @@ import {
   createNodeLoopbackListen,
   createStdinReadLine,
   createSystemBrowserOpener,
+  scopesForPolicy,
 } from './cli/authorize.js';
 import { createCallCli } from './cli/call.js';
 import { createDoctorCli } from './cli/doctor.js';
@@ -39,6 +40,7 @@ import { XError } from './core/errors.js';
 import { createSpendLedger } from './core/ledger.js';
 import { createLogger } from './core/log.js';
 import type { Logger } from './core/log.js';
+import { resolvePolicy } from './core/policy.js';
 import type { Clock, LogSink, Random, Sleep } from './core/ports.js';
 import { composeServer } from './mcp/compose.js';
 import { SERVER_VERSION } from './mcp/server.js';
@@ -295,6 +297,12 @@ async function runAuthorize(rest: readonly string[]): Promise<number> {
         : {}),
       tokenUrl: new URL('/2/oauth2/token', config.baseUrl).toString(),
     },
+    // The composed registry is what `serve` would register, so the set cannot drift from it.
+    policyScopes: () =>
+      scopesForPolicy(
+        composeServer(config, { logSink: stderrSink }).registry.all(),
+        resolvePolicy(config.policy),
+      ),
     tokenStore,
     http: createFetchTokenExchangeHttp(undefined, { logger, clock: cliClock }),
     random: cliRandom,

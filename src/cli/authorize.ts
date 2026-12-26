@@ -60,6 +60,10 @@ import type {
   TokenStore,
 } from '../core/ports.js';
 import { XError, authError, validationError } from '../core/errors.js';
+import { classifyTool } from '../core/policy.js';
+import type { ResolvedPolicy } from '../core/policy.js';
+import { X_OAUTH_SCOPES } from '../core/tooldef.js';
+import type { OAuthScope, ToolDef } from '../core/tooldef.js';
 
 // The sign-in core lives in api/oauth2/signin.ts; its surface stays importable from here.
 export {
@@ -99,7 +103,29 @@ export const DEFAULT_MANUAL_REDIRECT_PORT = 8371;
 const ONE_GRANT_NOTICE =
   'Note: X keeps one active sign-in per app and account. If this account is already signed in with the same client id on another machine or in another program, that sign-in stops working once you approve; use a separate X app for each.';
 
-const USAGE = 'usage: x-mcp-ai authorize [--manual] [--port <port>]';
+const USAGE = 'usage: x-mcp-ai authorize [--manual] [--port <port>] [--scopes policy]';
+
+/**
+ * What the sign-in itself needs whatever the policy allows (AUTH-22): `offline.access` for the
+ * refresh token, the other two for the `GET /2/users/me` that names the account (AUTH-20).
+ */
+const SIGN_IN_SCOPES: readonly OAuthScope[] = ['tweet.read', 'users.read', 'offline.access'];
+
+/**
+ * The scopes `--scopes policy` requests: those the tools allowed by `policy` declare, plus
+ * {@link SIGN_IN_SCOPES}. `tools` is the composed registry, so a new tool needs no edit here.
+ */
+export function scopesForPolicy(
+  tools: readonly Pick<ToolDef, 'policy' | 'scopes'>[],
+  policy: ResolvedPolicy,
+): readonly OAuthScope[] {
+  const needed = new Set<OAuthScope>(SIGN_IN_SCOPES);
+  for (const tool of tools) {
+    if (!classifyTool(policy, tool).allowed) continue;
+    for (const scope of tool.scopes) needed.add(scope);
+  }
+  return X_OAUTH_SCOPES.filter((scope) => needed.has(scope));
+}
 
 // --- Injection seams -------------------------------------------------------------------
 
@@ -111,6 +137,8 @@ const USAGE = 'usage: x-mcp-ai authorize [--manual] [--port <port>]';
  */
 export interface AuthorizeDeps {
   readonly oauth: AuthorizeOAuthConfig;
+  /** The set `--scopes policy` requests ({@link scopesForPolicy}); not called without the flag. */
+  readonly policyScopes: () => readonly OAuthScope[];
   /** Token persistence PORT — the file store in production (T-202), a fake in tests. */
   readonly tokenStore: TokenStore;
   /** Code-exchange HTTP callable (see {@link TokenExchangeHttp}). */
@@ -170,7 +198,8 @@ export function createAuthorizeCli(
           'X_MCP_CLIENT_ID is required for `authorize` — set it to your X app OAuth 2.0 client id',
         );
       }
-      return args.manual ? await runManualFlow(deps, args) : await runListenerFlow(deps, args);
+      const run = args.policyScopes ? narrowToPolicy(deps) : deps;
+      return args.manual ? await runManualFlow(run, args) : await runListenerFlow(run, args);
     } catch (err) {
       reportFailure(deps, err);
       return 1;
@@ -178,19 +207,36 @@ export function createAuthorizeCli(
   };
 }
 
+/** `--scopes policy`: the same run with the narrower set, printed before the link (AUTH-22). */
+function narrowToPolicy(deps: AuthorizeDeps): AuthorizeDeps {
+  const scopes = deps.policyScopes();
+  deps.stdout(`Requesting only the scopes the active policy needs: ${scopes.join(' ')}`);
+  return { ...deps, oauth: { ...deps.oauth, scopes } };
+}
+
 interface AuthorizeArgs {
   readonly manual: boolean;
+  /** `--scopes policy`; absent from the command line → the default set. */
+  readonly policyScopes: boolean;
   readonly port?: number;
 }
 
 /** Parse the argv rest. Returns the parsed flags or a human-readable error string. */
 function parseAuthorizeArgs(rest: readonly string[]): AuthorizeArgs | string {
   let manual = false;
+  let policyScopes = false;
   let port: number | undefined;
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i] ?? '';
     if (arg === '--manual') {
       manual = true;
+      continue;
+    }
+    if (arg === '--scopes' || arg.startsWith('--scopes=')) {
+      const value = arg === '--scopes' ? rest[(i += 1)] : arg.slice('--scopes='.length);
+      if (value === undefined) return 'missing value for --scopes';
+      if (value !== 'policy') return `invalid --scopes value "${value}" (expected "policy")`;
+      policyScopes = true;
       continue;
     }
     let portValue: string | undefined;
@@ -209,7 +255,7 @@ function parseAuthorizeArgs(rest: readonly string[]): AuthorizeArgs | string {
     }
     port = n;
   }
-  return port === undefined ? { manual } : { manual, port };
+  return { manual, policyScopes, ...(port !== undefined ? { port } : {}) };
 }
 
 function reportFailure(deps: AuthorizeDeps, err: unknown): void {
