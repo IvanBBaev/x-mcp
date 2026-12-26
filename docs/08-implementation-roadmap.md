@@ -383,6 +383,21 @@ next to 2025-11-25. On the new revision write confirmation and sign-in are asked
 (MODERN-*). `tools/list` +0 B, 49 tools, no new setting or dependency. Meant for the release
 after 0.9.0. Not yet seen: the dialogs in a real client (H3).
 
+**One-click install links shipped 2026-12-26 (queue Q54):** README and docs/10 §4.6 link to the
+installers of VS Code, Cursor, LM Studio and Goose. Formats checked on 2026-12-26:
+[VS Code](https://code.visualstudio.com/api/extension-guides/ai/mcp) (`vscode:mcp/install?` +
+URL-encoded JSON, behind `vscode.dev/redirect?url=`);
+[Cursor](https://cursor.com/docs/mcp/install-links), which now redirects to docs.grok.com
+(`cursor://anysphere.cursor-deeplink/mcp/install`, `name` + Base64 `config`);
+[LM Studio](https://lmstudio.ai/docs/app/mcp/deeplink) (`lmstudio://add_mcp`, `name` + Base64
+`config`); [Goose](https://goose-docs.ai/docs/getting-started/using-extensions)
+(`goose://extension`, `cmd` + repeated `arg`; `env=NAME=label` was read in Goose's own link
+generator and link handler). GitHub does not render links with custom schemes, so the last three
+use the vendor's https page that opens the same deep link: `cursor.com/install-mcp` and
+`goose-docs.ai/extension` (read in the pages' code) and `lmstudio.ai/install-mcp` (used in LM
+Studio's docs). Not yet clicked through in a real client. Cases: docs/07 §29 (INSTALL-*).
+`tools/list` +0 B, no new setting or dependency.
+
 ---
 
 ## Open work as of 2026-12-24

@@ -133,6 +133,17 @@ Then point your MCP client at it:
 }
 ```
 
+Or install it with one click, same package and version:
+
+- [VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522x%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522x-mcp-ai%25400.9.0%2522%255D%252C%2522env%2522%253A%257B%2522X_MCP_AUTH_MODE%2522%253A%2522oauth2%2522%252C%2522X_MCP_CLIENT_ID%2522%253A%2522your-oauth2-client-id%2522%252C%2522X_MCP_POLICY%2522%253A%2522read-only%2522%252C%2522X_MCP_CREDIT_BUDGET%2522%253A%25225.00%2522%252C%2522X_MCP_BUDGET_MODE%2522%253A%2522hard%2522%257D%257D)
+- [Cursor](https://cursor.com/install-mcp?name=x&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIngtbWNwLWFpQDAuOS4wIl0sImVudiI6eyJYX01DUF9BVVRIX01PREUiOiJvYXV0aDIiLCJYX01DUF9DTElFTlRfSUQiOiJ5b3VyLW9hdXRoMi1jbGllbnQtaWQiLCJYX01DUF9QT0xJQ1kiOiJyZWFkLW9ubHkiLCJYX01DUF9DUkVESVRfQlVER0VUIjoiNS4wMCIsIlhfTUNQX0JVREdFVF9NT0RFIjoiaGFyZCJ9fQ%3D%3D)
+- [LM Studio](https://lmstudio.ai/install-mcp?name=x&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIngtbWNwLWFpQDAuOS4wIl0sImVudiI6eyJYX01DUF9BVVRIX01PREUiOiJvYXV0aDIiLCJYX01DUF9DTElFTlRfSUQiOiJ5b3VyLW9hdXRoMi1jbGllbnQtaWQiLCJYX01DUF9QT0xJQ1kiOiJyZWFkLW9ubHkiLCJYX01DUF9DUkVESVRfQlVER0VUIjoiNS4wMCIsIlhfTUNQX0JVREdFVF9NT0RFIjoiaGFyZCJ9fQ%3D%3D)
+- [Goose](https://goose-docs.ai/extension?cmd=npx&arg=-y&arg=x-mcp-ai%400.9.0&id=x&name=x&description=X%20MCP%20server&env=X_MCP_CLIENT_ID%3DOAuth%202.0%20client%20ID%20of%20your%20X%20app)
+
+The links hold placeholders, no credentials. In VS Code, Cursor and LM Studio replace
+`your-oauth2-client-id` with your own Client ID. Goose asks for it, and gets no spend cap from
+the link. Details: [`docs/10-operator-guide.md`](docs/10-operator-guide.md) §4.6.
+
 Running from a local checkout instead? Use `"command": "node"` with
 `"args": ["/abs/path/to/x-mcp/build/src/index.js"]` and the same `env` map.
 

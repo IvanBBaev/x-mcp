@@ -20,6 +20,9 @@ development chronology lives in `WORKLOG.md`.
 - `x-mcp-ai authorize`, also with `--manual`, says before it shows the link that X keeps one
   active sign-in per app and account: approving here ends a sign-in of the same account with
   the same client id on another machine.
+- One-click install links for VS Code, Cursor, LM Studio and Goose in the README and docs/10
+  §4.6. They carry the package and version of `server.json` and placeholders, no credentials; a
+  test decodes each link and checks both. Not yet tried in the clients themselves.
 
 ## [0.9.0] - 2026-12-25
 

@@ -1635,3 +1635,19 @@ changes (0 B `tools/list`).
   They are still asked while the call waits. Requests written just before stdin closes are
   answered, and stdin EOF or SIGTERM ends the process with code 0 on either revision, also with
   a sign-in listener open.
+
+## 29. INSTALL — One-click install links *(Q54, Phase 4)*
+
+The links in the README and docs/10 §4.6 hold an encoded client configuration, which a reviewer
+cannot read. `test/install-links.test.ts` decodes every one of them.
+
+- **INSTALL-1 — The links are the expected ones** `P3` `[Q54]`
+  Both files have the same four links: VS Code, Cursor, LM Studio, Goose. After a version bump
+  the test fails and prints the new links.
+
+- **INSTALL-2 — Same package and pin as `server.json`** `P3` `[Q54]`
+  Each decoded link runs `npx -y <identifier>@<version>` with the values of `packages[0]`.
+
+- **INSTALL-3 — Placeholders, never a credential** `P3` `[Q54]`
+  A decoded link sets only variables that `server.json` lists and does not mark secret, and each
+  value is exactly the documented placeholder or setting.
