@@ -17,6 +17,9 @@ development chronology lives in `WORKLOG.md`.
   `-32602` for an altered state) with nothing sent or charged. A sign-in no longer needs the
   first call to stay open. Clients on 2025-11-25 and older see no change. No new setting, no tool
   or schema change (0 B `tools/list`). The dialogs are not yet verified in a real client.
+- `x-mcp-ai authorize`, also with `--manual`, says before it shows the link that X keeps one
+  active sign-in per app and account: approving here ends a sign-in of the same account with
+  the same client id on another machine.
 
 ## [0.9.0] - 2026-12-25
 

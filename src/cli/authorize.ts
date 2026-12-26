@@ -82,6 +82,13 @@ export type {
  */
 export const DEFAULT_MANUAL_REDIRECT_PORT = 8371;
 
+/**
+ * Shown before the authorization URL in both flows (AUTH-21). The rule is X's own:
+ * https://docs.x.com/x-ads-api/mcp, "X keeps one active OAuth grant per `(app, user)`".
+ */
+const ONE_GRANT_NOTICE =
+  'Note: X keeps one active sign-in per app and account. If this account is already signed in with the same client id on another machine or in another program, that sign-in stops working once you approve; use a separate X app for each.';
+
 const USAGE = 'usage: x-mcp-ai authorize [--manual] [--port <port>]';
 
 // --- Injection seams -------------------------------------------------------------------
@@ -218,6 +225,7 @@ async function runListenerFlow(deps: AuthorizeDeps, args: AuthorizeArgs): Promis
       );
     },
     present: async (authorizationUrl, redirectUri) => {
+      deps.stdout(ONE_GRANT_NOTICE);
       deps.stdout('Open this URL in your browser to authorize x-mcp-ai:');
       deps.stdout(`  ${authorizationUrl}`);
       deps.stdout(
@@ -274,6 +282,7 @@ async function runManualFlow(deps: AuthorizeDeps, args: AuthorizeArgs): Promise<
   const redirectUri = `http://${LOOPBACK_HOST}:${String(nominalPort)}${CALLBACK_PATH}`;
   const authorizationUrl = buildAuthorizationUrl(oauth, redirectUri, pkce);
 
+  deps.stdout(ONE_GRANT_NOTICE);
   deps.stdout('Manual authorization (no browser is launched, no listener is opened):');
   deps.stdout('  1. Open this URL in any browser:');
   deps.stdout(`     ${authorizationUrl}`);

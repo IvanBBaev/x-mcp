@@ -594,6 +594,38 @@ test('AUTH-19: the new pair is stored under the refresh lock', async () => {
   assert.equal(persistedLocked, true);
 });
 
+test('AUTH-21: authorize says X keeps one grant per app and user before the browser opens', async () => {
+  const bag = makeDeps();
+  const browser = completingBrowser(bag);
+  let shown: string[] = [];
+  const cli = createAuthorizeCli({
+    ...bag.deps,
+    openBrowser: (url) => {
+      shown = [...bag.out];
+      return browser.open(url);
+    },
+  });
+  assert.equal(await cli([]), 0);
+  assert.match(shown[0] ?? '', /one active sign-in per app and account.*same client id/);
+  assert.equal(bag.out.filter((l) => l.includes('one active sign-in')).length, 1);
+});
+
+test('AUTH-21: --manual says it too, before the URL and the paste prompt', async () => {
+  const bag = makeDeps();
+  let shown: string[] = [];
+  const cli = createAuthorizeCli({
+    ...bag.deps,
+    readLine: () => {
+      shown = [...bag.out];
+      return Promise.resolve('');
+    },
+  });
+  assert.equal(await cli(['--manual']), 1);
+  const notice = shown.findIndex((l) => l.includes('one active sign-in per app and account'));
+  assert.equal(notice, 0);
+  assert.ok(shown.findIndex((l) => l.includes('authorize?')) > notice);
+});
+
 // --- Argument and configuration handling ------------------------------------------------
 
 test('AUTH-20: authorize names the account, after the tokens are stored and without the token', async () => {

@@ -166,6 +166,12 @@ run warns that **no refresh token was issued**, the app is missing `offline.acce
 allowed scopes — fix that first, or the server cannot stay authenticated past the access
 token's lifetime.
 
+**Signed out after `authorize` ran somewhere else** — X keeps one active grant per app and
+account ([X docs](https://docs.x.com/x-ads-api/mcp)), so signing in on a second machine with
+the same client ID revokes the tokens of the first. Re-running `authorize` on the first machine
+then signs out the second. Register one X app per machine and give each its own
+`X_MCP_CLIENT_ID`.
+
 **`scope` errors** — the token was minted without a scope the endpoint needs (typical after
 adding new tool packages, or after re-scoping the app). Re-run `authorize` to mint a token
 with the current scope set.

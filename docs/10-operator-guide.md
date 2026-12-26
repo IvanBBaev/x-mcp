@@ -91,6 +91,11 @@ node build/src/index.js authorize
   in to, so check it. For another account run `revoke`, switch on x.com and authorize again.
   The handle comes from one `GET /2/users/me`, a user read of about $0.01 that is not in the
   spend ledger. If it fails, the sign-in still counts.
+- X keeps one active grant per app and account
+  ([X docs](https://docs.x.com/x-ads-api/mcp)). Signing in here with a client ID that the same
+  account already uses on another machine, or in another program, revokes the tokens there.
+  `authorize` says so before it shows the link. To stay signed in on two machines, register
+  one X app for each and give each its own `X_MCP_CLIENT_ID`.
 - Refresh tokens rotate. The server refreshes on its own from then on; you only re-run
   `authorize` if the refresh chain breaks (see
   [11-troubleshooting.md](11-troubleshooting.md) §4).

@@ -223,6 +223,12 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   is looked up. The in-session sign-in makes no such request; there `x_auth_status` names
   the account.
 
+- **AUTH-21 — `authorize` warns that X keeps one grant per app and user** `P2` `[Q49]`
+  A second sign-in with the same client id and account revokes the tokens of the first
+  ([X docs](https://docs.x.com/x-ads-api/mcp)). `authorize` says so before it shows the URL
+  or opens the browser, and in `--manual` before the paste prompt. It is a notice: it asks
+  nothing and does not change the exit code.
+
 ## 3. OA1 — OAuth 1.0a signing *(dropped — decision NO-GO)*
 
 > **Resolved 2026-07-31 (T-307):** OAuth 1.0a is **dropped** — see
