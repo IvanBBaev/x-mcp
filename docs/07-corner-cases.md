@@ -1651,3 +1651,48 @@ cannot read. `test/install-links.test.ts` decodes every one of them.
 - **INSTALL-3 — Placeholders, never a credential** `P3` `[Q54]`
   A decoded link sets only variables that `server.json` lists and does not mark secret, and each
   value is exactly the documented placeholder or setting.
+
+## 30. INIT — Guided setup *(Q53, Phase 4)*
+
+`x-mcp-ai init` edits a config file that belongs to another program. Tests run in a temporary home
+directory. Sources for paths and shapes: docs/08 (Q53).
+
+- **INIT-1 — Path and shape per client** `P3` `[Q53]`
+  The file comes from a fixed table: home directory, `APPDATA`, or the client's own
+  `CLAUDE_CONFIG_DIR` / `COPILOT_HOME`. The entry pins the exact version, is read-only with a hard
+  cap, and names the client ID by env reference, or by a placeholder where the client documents
+  no references.
+
+- **INIT-2 — The X app checklist** `P3` `[Q53]`
+  App type, the exact callback URL and every scope `authorize` requests are printed first.
+
+- **INIT-3 — A config that does not exist yet** `P3` `[Q53]`
+  The change is shown, then asked. Only `y` or `yes` writes; the new file is `0600`.
+
+- **INIT-4 — Other servers are untouched** `P3` `[Q53]`
+  The entry is inserted as text after the last server. Every other byte, the key order, line
+  endings and file mode stay. The old bytes go to a `0600` backup. No value from the file is
+  printed.
+
+- **INIT-5 — A file of another shape** `P3` `[Q53]`
+  Invalid JSON (empty, or with comments), invalid UTF-8, a root or `mcpServers` that is not an
+  object, a repeated `mcpServers`, or another server named `x`: exit 1, nothing written, no backup.
+
+- **INIT-6 — Outside the known location** `P3` `[Q53]`
+  No argument sets a path. A symbolic link below the base directory, something that is not a
+  regular file, a relative base or a missing `APPDATA` is refused.
+
+- **INIT-7 — Running it twice** `P3` `[Q53]`
+  An entry that already starts this server, under any name, is left as it is; a different pinned
+  version is mentioned.
+
+- **INIT-8 — The file changes while the human decides** `P3` `[Q53]`
+  It is read again before the write; any difference is refused. A file error is one line with the
+  error code.
+
+- **INIT-9 — No terminal** `P3` `[Q53]`
+  Nothing is asked. `--client` is required, and `--yes` to write. `--yes` never starts a sign-in.
+
+- **INIT-10 — Doctor, then sign-in** `P3` `[Q53]`
+  `doctor` runs with the entry's `X_MCP_*` values, references and placeholders left out. Sign-in is
+  offered only for `oauth2` with a known client ID, a passing `doctor` and a terminal, on port 8371.

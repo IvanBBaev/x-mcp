@@ -23,6 +23,11 @@ development chronology lives in `WORKLOG.md`.
 - One-click install links for VS Code, Cursor, LM Studio and Goose in the README and docs/10
   §4.6. They carry the package and version of `server.json` and placeholders, no credentials; a
   test decodes each link and checks both. Not yet tried in the clients themselves.
+- `x-mcp-ai init`: guided setup for Claude Code, Claude Desktop, Cursor and VS Code (Copilot). It
+  prints the X app checklist, adds the server to the client's user-level config, runs `doctor` and
+  offers `authorize`. It shows the change first, leaves every other byte of the file alone, keeps
+  a backup, and refuses a file it cannot edit safely. No credential is written. `--dry-run` only
+  shows the change. No new setting, no tool change (0 B `tools/list`).
 
 ## [0.9.0] - 2026-12-25
 

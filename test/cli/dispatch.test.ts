@@ -18,6 +18,11 @@ test('the known subcommands route by their first token, shifting it off rest', (
   // Q17
   assert.deepEqual(parseSubcommand(['revoke']), { command: 'revoke', rest: [] });
   assert.deepEqual(parseSubcommand(['spend', '--json']), { command: 'spend', rest: ['--json'] });
+  // Q53
+  assert.deepEqual(parseSubcommand(['init', '--dry-run']), {
+    command: 'init',
+    rest: ['--dry-run'],
+  });
 });
 
 test('no subcommand and an unknown token both fall through to serve with argv intact', () => {

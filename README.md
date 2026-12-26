@@ -110,6 +110,7 @@ project is on `0.x` — nothing to clone or build:
 
 ```bash
 npx -y x-mcp-ai@0.9.0 doctor   # sanity check; makes no billable calls
+npx -y x-mcp-ai init           # guided setup: adds the server to your client's config (releases after 0.9.0)
 ```
 
 Then point your MCP client at it:

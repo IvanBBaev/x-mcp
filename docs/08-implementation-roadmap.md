@@ -398,6 +398,25 @@ use the vendor's https page that opens the same deep link: `cursor.com/install-m
 Studio's docs). Not yet clicked through in a real client. Cases: docs/07 §29 (INSTALL-*).
 `tools/list` +0 B, no new setting or dependency.
 
+**`x-mcp-ai init` shipped 2026-12-26 (queue Q53):** guided setup for one MCP client
+([10 §2](10-operator-guide.md#guided-setup)). Cases: docs/07 §30 (INIT-*). `tools/list` +0 B, no
+new setting or dependency. Not yet run against a real client (H3). Sources, all read 2026-12-26:
+
+- Claude Code: `mcpServers` in `~/.claude.json`, `${VAR}` in user-scoped entries
+  (<https://code.claude.com/docs/en/mcp>); `CLAUDE_CONFIG_DIR` moves the file
+  (<https://code.claude.com/docs/en/claude-directory>).
+- Claude Desktop: path per platform, no env references documented
+  (<https://modelcontextprotocol.io/docs/develop/connect-local-servers>).
+- Cursor: `~/.cursor/mcp.json`, `${env:NAME}` (<https://cursor.com/docs/mcp>, which redirects to
+  <https://docs.grok.com/build/agents-window/mcp>).
+- VS Code: `~/.copilot/mcp-config.json`. `.vscode/mcp.json` belongs to the deprecated Local
+  harness, to be removed in February 2027
+  (<https://code.visualstudio.com/docs/agents/reference/mcp-configuration>,
+  <https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers>).
+- X app: a Native App is a public client; the callback URL must match exactly
+  (<https://docs.x.com/fundamentals/developer-apps>,
+  <https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code>).
+
 ---
 
 ## Open work as of 2026-12-24

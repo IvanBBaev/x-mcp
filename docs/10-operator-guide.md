@@ -51,6 +51,38 @@ On Windows use the native path form and escape backslashes in JSON
 
 Claude Desktop has a fifth option, the **`.mcpb` extension bundle** — see §4.1.
 
+### Guided setup
+
+`usage: x-mcp-ai init [--client <claude-code|claude-desktop|cursor|vscode>] [--dry-run] [--yes]`
+
+In releases after 0.9.0, `x-mcp-ai init` does the steps of this page for one client. It prints
+the X app checklist (app type, callback URL, scopes), adds the server to the client's
+user-level config, runs `doctor`, and offers `authorize --port 8371`.
+
+| `--client` | File it writes | Client ID in the entry |
+|---|---|---|
+| `claude-code` | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` | `${X_MCP_CLIENT_ID}` |
+| `claude-desktop` | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` | a placeholder you replace |
+| `cursor` | `~/.cursor/mcp.json` | `${env:X_MCP_CLIENT_ID}` |
+| `vscode` | `~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` | `${X_MCP_CLIENT_ID}` |
+
+- The entry is named `x`, pins the version of the `init` you ran, and starts read-only with a
+  hard $5.00 session cap ([§5](#5-cost-and-the-session-budget)).
+- **It shows the change and asks before writing.** `--dry-run` only shows it. `--yes` skips that
+  question and is required without a terminal; it never starts a sign-in.
+- **The rest of the file is not touched.** The entry is added after the other servers. The old
+  file is kept next to it as `<file>.x-mcp-backup-<time>`, readable only by you; it can hold
+  other servers' credentials, so delete it when you no longer need it.
+- **It refuses rather than guesses:** a file that is not strict JSON (comments included), another
+  server already named `x`, a symbolic link, or a file that changed while you were deciding.
+  Where the file's content is the reason, it prints the entry to add by hand.
+- **Running it again is safe.** An entry that already starts this server is left as it is, also
+  when it pins another version.
+- **No credential is written.** An `X_MCP_CLIENT_ID` reference works only if the client starts in
+  an environment that has the variable; a client opened from the desktop often does not. Then
+  put the Client ID itself in the file: it is not a secret.
+- Close the client first. Claude Code keeps its own state in `~/.claude.json` and may write it.
+
 ### From source
 
 ```bash
@@ -640,6 +672,7 @@ requests the same way.
 | `authorize [--manual] [--port <port>]` | One-time OAuth 2.0 PKCE flow; writes the token file. |
 | `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix. `--connect` adds one unauthenticated `GET /2/openapi.json`. Exit 1 on any failing check. |
 | `revoke` | Revoke the stored refresh and access tokens at X (`POST /2/oauth2/revoke`), then delete them from the token file or keychain entry the server reads. Exit 1 if any step failed. |
+| `init [--client <name>] [--dry-run] [--yes]` | Add the server to one MCP client's config, then run `doctor` and offer `authorize` ([§2](#guided-setup)). Exit 1 on a refusal or a failed step. |
 | `spend [--json]` | Print the persisted spend ledger's day and month totals and, when `X_MCP_AUDIT_FILE` is set, the audited write calls. No X call, no write. Exit 1 if a file could not be read. |
 
 **`revoke`** uses the same configuration as the server (`X_MCP_AUTH_MODE=oauth2`, the

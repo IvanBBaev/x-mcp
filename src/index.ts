@@ -28,6 +28,7 @@ import { createDoctorCli } from './cli/doctor.js';
 import type { DoctorStat } from './cli/doctor.js';
 import { parseSubcommand } from './cli/dispatch.js';
 import type { Subcommand } from './cli/dispatch.js';
+import { createInitCli } from './cli/init.js';
 import { REVOKE_ENDPOINT_PATH, createRevokeCli } from './cli/revoke.js';
 import { createSpendCli } from './cli/spend.js';
 import { createFileLedgerStore } from './api/spendledger.js';
@@ -39,6 +40,7 @@ import { createLogger } from './core/log.js';
 import type { Logger } from './core/log.js';
 import type { Clock, LogSink, Random, Sleep } from './core/ports.js';
 import { composeServer } from './mcp/compose.js';
+import { SERVER_VERSION } from './mcp/server.js';
 
 /**
  * The CFG-5 startup contract: one legible stderr line, non-zero exit, silent stdout. A
@@ -401,11 +403,39 @@ async function runSpend(rest: readonly string[]): Promise<number> {
   return run(rest);
 }
 
+/**
+ * Q53 — `init`: writes one MCP client's config file, then hands over to the two commands above.
+ * They read `process.env`, so the variables of the entry are set there first.
+ */
+async function runInit(rest: readonly string[]): Promise<number> {
+  const run = createInitCli({
+    env: process.env,
+    home: homedir(),
+    platform: process.platform,
+    version: SERVER_VERSION,
+    interactive: process.stdin.isTTY && process.stdout.isTTY,
+    readLine: createStdinReadLine(),
+    stdout: writeLine(process.stdout),
+    stderr: writeLine(process.stderr),
+    clock: cliClock,
+    doctor: (env) => {
+      Object.assign(process.env, env);
+      return runDoctor([]);
+    },
+    authorize: (env, args) => {
+      Object.assign(process.env, env);
+      return runAuthorize(args);
+    },
+  });
+  return run(rest);
+}
+
 const CLI_COMMANDS: Partial<Record<Subcommand, (rest: readonly string[]) => Promise<number>>> = {
   authorize: runAuthorize,
   doctor: runDoctor,
   revoke: runRevoke,
   spend: runSpend,
+  init: runInit,
 };
 
 // docs/04 §6 — a failing log write must never fail (or crash) the process: a closed stderr
