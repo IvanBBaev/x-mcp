@@ -710,6 +710,8 @@ requests the same way.
 | `revoke` | Revoke the stored refresh and access tokens at X (`POST /2/oauth2/revoke`), then delete them from the token file or keychain entry the server reads. Exit 1 if any step failed. |
 | `init [--client <name>] [--dry-run] [--yes]` | Add the server to one MCP client's config, then run `doctor` and offer `authorize` ([§2](#guided-setup)). Exit 1 on a refusal or a failed step. |
 | `spend [--json]` | Print the persisted spend ledger's day and month totals and, when `X_MCP_AUDIT_FILE` is set, the audited write calls. No X call, no write. Exit 1 if a file could not be read. |
+| `pause [--reason <text>]` | Refuse every write from now on, in servers already running too. Reads keep working. Exit 1 if the pause could not be set. |
+| `resume` | Lift the pause. Exit 1 if it could not be lifted. |
 | `call <tool> [--json '{…}']` | One tool call through the same policy, budget, guards and audit as the server. Prints the result as JSON; the exit code tells the error class (below). |
 
 **`revoke`** uses the same configuration as the server (`X_MCP_AUTH_MODE=oauth2`, the
@@ -735,6 +737,33 @@ Write audit (UTC):
 Run it with the same environment as the server (the MCP client config's `env` block), or it
 looks at a different ledger or none. The figures are the server's local estimates, not X's
 billing; `--json` prints the same data as one JSON object.
+
+**`pause`** and **`resume`** are the kill switch for writes:
+
+```text
+$ npx x-mcp-ai pause --reason "checking yesterday's posts"
+$ npx x-mcp-ai resume
+```
+
+Every tool outside `read:*` is refused from its next call, dry runs included, before anything is
+sent, counted or charged. No restart is needed. The refusal has the class `policy` and is recorded
+in the audit file. What to know:
+
+- Run both with the same environment as the server. The flag, `paused.json`, sits in the directory
+  of the spend ledger (the config directory unless `X_MCP_SPEND_LEDGER_FILE` moves it), whether or
+  not the ledger is on. Servers that use another directory are not paused. The command prints the
+  file it used.
+- **The reason is shown to the model** in every refusal. Do not put anything sensitive in it. It is
+  cut to 200 characters on one line.
+- Both commands exit 0 when there was nothing to do, and 1 on a bad command line or a failure; the
+  message then says whether writes are paused. Repeating `pause` keeps the first start time.
+- A flag that cannot be read or is damaged counts as paused; `resume` removes it.
+- `pause` refuses a directory that group or other can write to. `chmod 700` it.
+- A write that was already sent is not recalled. On MCP 2025-11-25, a call that is waiting for your
+  `X_MCP_CONFIRM_WRITES` answer when you pause is still sent if you accept it: decline it.
+- A server from a version without this command does not know the flag; restart it after an upgrade.
+- It stops this server's tools, not an agent that can run `x-mcp-ai resume` in a shell. To cut access
+  off for good, use `revoke`.
 
 **`call`** starts the server in-process, sends it one tool call and prints the answer:
 
@@ -767,7 +796,7 @@ It is a real call: a read or write is sent to X, billed and, for a write, audite
 | 6 | `rate-limit`: X's limit or `X_MCP_WRITE_LIMITS` |
 | 7 | `budget` |
 | 8 | `billing` |
-| 9 | `policy`, including a write that was not confirmed |
+| 9 | `policy`, including a write that was not confirmed or is paused |
 | 10 | `not-found` |
 | 11 | `api` |
 | 12 | `network` |

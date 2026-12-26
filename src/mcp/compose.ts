@@ -23,6 +23,7 @@ import {
 } from '../api/oauth2/signin.js';
 import type { LoopbackListen } from '../api/oauth2/signin.js';
 import { persistNewGrant } from '../api/oauth2/grant.js';
+import { pauseFlagReader } from '../api/pauseflag.js';
 import { createRateLimitTracker, rateLimitKey } from '../api/ratelimit.js';
 import type { RateLimitTracker } from '../api/ratelimit.js';
 import { createHandleLookup } from '../api/endpoints/users.js';
@@ -581,8 +582,11 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     // AUTH-17 / OD-1: a call whose endpoint cannot take this process's credential is refused
     // locally, before the budget charge. The tools stay registered (no surface change).
     credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
-    // Q64 — the local write checks the configuration turns on; empty when it sets none.
-    guards: buildWriteGuards({ config }, overrides.writeGuards),
+    // Q64 — the local write checks the configuration turns on, after the kill switch (Q68).
+    guards: buildWriteGuards(
+      { config, readPause: pauseFlagReader(config.pauseFile) },
+      overrides.writeGuards,
+    ),
     ...(audit !== undefined ? { audit } : {}),
     ...(writeRate !== undefined ? { writeRate } : {}),
     // Q18 — human confirmation of writes, only when the operator configured it (CONFIRM-1).

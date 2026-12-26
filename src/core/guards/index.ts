@@ -1,8 +1,12 @@
 // The local write checks, in the order they run (contract: ./guard.ts). One line per guard.
 
 import type { WriteGuard, WriteGuardDeps, WriteGuardFactory } from './guard.js';
+import { pauseGuard } from './pause.js';
 
-export const WRITE_GUARDS: readonly WriteGuardFactory[] = [];
+export const WRITE_GUARDS: readonly WriteGuardFactory[] = [
+  // First: a pause answers before any rule about the content (Q68).
+  pauseGuard,
+];
 
 /** `id` goes into the audit file and into messages, so its shape is fixed here. */
 const GUARD_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;

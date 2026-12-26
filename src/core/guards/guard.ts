@@ -16,7 +16,8 @@
 //   - The factory returns `undefined` when its setting is off, so an unconfigured server runs
 //     no check at all.
 //   - `check` is synchronous and local: no request, no file, no wait. A rule that needs one
-//     needs a wider contract, not a workaround.
+//     needs a wider contract, not a workaround. The one exception is `readPause` below: a small
+//     synchronous read that mcp/compose supplies, for the kill switch (Q68).
 //   - It reads `facts`, not the tool's input fields. `facts.outbound` is `undefined` for a
 //     write tool that does not declare `outbound`; a guard that needs it decides what that
 //     means, in `applies` or in `check`.
@@ -30,6 +31,7 @@ import type { Config } from '../config.js';
 import { policyError, XError } from '../errors.js';
 import type { ResolveCache } from '../resolve.js';
 import type { AnyToolDef, CostEstimate, Outbound } from '../tooldef.js';
+import type { ReadPause } from './pause.js';
 
 /** What the pipeline already knows about the call when the checks run. */
 export interface WriteFacts {
@@ -54,6 +56,8 @@ export interface WriteGuard {
 /** What a factory is built from. */
 export interface WriteGuardDeps {
   readonly config: Config;
+  /** Reads the operator's pause flag (Q68). Absent → no kill switch in this composition. */
+  readonly readPause?: ReadPause;
 }
 
 /** Builds a guard from the configuration, or `undefined` when its setting is off. */

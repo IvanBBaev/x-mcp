@@ -86,6 +86,7 @@ const CONFIG_DIR = 'x-mcp';
 const TOKEN_FILE_NAME = 'tokens.json';
 const LEDGER_FILE_NAME = 'spend-ledger.jsonl';
 const WRITE_COUNTER_FILE_NAME = 'write-counter.jsonl';
+const PAUSE_FILE_NAME = 'paused.json';
 
 /** Every `X_MCP_*` variable the server recognizes; anything else warns (CFG-8). */
 const KNOWN_VARS: ReadonlySet<string> = new Set([
@@ -193,6 +194,8 @@ export interface Config {
    * absent → no audit is written.
    */
   readonly auditFile?: string;
+  /** The flag file of `x-mcp-ai pause` (Q68); see {@link pauseFilePath}. Always resolved. */
+  readonly pauseFile: string;
   /**
    * The persisted write-rate guard (Q19, docs/07 §23): on exactly when `X_MCP_WRITE_LIMITS`
    * or `X_MCP_WRITE_COUNTER_FILE` is set (WRATE-1). `limits` empty → count only, never refuse.
@@ -314,6 +317,17 @@ function configDir(env: Record<string, string | undefined>): string {
   }
   const xdg = norm(env.XDG_CONFIG_HOME);
   return path.join(xdg ?? path.join(os.homedir(), '.config'), CONFIG_DIR);
+}
+
+/**
+ * The kill switch's flag file (Q68, PAUSE-1): beside the spend ledger, or where the ledger would
+ * be when it is off. Its own function because `pause` and `resume` must work when the rest of the
+ * configuration does not parse.
+ */
+export function pauseFilePath(env: Record<string, string | undefined>): string {
+  const ledger = norm(env.X_MCP_SPEND_LEDGER_FILE);
+  const dir = ledger !== undefined ? path.dirname(expandTilde(ledger)) : configDir(env);
+  return path.resolve(dir, PAUSE_FILE_NAME);
 }
 
 /**
@@ -1119,6 +1133,7 @@ export function parseConfig(
     availability: toAvailability(d.X_MCP_AVAILABILITY),
     ...(mediaDir !== undefined ? { mediaDir } : {}),
     ...(auditFile !== undefined ? { auditFile } : {}),
+    pauseFile: pauseFilePath(env),
     ...(writeLimits !== undefined ? { writeLimits } : {}),
     ...(signIn ? { signIn } : {}),
     ...(expectUser !== undefined ? { expectUser } : {}),

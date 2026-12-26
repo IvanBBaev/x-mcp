@@ -10,6 +10,10 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- `x-mcp-ai pause [--reason <text>]` stops every write, in servers that are already running too, and
+  `x-mcp-ai resume` lifts it. Reads keep working. The refusal tells the model since when, the reason
+  and which command lifts it, so keep the reason free of anything sensitive. A pause flag that is
+  damaged or cannot be read counts as paused. No new setting, 0 B of `tools/list`.
 - `x-mcp-ai authorize --scopes policy` asks X only for the scopes that the tools allowed by your
   policy need, and prints them before the link. Under `read-only` that is 7 scopes instead of 21.
   Without the flag nothing changes. If you widen the policy later, run `authorize` again.
@@ -26,8 +30,7 @@ development chronology lives in `WORKLOG.md`.
   (170 B of it model-visible). Not yet confirmed on a live call.
 - A place in the call pipeline for local write checks. It runs before a write is counted,
   confirmed or charged, also on a dry run; a refusal names the check, in the result and as `check`
-  in the audit file. No check ships yet, so nothing changes for a user: no new setting, no tool
-  change (0 B `tools/list`).
+  in the audit file. No new setting, no tool change (0 B `tools/list`).
 - `x_post_get` takes `include`, a list of opt-in field groups that appear under `extra` on each
   post. The first group is `poll`: the options with their votes, the voting status and the end
   time. It is part of the same post read, so the price does not change; without `include` the

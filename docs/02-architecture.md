@@ -63,7 +63,8 @@ src/
     render-shapes.ts  #   the compact shape types (frozen contract)
     sanitize.ts       #   untrusted-content pipeline: zero-width/bidi strip, length caps
     resolve.ts        #   id / @handle / status-URL resolution + per-process cache
-    guards/           #   local write checks: guard.ts (contract, runner), index.ts (the list) (Q64)
+    guards/           #   local write checks: guard.ts (contract, runner), index.ts (the list) (Q64),
+                      #   pause.ts (kill switch, Q68)
     accountpin.ts     #   X_MCP_EXPECT_USER: compares the recorded account before a call (Q61)
     paginate.ts       #   pagination contract helper (opaque token round-trip, clamping)
     timebounds.ts     #   start_time/end_time normalization shared by the time-bounded reads
@@ -83,6 +84,7 @@ src/
     spendledger.ts    #   file LedgerStore for the Q15 spend ledger (on jsonltail)
     writecounter.ts   #   file WriteCountStore for the Q19 write counter (on jsonltail)
     auditlog.ts       #   append-only JSONL write-audit sink (Q16)
+    pauseflag.ts      #   the kill switch's flag file: read per write, written by `pause` (Q68)
     oauth2/           #   OAuth 2.0 token manager — the refresh state machine (§4A)
       machine.ts      #     in-memory single-flight refresh state machine
       filestore.ts    #     file TokenStore: 0600, atomic tmp+rename, O_EXCL|O_NOFOLLOW locks
@@ -102,6 +104,7 @@ src/
     spend.ts          #   read-only ledger + audit totals, no X call, --json (Q17)
     call.ts           #   one tools/call to the composed server over an in-process transport;
                       #   exit code by error class (Q72)
+    pause.ts          #   `pause` / `resume`: write and remove the pause flag, no X call (Q68)
   mcp/                # MCP adapter
     compose.ts        #   serve-path wiring: ports, gates, tools, registry from a Config
     server.ts         #   McpServer wiring, capability negotiation, tool registration
@@ -429,7 +432,13 @@ whichever step it left at (`ok`, `refused`, `failed` or `dry_run`).
 machine. It runs for every tool whose policy cell is not `read:*`, a dry run included; the first
 refusal ends the call. On MCP 2026-07-28 the call that brings an answer runs the whole pipeline
 again, so it is checked again. A list with no guard switched on costs nothing and changes nothing.
-No guard ships yet.
+The shipped guards, in order:
+
+- `pause` (Q68): refuses every write while the operator's pause flag exists. The flag is
+  `paused.json` in the directory of the spend ledger. It is read again for each write, so a running
+  server obeys it at its next write. Core does no I/O: `mcp/compose.ts` passes the guard a
+  synchronous reader (`readPause`) from `api/pauseflag.ts`. Only a missing file means "not paused";
+  anything else that cannot be read counts as paused.
 
 A guard is `{ id, applies(tool), check(tool, input, facts) }`; `check` returns an `XError` or
 nothing. `facts` carries what the pipeline already knows: the price, the handles resolved so far,

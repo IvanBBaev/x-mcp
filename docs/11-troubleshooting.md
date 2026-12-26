@@ -277,6 +277,18 @@ result, `Unknown tool "<name>".` Note that a denial on a **sensitive** cell (`*:
 that is by design, so the model cannot hand you an escalation recipe. Consult
 [04-security.md](04-security.md) §3 for the cell → preset mapping.
 
+**Writes are refused: paused** — `kind: "policy"` with `check: "pause"`. Nothing was sent or
+charged, and reads still work.
+
+- *"Writes are paused since …"*: someone ran `x-mcp-ai pause`. `x-mcp-ai resume` lifts it; no
+  restart is needed.
+- *"The pause flag is there but cannot be used (…)"*: the flag is damaged, is not a regular file
+  or cannot be read (`EACCES`, `ELOOP`, …). Writes count as paused. `x-mcp-ai resume` removes it;
+  if that fails, fix the permissions of the directory it names.
+- Still paused after `resume`, or not paused after `pause`: the command and the server look in
+  different directories. Run it with the server's `X_MCP_SPEND_LEDGER_FILE`, as an absolute path,
+  and the same `XDG_CONFIG_HOME` / `APPDATA`.
+
 **Write confirmation refusals** (`X_MCP_CONFIRM_WRITES`) are `kind: "policy"` with
 `data.confirmation`: `declined`, `cancelled` or `timeout` — the human did not accept; ask
 before retrying; `unavailable` — the client does not support form elicitation (use one that

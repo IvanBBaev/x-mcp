@@ -1925,3 +1925,38 @@ list. No setting and no tool change (0 B `tools/list`).
 - **GUARD-10 — Asked, then checked again** `P1` `[Q64]`
   A call confirmed in a 2026-07-28 round is checked again when the answer comes back. A refusal then
   leaves the answer unused.
+
+---
+
+## 34. PAUSE — Kill switch *(Q68, Phase 4)*
+
+- **PAUSE-1 — Pause and resume** `P1` `[Q68]`
+  `pause` writes the flag (`since`, optional `reason`), `resume` removes it. Both can be repeated: a
+  second `pause` keeps the first `since`, and a new reason replaces the old one. The flag is in the
+  directory of the spend ledger, moved with `X_MCP_SPEND_LEDGER_FILE`; file `0600`, new directory
+  `0700`.
+
+- **PAUSE-2 — What a pause stops** `P1` `[Q68]`
+  Every tool outside `read:*`, dry runs included: `policy`, `check: "pause"`, with the start time,
+  the reason and `x-mcp-ai resume`. No request, no charge, no write counted; the audit records the
+  refusal. No local path in the result. Reads work.
+
+- **PAUSE-3 — A flag that cannot be used** `P1` `[Q68]`
+  Empty, malformed or oversized content, a symlink, a directory, a FIFO, no permission: writes count
+  as paused and the message says so. Only a missing file means "not paused".
+
+- **PAUSE-4 — Where the flag is not written** `P1` `[Q68]`
+  A directory writable by group or other (not checked on Windows), or a path that is not a regular
+  file: `pause` refuses. `resume` removes a symlink, never its target.
+
+- **PAUSE-5 — When it takes effect** `P1` `[Q68]`
+  At the next write of a server that is already running, both ways. Nothing is cached, and the pause
+  is the first check in the list.
+
+- **PAUSE-6 — The reason** `P1` `[Q68]`
+  One line of at most 200 characters without control or invisible characters; blank means none. The
+  same cleaning applies when the file was edited by hand. A bad command line changes nothing.
+
+- **PAUSE-7 — When a command fails** `P1` `[Q68]`
+  Exit 1, and the message says whether writes are paused. `pause` replaces a broken flag, `resume`
+  removes it. Both work with an otherwise invalid configuration.

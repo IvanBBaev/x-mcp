@@ -125,13 +125,14 @@ that as a deliberate decision with a legal basis, not a convenience toggle.
 | Spend ledger (opt-in: `X_MCP_DAILY_BUDGET` / `X_MCP_MONTHLY_BUDGET` / `X_MCP_SPEND_LEDGER_FILE`) | Yes — append-only `0600` JSONL, one `{"t","u"}` line per charge: timestamp and USD estimate. | Until you delete the file. |
 | Write audit (opt-in: `X_MCP_AUDIT_FILE`) | Yes — append-only `0600` JSONL, one line per write-tool call: timestamp, tool, policy cell, outcome, error class, cost, action and numeric target/result ids, profile name, pid. Never text, media or DM content. | Until you delete the file. |
 | Write counter (opt-in: `X_MCP_WRITE_LIMITS` / `X_MCP_WRITE_COUNTER_FILE`) | Yes — append-only `0600` JSONL, one `{"t","c","n"}` line per write: timestamp, policy cell, ±1. | Until you delete the file. |
+| Pause flag (only after `x-mcp-ai pause`) | Yes — a `0600` file with the start time and your reason. The reason also goes to the model in each refusal. | Until `x-mcp-ai resume`. |
 | Rate-limit windows | **No.** In-memory, parsed from response headers. | Process lifetime. |
 | Fetched posts / users / DMs | **No.** Rendered into the tool result and discarded. | None — no cache, no database. |
 | Uploaded media | **No.** Read from `X_MCP_MEDIA_DIR` and streamed to X. | Your files stay yours. |
 | Logs | **No file.** stderr only; the client decides whether to persist its MCP log. | Client-controlled. |
 
 There is no cache, no analytics store and no crash dump. Deleting the token file — and, if
-you turned them on, the spend ledger, write audit and write counter files — returns the
+you used them, the spend ledger, write audit, write counter and pause flag files — returns the
 machine to a clean state.
 
 ## 6. Deleting your data
@@ -145,6 +146,7 @@ machine to a clean state.
 3. **Delete the opt-in local files:** the spend ledger (default
    `<config dir>/x-mcp/spend-ledger.jsonl`), the write counter (default
    `<config dir>/x-mcp/write-counter.jsonl`) and the `X_MCP_AUDIT_FILE` path, if you used them.
+   `x-mcp-ai resume` deletes the pause flag, which would otherwise be `paused.json` beside the ledger.
 4. **Clear the client:** remove the `env` block from the MCP client config; secrets you put
    there live in that file.
 5. **Content already sent to X** (posts, DMs, media) is governed by X's own retention and

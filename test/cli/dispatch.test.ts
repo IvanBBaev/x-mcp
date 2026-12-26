@@ -28,6 +28,12 @@ test('the known subcommands route by their first token, shifting it off rest', (
     command: 'call',
     rest: ['x_usage_get', '--json', '{}'],
   });
+  // Q68
+  assert.deepEqual(parseSubcommand(['pause', '--reason', 'x']), {
+    command: 'pause',
+    rest: ['--reason', 'x'],
+  });
+  assert.deepEqual(parseSubcommand(['resume']), { command: 'resume', rest: [] });
 });
 
 test('no subcommand and an unknown token both fall through to serve with argv intact', () => {

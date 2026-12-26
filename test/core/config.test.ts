@@ -8,6 +8,7 @@ import path from 'node:path';
 
 import {
   parseConfig,
+  pauseFilePath,
   envProxyInUse,
   noProxyExemptsCredentialHosts,
   DEFAULT_BASE_URL,
@@ -1085,4 +1086,14 @@ test('PIN-6: with the pin, X_MCP_SIGN_IN=1 is ignored with a warning', () => {
   });
   assert.equal(Object.hasOwn(cfg, 'signIn'), false);
   assert.ok(cfg.warnings.some((w) => /X_MCP_SIGN_IN=1 is ignored while X_MCP_EXPECT_USER/.test(w)));
+});
+
+test('PAUSE-1: the pause flag sits in the directory of the spend ledger, set or not', () => {
+  const env = { XDG_CONFIG_HOME: path.resolve('/xdg'), APPDATA: path.resolve('/xdg') };
+  const usual = path.join(path.resolve('/xdg'), 'x-mcp', 'paused.json');
+  assert.equal(parseConfig(env).pauseFile, usual, 'no ledger, same directory');
+  assert.equal(parseConfig({ ...env, X_MCP_DAILY_BUDGET: '2' }).pauseFile, usual);
+  const moved = { ...env, X_MCP_SPEND_LEDGER_FILE: '~/x/ledger.jsonl' };
+  assert.equal(parseConfig(moved).pauseFile, path.join(os.homedir(), 'x/paused.json'));
+  assert.equal(pauseFilePath(moved), parseConfig(moved).pauseFile, 'the CLI and the server agree');
 });

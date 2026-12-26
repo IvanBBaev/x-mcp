@@ -31,10 +31,13 @@ import type { DoctorStat } from './cli/doctor.js';
 import { parseSubcommand } from './cli/dispatch.js';
 import type { Subcommand } from './cli/dispatch.js';
 import { createInitCli } from './cli/init.js';
+import { createPauseCli, createResumeCli } from './cli/pause.js';
+import type { PauseDeps } from './cli/pause.js';
 import { REVOKE_ENDPOINT_PATH, createRevokeCli } from './cli/revoke.js';
 import { createSpendCli } from './cli/spend.js';
+import { pauseFlagReader, removePauseFlag, writePauseFlag } from './api/pauseflag.js';
 import { createFileLedgerStore } from './api/spendledger.js';
-import { parseConfig } from './core/config.js';
+import { parseConfig, pauseFilePath } from './core/config.js';
 import type { Config } from './core/config.js';
 import { XError } from './core/errors.js';
 import { createSpendLedger } from './core/ledger.js';
@@ -487,6 +490,22 @@ async function runCall(rest: readonly string[]): Promise<number> {
   return run(rest);
 }
 
+/** `pause` / `resume` (Q68): the flag's path from the environment, no other configuration. */
+function pauseDeps(): PauseDeps {
+  const file = pauseFilePath(process.env);
+  return {
+    file,
+    read: pauseFlagReader(file),
+    write: (pause) => {
+      writePauseFlag(file, pause);
+    },
+    remove: () => removePauseFlag(file),
+    clock: cliClock,
+    stdout: writeLine(process.stdout),
+    stderr: writeLine(process.stderr),
+  };
+}
+
 const CLI_COMMANDS: Partial<Record<Subcommand, (rest: readonly string[]) => Promise<number>>> = {
   authorize: runAuthorize,
   doctor: runDoctor,
@@ -494,6 +513,8 @@ const CLI_COMMANDS: Partial<Record<Subcommand, (rest: readonly string[]) => Prom
   spend: runSpend,
   init: runInit,
   call: runCall,
+  pause: (rest) => Promise.resolve(createPauseCli(pauseDeps())(rest)),
+  resume: (rest) => Promise.resolve(createResumeCli(pauseDeps())(rest)),
 };
 
 // docs/04 §6 — a failing log write must never fail (or crash) the process: a closed stderr
