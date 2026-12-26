@@ -583,6 +583,14 @@ gate quotes or charges, which puts it before a sign-in and a confirmation questi
 to the registry. Limits: it bounds one call and not the total, and it knows only what the local
 price table knows. Cases: COST-10 to COST-13. `tools/list` +0 B, one new setting.
 
+**Outgoing secret scan shipped 2026-12-26 (queue Q67):** the write check `secret-scan`, off unless
+`X_MCP_BLOCK_PATTERNS` is set. On by default it would refuse posts that go out today, such as one
+quoting a key-shaped example, so the built-in set has its own entry, `@builtin`; the other entries
+are plain substrings, because an expression run over outgoing text can hang the process. The token
+formats are the ones the log layer redacts, so there is one list. Lists, bookmark folders and media
+alt text now declare what they send. Not covered: the stored OAuth access and refresh tokens, since
+a check is synchronous and the token store is not. Cases: docs/07 §36 (SCAN-*). `tools/list` +0 B.
+
 ---
 
 **One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a
