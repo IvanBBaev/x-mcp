@@ -297,8 +297,10 @@ Takes no input fields.
 
 | Field | Type | Required | Description |
 |---|---|:--:|---|
-| `post` | string (non-empty) | ✅ | Target post: a numeric post id or a full status URL (e.g. https://x.com/u/status/1). |
+| `post` | string (non-empty) |  | Target post: a numeric post id or a full status URL (e.g. https://x.com/u/status/1). |
+| `post_ids` | string[] (1–25 items) |  | Instead of `post`: several posts to add. |
 | `action` | `add` \| `remove` | ✅ | Whether to add or remove the bookmark. |
+| `folder_id` | string |  | With `add`: the bookmark folder to add to. |
 
 ### `x_bookmarks_list`
 

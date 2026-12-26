@@ -3,6 +3,7 @@
   "archive/archive-page.json": "GET /2/tweets/search/all",
   "archive/counts-archive.json": "GET /2/tweets/counts/all",
   "auth/me.json": "GET /2/users/me",
+  "bookmarks/bulk-add.json": "POST /2/users/{id}/bookmarks",
   "bookmarks/folder-create.json": "POST /2/users/{id}/bookmarks/folders",
   "bookmarks/folder-posts.json": "GET /2/users/{id}/bookmarks/folders/{folder_id}",
   "bookmarks/folders.json": "GET /2/users/{id}/bookmarks/folders",

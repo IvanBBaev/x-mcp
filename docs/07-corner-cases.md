@@ -896,6 +896,29 @@ pending the H2 live capture.
   read as `r:post` (per resource, never `owned`); the create bills at the "Bookmark"
   write rate (`w:action`, `BOOKMARK_USD`). An advisory budget must never under-count.
 
+Platform fact-check 2026-12-26 for the cases below (docs.x.com `create-bookmark`, the pricing
+page and the OpenAPI spec 2.175): `POST /2/users/:id/bookmarks` takes `tweet_id` or
+`tweet_ids` (1-25), and an optional `folder_id` that applies to every post in the request.
+
+- **BKF-7 — Bad bookmark combinations are refused before any charge** `P3` `[Q46]`
+  `x_bookmark_set` takes exactly one of `post` and `post_ids`. An empty list, more than 25
+  posts, a reference that is not a post id or URL, a malformed `folder_id`, and `post_ids` or
+  `folder_id` with `remove` (X's delete route takes one post and no folder) all fail in the
+  zod schema: no budget check, no request.
+
+- **BKF-8 — A bulk add accounts for every post** `P3` `[Q46]`
+  X answers 200 even when some posts were not saved. Duplicates collapse after id/URL
+  normalization; then each post is either in `items` (X's `data`) or in `missing` with a
+  reason (X's `errors`, keyed by `tweet_id`). A post X mentions in neither is `unavailable`,
+  never assumed saved. Only a 2xx with neither `data` nor `errors` counts as success for all
+  (DRIFT-1), as for a single post.
+
+- **BKF-9 — A bulk add is billed once** `P3` `[Q46]`
+  The pricing page lists "Bookmark" per request, and the endpoint page says billing and rate
+  limits apply per HTTP request. The call charges `BOOKMARK_USD` once, and the write-rate
+  guard counts one write (unlike a thread, where each post is a request). Not yet confirmed
+  against a live invoice.
+
 ## 18. NEWS — News stories *(Q11, Phase 4)*
 
 Platform fact-check 2026-11-20 (docs.x.com `x-api/news` introduction, `search-news`,

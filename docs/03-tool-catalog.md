@@ -210,7 +210,7 @@ Every catalogued tool is registered.
 |---|---|---|---|---|---|
 | `x_like_set` | write:engagement | user-only | w:action | P2 | X (Twitter): like or unlike a post — `{post, action:"like"\|"unlike"}` (merged from `like_create`/`like_delete`) |
 | `x_repost_set` | write:engagement | user-only | w:action | P2 | X (Twitter): repost or undo repost — `{post, action:"repost"\|"unrepost"}` (merged from `repost_create`/`repost_delete`) |
-| `x_bookmark_set` | write:engagement | user-only | w:action | P2 | X (Twitter): add or remove a bookmark (private to the user) — `{post, action:"add"\|"remove"}` (merged from `bookmark_create`/`bookmark_delete`) |
+| `x_bookmark_set` | write:engagement | user-only | w:action | P2 | X (Twitter): add or remove a bookmark (private to the user) — `{post, action:"add"\|"remove"}`, or `post_ids` (1–25, add only) in one request billed once; optional `folder_id` (add only). Failed posts of a bulk add are listed in `missing` (docs/07 BKF-7..9) (merged from `bookmark_create`/`bookmark_delete`) |
 | `x_bookmarks_list` | read:content | user-only | owned | P3 | X (Twitter): own bookmarks. `max_results` 1–100 |
 | `x_bookmark_folders_list` | read:content | user-only | r:list | P3 | X (Twitter): own bookmark folders — `{id, name}` items, names sanitized as untrusted user text. `max_results` 1–100. No pricing row (fact-check 2026-11-20): billed per folder, not as an owned read (docs/07 BKF-6) |
 | `x_bookmark_folder_posts` | read:content | user-only | r:post | P3 | X (Twitter): the posts in one bookmark folder — `{folder_id}`. X returns post ids only (no `fields`/`expansions`), so items are `{id, url}` and this is a separate tool, not a `folder_id` on `x_bookmarks_list` (BKF-1). `max_results` 1–100 |

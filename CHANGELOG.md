@@ -28,6 +28,10 @@ development chronology lives in `WORKLOG.md`.
   offers `authorize`. It shows the change first, leaves every other byte of the file alone, keeps
   a backup, and refuses a file it cannot edit safely. No credential is written. `--dry-run` only
   shows the change. No new setting, no tool change (0 B `tools/list`).
+- `x_bookmark_set` adds up to 25 posts in one call with `post_ids`, and files them in a
+  bookmark folder with `folder_id`. X bills such a request once ($0.005). Posts X could not
+  save are listed in `missing`. Tested against hand-written fixtures only, like the rest.
+  +480 B of `tools/list`, to 75,716 of 80,000 B (model-visible 41,194 of 44,000 B).
 
 ## [0.9.0] - 2026-12-25
 

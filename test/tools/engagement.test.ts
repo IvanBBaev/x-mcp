@@ -171,6 +171,12 @@ test('x_like_set / x_repost_set / x_bookmark_set price each direction per docs/0
     class: 'w:action',
     usd: BOOKMARK_USD,
   });
+  // BKF-9: "Billing and rate limits still apply per HTTP request" — 25 posts, one charge.
+  const refs = Array.from({ length: 25 }, (_, i) => String(i + 1));
+  assert.deepEqual(bookmarkCost({ post_ids: refs, action: 'add' }), {
+    class: 'w:action',
+    usd: BOOKMARK_USD,
+  });
 });
 
 // --- x_like_set ------------------------------------------------------------------
@@ -1124,4 +1130,106 @@ test('BKF-4: an over-long folder name from X is capped at the name field length'
 
   mock.assertDone();
   await mock.close();
+});
+
+// --- x_bookmark_set: folder and bulk add (Q46, docs/07 BKF-7..BKF-9) ---------------
+
+/** Send one bulk bookmark whose answer is `reply`, asserting the exact request body. */
+async function bulkAdd(
+  input: Record<string, unknown>,
+  body: string,
+  reply: Record<string, unknown>,
+): Promise<{ data: unknown; summary?: string | undefined }> {
+  const mock = mockHttp();
+  interceptMe(mock);
+  mock.pool.intercept({ path: '/2/users/9/bookmarks', method: 'POST', body }).reply(200, reply);
+  const parsed = xBookmarkSet.input.parse({ action: 'add', ...input });
+  const out = await xBookmarkSet.handler(parsed, contextFor(mock));
+  mock.assertDone();
+  await mock.close();
+  return out;
+}
+
+const saved = (id: string): object => ({
+  post_id: id,
+  url: `https://x.com/i/status/${id}`,
+  bookmarked: true,
+});
+
+test('BKF-7: bad bookmark combinations are refused with zero charge and zero requests', async () => {
+  const ids = (count: number): string[] => Array.from({ length: count }, (_, i) => String(i + 1));
+  const { reg, budgetChecks } = chargeCountingRegistry(xBookmarkSet);
+  for (const args of [
+    { action: 'add' }, // neither single nor bulk
+    { action: 'add', post: '1', post_ids: ['2'] }, // both
+    { action: 'add', post_ids: [] },
+    { action: 'add', post_ids: ids(26) }, // over X's cap
+    { action: 'add', post_ids: ['1', '@jack'] },
+    { action: 'add', post: '@jack' },
+    { action: 'remove', post_ids: ['1'] }, // X has no bulk delete
+    { action: 'remove', post: '1', folder_id: FOLDER_ID },
+    { action: 'add', post: '1', folder_id: 'reading-list' },
+    { action: 'add', post: '1', folder_id: '12345678901234567890' }, // 20 digits
+  ]) {
+    await assert.rejects(
+      () => reg.call('x_bookmark_set', args, noHttpCtx()),
+      (err: unknown) => XError.is(err) && err.kind === 'validation',
+      JSON.stringify(args),
+    );
+  }
+  assert.equal(budgetChecks(), 0);
+  // The cap itself is allowed.
+  assert.equal(xBookmarkSet.input.safeParse({ action: 'add', post_ids: ids(25) }).success, true);
+});
+
+test('bookmark add with folder_id sends it and keeps the single-post result', async () => {
+  const out = await bulkAdd(
+    { post: '333', folder_id: FOLDER_ID },
+    `{"tweet_id":"333","folder_id":"${FOLDER_ID}"}`,
+    { data: { bookmarked: true } },
+  );
+  assert.deepEqual(out.data, { ...saved('333'), action: 'add' });
+});
+
+test('BKF-8: a partly failed bulk add accounts for every post', async () => {
+  const out = await bulkAdd(
+    // A URL and a duplicate: normalized, then sent once.
+    { post_ids: ['333', 'https://x.com/a/status/444', '555', '444'], folder_id: FOLDER_ID },
+    `{"tweet_ids":["333","444","555"],"folder_id":"${FOLDER_ID}"}`,
+    loadFixture<Record<string, unknown>>('bookmarks/bulk-add.json'),
+  );
+  assert.deepEqual(out.data, {
+    action: 'add',
+    items: [saved('333'), saved('555')],
+    missing: [{ id: '444', reason: 'not-found' }],
+  });
+  assert.equal(out.summary, 'Bookmarked 2 of 3 post(s); 1 failed.');
+});
+
+test('BKF-8: a post X does not mention is missing, never assumed saved', async () => {
+  const partial = await bulkAdd({ post_ids: ['1', '2'] }, '{"tweet_ids":["1","2"]}', {
+    data: [{ tweet_id: '1', bookmarked: true }],
+  });
+  assert.deepEqual(partial.data, {
+    action: 'add',
+    items: [saved('1')],
+    missing: [{ id: '2', reason: 'unavailable' }],
+  });
+
+  // Every post failed: still a 200, and the summary says so.
+  const none = await bulkAdd({ post_ids: ['1'] }, '{"tweet_ids":["1"]}', {
+    errors: [{ tweet_id: '1' }],
+  });
+  assert.deepEqual(none.data, {
+    action: 'add',
+    items: [],
+    missing: [{ id: '1', reason: 'unavailable' }],
+  });
+  assert.equal(none.summary, 'Bookmarked 0 of 1 post(s); 1 failed.');
+});
+
+test('BKF-8: a bare 2xx for a bulk add counts as success, as for a single post', async () => {
+  const out = await bulkAdd({ post_ids: ['1', '2'] }, '{"tweet_ids":["1","2"]}', {});
+  assert.deepEqual(out.data, { action: 'add', items: [saved('1'), saved('2')] });
+  assert.equal(out.summary, 'Bookmarked 2 of 2 post(s).');
 });

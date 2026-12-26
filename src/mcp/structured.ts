@@ -399,6 +399,29 @@ function engagementData(actions: readonly string[], state: string): SchemaNode {
 }
 
 /**
+ * `x_bookmark_set` result: one post as for the other toggles, or the per-post items of a
+ * bulk add. The REND-2 `missing[]` of a bulk add is left undeclared, as on `Page`.
+ */
+const BOOKMARK_SET_DATA: SchemaNode = {
+  anyOf: [
+    engagementData(['add', 'remove'], 'bookmarked'),
+    {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { post_id: STR, url: STR, bookmarked: BOOL },
+          },
+        },
+      },
+      required: ['items'],
+    },
+  ],
+};
+
+/**
  * One reversible toggle-write confirmation (`x_mute_set`, `x_block_set`, list follow/pin):
  * the target id field, the `action` taken, and the resulting boolean state.
  */
@@ -657,7 +680,7 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, OutputSchema>> = deepF
   x_post_delete: envelope(POST_DELETE_DATA),
   x_like_set: envelope(engagementData(['like', 'unlike'], 'liked')),
   x_repost_set: envelope(engagementData(['repost', 'unrepost'], 'reposted')),
-  x_bookmark_set: envelope(engagementData(['add', 'remove'], 'bookmarked')),
+  x_bookmark_set: envelope(BOOKMARK_SET_DATA),
   x_timeline_home: envelope(POST_PAGE_OR_RAW, POST_DEFS),
   x_timeline_mentions: envelope(POST_PAGE_OR_RAW, POST_DEFS),
   x_timeline_user: envelope(POST_PAGE_OR_RAW, POST_DEFS),

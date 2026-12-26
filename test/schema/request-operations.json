@@ -12,6 +12,7 @@
   "engagement.createRepost": "POST /2/users/{id}/retweets",
   "engagement.deleteRepost": "DELETE /2/users/{id}/retweets/{source_tweet_id}",
   "engagement.createBookmark": "POST /2/users/{id}/bookmarks",
+  "engagement.createBookmarks": "POST /2/users/{id}/bookmarks",
   "engagement.deleteBookmark": "DELETE /2/users/{id}/bookmarks/{tweet_id}",
   "engagement.listBookmarks": "GET /2/users/{id}/bookmarks",
   "engagement.listBookmarkFolders": "GET /2/users/{id}/bookmarks/folders",

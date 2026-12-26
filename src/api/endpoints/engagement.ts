@@ -30,6 +30,24 @@ export interface RawBookmarkState {
   readonly bookmarked?: boolean;
 }
 
+/** One saved post in the answer to a bulk bookmark (`tweet_ids`). */
+export interface RawBulkBookmark extends RawBookmarkState {
+  readonly tweet_id?: string;
+}
+
+/** One failed post of a bulk bookmark: it names the post by `tweet_id`, not `resource_id`. */
+export interface RawBulkBookmarkError {
+  readonly tweet_id?: string;
+  readonly title?: string;
+  readonly detail?: string;
+}
+
+/** The bulk answer: the saved posts in request order, and one error per failed post. */
+export interface RawBulkBookmarkResponse {
+  readonly data?: readonly RawBulkBookmark[];
+  readonly errors?: readonly RawBulkBookmarkError[];
+}
+
 // Scope sets per endpoint family (docs/01 §2.1; rate limits in §4). Every user-addressed route
 // also needs `users.read` + `tweet.read` alongside its family write scope.
 const LIKE_SCOPES: readonly OAuthScope[] = ['tweet.read', 'users.read', 'like.write'];
@@ -129,18 +147,43 @@ export async function deleteRepost(
   return http.send<RawSingleResponse<RawRepostState>>(req);
 }
 
-/** `POST /2/users/:id/bookmarks` — bookmark a post (private to the acting user). */
+/**
+ * `POST /2/users/:id/bookmarks` — bookmark one post as the acting user. With `folderId` the
+ * post goes into that bookmark folder; without it, to the top-level bookmarks only.
+ */
 export async function createBookmark(
   http: EndpointInvoker,
-  { userId, postId }: EngagementTarget,
+  { userId, postId, folderId }: EngagementTarget & { readonly folderId?: string },
 ): Promise<RawSingleResponse<RawBookmarkState>> {
   const req: XApiRequest = {
     method: 'POST',
     path: `/2/users/${encodeURIComponent(userId)}/bookmarks`,
-    body: { tweet_id: postId },
+    body: { tweet_id: postId, ...(folderId !== undefined ? { folder_id: folderId } : {}) },
     scopes: BOOKMARK_SCOPES,
   };
   return http.send<RawSingleResponse<RawBookmarkState>>(req);
+}
+
+/**
+ * The same route with `tweet_ids` (1-25): bookmark several posts in one request. X answers
+ * 200 when only some of them were saved. One `folderId` applies to every post.
+ */
+export async function createBookmarks(
+  http: EndpointInvoker,
+  params: {
+    readonly userId: string;
+    readonly postIds: readonly string[];
+    readonly folderId?: string;
+  },
+): Promise<RawBulkBookmarkResponse> {
+  const { userId, postIds, folderId } = params;
+  const req: XApiRequest = {
+    method: 'POST',
+    path: `/2/users/${encodeURIComponent(userId)}/bookmarks`,
+    body: { tweet_ids: postIds, ...(folderId !== undefined ? { folder_id: folderId } : {}) },
+    scopes: BOOKMARK_SCOPES,
+  };
+  return http.send<RawBulkBookmarkResponse>(req);
 }
 
 /** `DELETE /2/users/:id/bookmarks/:tweet_id` — remove a post from the acting user's bookmarks. */

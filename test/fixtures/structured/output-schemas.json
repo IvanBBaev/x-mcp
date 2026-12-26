@@ -231,23 +231,35 @@
       "type": "object",
       "properties": {
         "data": {
-          "type": "object",
-          "properties": {
-            "post_id": {
-              "type": "string"
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "post_id": { "type": "string" },
+                "url": { "type": "string" },
+                "action": { "type": "string", "enum": ["add", "remove"] },
+                "bookmarked": { "type": "boolean" }
+              },
+              "required": ["post_id", "url", "action", "bookmarked"]
             },
-            "url": {
-              "type": "string"
-            },
-            "action": {
-              "type": "string",
-              "enum": ["add", "remove"]
-            },
-            "bookmarked": {
-              "type": "boolean"
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "post_id": { "type": "string" },
+                      "url": { "type": "string" },
+                      "bookmarked": { "type": "boolean" }
+                    }
+                  }
+                }
+              },
+              "required": ["items"]
             }
-          },
-          "required": ["post_id", "url", "action", "bookmarked"]
+          ]
         }
       },
       "required": ["data"]

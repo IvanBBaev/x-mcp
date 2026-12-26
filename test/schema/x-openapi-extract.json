@@ -31,6 +31,7 @@
     "POST /2/media/upload/initialize": {"$ref":"InitializeMediaUploadResponse"},
     "POST /2/media/upload/{id}/finalize": {"$ref":"FinalizeMediaUploadResponse"},
     "POST /2/tweets": {"$ref":"CreatePostsResponse"},
+    "POST /2/users/{id}/bookmarks": {"$ref":"CreateUsersBookmarkResponse"},
     "POST /2/users/{id}/bookmarks/folders": {"$ref":"CreateUsersBookmarkFolderResponse"}
   },
   "requests": {
@@ -163,6 +164,7 @@
     "CreateUsersBookmarkFolderResponse": {"type":"object","properties":{"data":{"$ref":"CreateUsersBookmarkFolderResponseData"},"errors":{"type":"array","items":{"$ref":"Problem"}}}},
     "CreateUsersBookmarkFolderResponseData": {"type":"object","required":["id","name"],"properties":{"id":{"type":"string"},"name":{"type":"string"}}},
     "CreateUsersBookmarkRequest": {"anyOf":[{"required":["tweet_id"]},{"required":["tweet_ids"]}],"type":"object","properties":{"folder_id":{"type":"string","pattern":"^[0-9]{1,19}$"},"tweet_id":{"type":"string","pattern":"^[0-9]{1,19}$"},"tweet_ids":{"type":"array","minItems":1,"maxItems":25,"items":{"type":"string","pattern":"^[0-9]{1,19}$"}}}},
+    "CreateUsersBookmarkResponse": {"oneOf":[{"type":"object","properties":{"data":{"type":"object","required":["bookmarked"],"properties":{"bookmarked":{"type":"boolean"}}}}},{"type":"object","properties":{"data":{"type":"array","items":{"type":"object","required":["tweet_id","bookmarked"],"properties":{"bookmarked":{"type":"boolean"},"tweet_id":{"type":"string"}}}},"errors":{"type":"array","items":{"type":"object","properties":{"detail":{"type":"string"},"title":{"type":"string"},"tweet_id":{"type":"string"}}}}}}]},
     "CreditsDepletedProblem": {"type":"object","required":["type","title","detail","billing_url"],"properties":{"billing_url":{"type":"string"},"detail":{"type":"string"},"status":{"type":"integer"},"title":{"type":"string"},"type":{"type":"string","enum":["https://api.x.com/2/problems/credits-depleted"]}}},
     "DisallowedResourceProblem": {"type":"object","required":["type","title","detail"],"properties":{"detail":{"type":"string"},"resource_id":{"type":"string"},"resource_type":{"type":"string"},"section":{"type":"string"},"status":{"type":"integer"},"title":{"type":"string"},"type":{"type":"string","enum":["https://api.x.com/2/problems/disallowed-resource"]}}},
     "DmBadAttachmentProblem": {"type":"object","required":["type","title","detail"],"properties":{"detail":{"type":"string"},"status":{"type":"integer"},"title":{"type":"string"},"type":{"type":"string","enum":["https://api.x.com/2/problems/dm-bad-attachment"]}}},

@@ -78,7 +78,9 @@
 // model-visible +128 B): **77,840 bytes**. Q43 (review 13 c2 + c3) then dropped the `summary`
 // declaration from all 49 outputSchemas (−1,372 B) and the description of the raw branch from
 // 22 (−1,232 B); both are documented once in docs/03 "Result shape", model-visible +0 B:
-// **75,236 bytes** — ~4,764 B of headroom. The
+// **75,236 bytes** — ~4,764 B of headroom. Q46 then added `post_ids` and `folder_id` to
+// x_bookmark_set, with the per-post result of a bulk add (+480 B, model-visible +264 B):
+// **75,716 bytes** — ~4,284 B of headroom. The
 // nine remaining design-catalogue rows were already cut for the same reason (docs/decisions/
 // 0002); landing anything else means trimming descriptions first, or raising the cap as a
 // deliberate, reviewable act — state in the PR what grew and why the agent should pay for it.
@@ -92,7 +94,7 @@
 // `{"tools":[…]}` envelope (scripts/lib/context-budget.mjs `modelVisibleView`). It is taken
 // over the same configurations and enforced against its own worst case (again `read-only`,
 // whose " (disabled by policy …)" suffixes sit in the descriptions). Measured at the 49-tool
-// surface: **39,802 bytes**; Q14's three `dry_run` inputs then cost +303 B: **40,105 bytes**; the x_user_search `maxLength` (2026-12-22) +15 B: **40,120 bytes**; Q20's thread-post media and `made_with_ai` +429 B: **40,549 bytes**; Q21's DM media +253 B: **40,802 bytes**. The cap was set at 40,000 B in Q13 (198 B of headroom, effectively a
+// surface: **39,802 bytes**; Q14's three `dry_run` inputs then cost +303 B: **40,105 bytes**; the x_user_search `maxLength` (2026-12-22) +15 B: **40,120 bytes**; Q20's thread-post media and `made_with_ai` +429 B: **40,549 bytes**; Q21's DM media +253 B: **40,802 bytes**; Q39's `paid_partnership` +128 B: **40,930 bytes**; Q46's bulk and folder bookmarks +264 B: **41,194 bytes**. The cap was set at 40,000 B in Q13 (198 B of headroom, effectively a
 // freeze) and raised by the owner on 2026-11-24 to **44,000 bytes** — ~4,198 B (9.5%) of
 // headroom at the Q13 measure (3,895 B / 8.9% after Q14), enough for a few small additions while still catching silent growth. The wire cap stays
 // 80,000 B; the two caps are independent and both must hold.
@@ -122,13 +124,13 @@ const BUILD = new URL('build/src/', REPO);
 const BUDGET_BYTES = 80_000;
 
 /** The measurement this budget was set from — printed so drift against it is visible. */
-const BASELINE_BYTES = 75_236;
+const BASELINE_BYTES = 75_716;
 
 /** The enforced cap, in UTF-8 bytes, on the model-visible view (header, Q13 / e1). */
 const MODEL_VISIBLE_BUDGET_BYTES = 44_000;
 
 /** The model-visible measurement its cap was set from. */
-const MODEL_VISIBLE_BASELINE_BYTES = 40_930;
+const MODEL_VISIBLE_BASELINE_BYTES = 41_194;
 
 /** Listed tools in every configuration (hide-denied off). Changing it is deliberate (e3). */
 const TOOL_COUNT_BASELINE = 49;

@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { getMe } from '../api/endpoints/auth.js';
 import {
   createBookmark,
+  createBookmarks,
   createLike,
   createRepost,
   deleteBookmark,
@@ -35,13 +36,14 @@ import type {
   BookmarkPageParams,
   RawBookmarkFolder,
   RawBookmarkFolderPost,
+  RawBulkBookmarkResponse,
 } from '../api/endpoints/engagement.js';
 import {
   BOOKMARK_USD,
   INTERACTION_DELETE_USD,
   USER_INTERACTION_CREATE_USD,
 } from '../core/budget.js';
-import { apiError } from '../core/errors.js';
+import { XError, apiError } from '../core/errors.js';
 import { PAGE_DEFAULTS, pageCost, pageSize } from '../core/pagecost.js';
 import type { PageSizeInput, PageSpec } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
@@ -53,8 +55,8 @@ import {
   renderMissing,
   renderPostPage,
 } from '../core/render.js';
-import type { RawListResponse } from '../core/render.js';
-import type { Page } from '../core/render-shapes.js';
+import type { RawError, RawListResponse } from '../core/render.js';
+import type { Missing, Page } from '../core/render-shapes.js';
 import { parsePostId } from '../core/resolve.js';
 import { FIELD_CAPS, sanitizeText } from '../core/sanitize.js';
 import { defineTool } from '../core/tooldef.js';
@@ -207,25 +209,109 @@ export const xRepostSet = defineTool({
 
 // --- x_bookmark_set --------------------------------------------------------------
 
+/** Folder ids are numeric (OpenAPI `^[0-9]{1,19}$`); refused in the schema, before any charge. */
+const FOLDER_ID_PATTERN = /^\d{1,19}$/;
+
+/** Most posts one bookmark request takes (OpenAPI 2.175 `tweet_ids` `maxItems`). */
+const MAX_BULK_BOOKMARKS = 25;
+
 const bookmarkInput = z
   .object({
-    post: postRef,
+    post: postRef.optional(),
+    post_ids: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(MAX_BULK_BOOKMARKS)
+      .optional()
+      .describe('Instead of `post`: several posts to add.'),
     action: z.enum(['add', 'remove']).describe('Whether to add or remove the bookmark.'),
+    folder_id: z
+      .string()
+      .regex(FOLDER_ID_PATTERN)
+      .optional()
+      .describe('With `add`: the bookmark folder to add to.'),
   })
-  .strict();
+  .strict()
+  // Every local refusal happens here, before the budget charge (BKF-7). Refinements do not
+  // reach the JSON Schema, so they cost no context bytes.
+  .superRefine((input, ctx) => {
+    const refuse = (path: (string | number)[], message: string): void => {
+      ctx.addIssue({ code: 'custom', path, message });
+    };
+    if ((input.post === undefined) === (input.post_ids === undefined)) {
+      refuse(['post'], 'Pass exactly one of post (one post) or post_ids (1-25 posts to add).');
+    }
+    if (input.action === 'remove') {
+      // X has no bulk delete, and its delete route takes no folder.
+      if (input.post_ids !== undefined) {
+        refuse(['post_ids'], 'post_ids works only with action "add"; remove one post at a time.');
+      }
+      if (input.folder_id !== undefined) {
+        refuse(['folder_id'], 'folder_id works only with action "add".');
+      }
+    }
+    const checkRef = (path: (string | number)[], ref: string): void => {
+      try {
+        parsePostId(ref);
+      } catch (err) {
+        if (!(err instanceof XError)) throw err;
+        refuse(path, err.message);
+      }
+    };
+    if (input.post !== undefined) checkRef(['post'], input.post);
+    for (const [index, ref] of (input.post_ids ?? []).entries()) checkRef(['post_ids', index], ref);
+  });
+
+/** One post a bulk add saved; the failed ones are in `missing`. */
+interface BookmarkedPost {
+  readonly post_id: string;
+  readonly url: string;
+  readonly bookmarked: boolean;
+}
+
+/**
+ * Account for every requested post exactly once: X's per-post answer goes to `items`, its
+ * per-post error (or its silence) to `missing`. Only an answer with neither `data` nor
+ * `errors` counts as success for all, the same reading of a bare 2xx as for a single post.
+ */
+function bulkBookmarkResult(
+  postIds: readonly string[],
+  res: RawBulkBookmarkResponse,
+): { items: readonly BookmarkedPost[]; missing?: readonly Missing[] } {
+  const saved = new Map((res.data ?? []).map((entry) => [entry.tweet_id, entry]));
+  const failed = new Map((res.errors ?? []).map((error) => [error.tweet_id, error]));
+  const bare = res.data === undefined && failed.size === 0;
+  const items: BookmarkedPost[] = [];
+  const errors: RawError[] = [];
+  for (const id of postIds) {
+    const entry = saved.get(id);
+    if (entry !== undefined || bare) {
+      items.push({ post_id: id, url: postUrl(id), bookmarked: entry?.bookmarked ?? true });
+    } else {
+      const { title, detail } = failed.get(id) ?? {};
+      errors.push({
+        resource_id: id,
+        ...(title !== undefined ? { title } : {}),
+        ...(detail !== undefined ? { detail } : {}),
+      });
+    }
+  }
+  return errors.length > 0 ? { items, missing: renderMissing(errors) } : { items };
+}
 
 export const xBookmarkSet = defineTool({
   name: 'x_bookmark_set',
   title: 'Bookmark / unbookmark a post',
   description:
     "X (Twitter): add a post to the authenticated user's bookmarks or remove it. " +
-    'Bookmarks are private to the user — never visible to other accounts. `post` accepts a ' +
-    'numeric post id or a full status URL; `action` selects `add` or `remove`. A reversible ' +
-    'engagement write — the result reports the resulting `bookmarked` state.',
+    'Bookmarks are private to the user — never visible to other accounts. Pass `post`, or ' +
+    '`post_ids` to add up to 25 in one request (failed ones are listed in `missing`). A ' +
+    'reversible engagement write — the result reports the resulting `bookmarked` state.',
   policy: 'write:engagement',
   availability: 'user-only',
   scopes: ['tweet.read', 'users.read', 'bookmark.write'],
-  // "Bookmark" — same rate both directions (docs/01 App. B).
+  // "Bookmark" — same rate both directions (docs/01 App. B), and per HTTP request: a bulk add
+  // is one charge (BKF-9).
   cost: () => ({ class: 'w:action', usd: BOOKMARK_USD }),
   annotations: {
     title: 'Bookmark / unbookmark a post',
@@ -237,11 +323,29 @@ export const xBookmarkSet = defineTool({
   phase: 2,
   input: bookmarkInput,
   handler: async (input, ctx) => {
-    const postId = parsePostId(input.post);
+    const folder = input.folder_id !== undefined ? { folderId: input.folder_id } : {};
+    if (input.post_ids !== undefined) {
+      // References were validated by the schema; duplicates collapse after normalization.
+      const postIds = [...new Set(input.post_ids.map(parsePostId))];
+      const userId = await selfUserId(ctx);
+      const res = await createBookmarks(ctx.http, { userId, postIds, ...folder });
+      const result = bulkBookmarkResult(postIds, res);
+      const saved = result.items.filter((item) => item.bookmarked).length;
+      const failed = postIds.length - saved;
+      return {
+        data: { action: input.action, ...result },
+        summary: `Bookmarked ${saved} of ${postIds.length} post(s)${
+          failed > 0 ? `; ${failed} failed` : ''
+        }.`,
+      };
+    }
+
+    // The schema guarantees `post` here; the fallback is a typed refusal, not a crash.
+    const postId = parsePostId(input.post ?? '');
     const userId = await selfUserId(ctx);
     const res =
       input.action === 'add'
-        ? await createBookmark(ctx.http, { userId, postId })
+        ? await createBookmark(ctx.http, { userId, postId, ...folder })
         : await deleteBookmark(ctx.http, { userId, postId });
     const bookmarked = res.data?.bookmarked ?? input.action === 'add';
     return {
@@ -373,9 +477,6 @@ export const xBookmarksList = defineTool({
 // Reads lists only `GET /2/users/:id/bookmarks`, so both are priced at the conservative
 // $0.005/resource read rate instead of `owned` (an advisory budget must never under-count).
 // All fixtures are hand-written pending the H2 live capture.
-
-/** Folder ids are numeric (OpenAPI `^[0-9]{1,19}$`); refused in the schema, before any charge. */
-const FOLDER_ID_PATTERN = /^\d{1,19}$/;
 
 const folderPageFields = {
   max_results: z.number().int().optional().describe(maxResultsDesc(1, 100)),

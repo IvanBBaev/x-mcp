@@ -215,6 +215,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > `summary` and the raw branch documented once (2026-12-25, Q43, review 13 c2 + c3): no tool or
 > parameter change, −2,604 B (**75,236 B**); model-visible +0 B.
+>
+> Bulk and folder bookmarks (2026-12-26, Q46): no new tool, +480 B (**75,716 B**);
+> model-visible +264 B (**41,194 B** of 44,000 B).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -417,6 +420,15 @@ new setting or dependency. Not yet run against a real client (H3). Sources, all 
   (<https://docs.x.com/fundamentals/developer-apps>,
   <https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code>).
 
+**Bulk and folder bookmarks shipped 2026-12-26 (queue Q46):** `x_bookmark_set` takes
+`post_ids` (up to 25 posts, `add` only) next to `post`, and an optional `folder_id` (`add`
+only). Fact-checked 2026-12-26 against docs.x.com `create-bookmark`, the pricing page and
+OpenAPI 2.175: one request, billed and rate-limited per HTTP request, with per-post results.
+Failed posts are listed in `missing`. Bad combinations are refused in the schema, before any
+charge. docs/07 BKF-7..9. The bulk fixture is hand-written, pending H2 capture, and the
+one-charge billing is not confirmed live. +480 B, to **75,716 B**; model-visible +264 B, to
+**41,194 B**.
+
 ---
 
 ## Open work as of 2026-12-24
@@ -453,7 +465,7 @@ None open. Closed since:
 - Q42: `authorize` prints the handle it signed in (docs/07 AUTH-20). The in-session sign-in
   leaves that to `x_auth_status`.
 - Q43: the output schemas no longer declare `summary` or describe the raw branch; docs/03
-  "Result shape" does it once (review 13 c2 + c3). 4,764 B of `tools/list` are free.
+  "Result shape" does it once (review 13 c2 + c3). 4,764 B of `tools/list` were free after it.
 - Q32: the one-off probes of [14-live-testing.md](14-live-testing.md) §7 also ask about the names
   of the DRIFT-7 allowlist, an upload under the `media` scope, and what still works after each
   token is revoked. They are tested offline; the answers come with the live session (H2).
@@ -479,7 +491,7 @@ Order: the Q33 fixes should reach the commit that is tagged 0.9.0.
 | npm trusted publisher, then the `v0.9.0` tag | 0.9.0 on npm and the registry; the `.mcpb` bundle on a release for the first time |
 | H2 live session with the one-off probes (docs/14 §7, Q32), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of DRIFT-7, write confirmation and sign-in seen in a client; then H4 can start |
 | [decisions/0003](decisions/0003-streamable-http-transport.md) (HTTP transport): accept the recommendation to defer, or name a use case | Closes the open record |
-| Context budget: what to spend the 4,764 B on that are free after Q43 | A credit balance in `x_usage_get` (`GET /2/usage/credits`), or trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces |
+| Context budget: what to spend the 4,284 B on that are free after Q46 | A credit balance in `x_usage_get` (`GET /2/usage/credits`), or trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces |
 | Repository settings: Dependabot alerts and security updates; a ruleset for `v*` tags and against force-pushes on `main` | Advisories for development dependencies; a publish can start only from an owner's tag |
 | Housekeeping: GitHub milestones for Phases 1 and 2 are still open; stale branches of closed pull requests | — |
 
@@ -526,9 +538,9 @@ above; this is the single list to walk before tagging:
       additions (see the Phase 4 note) put it at **77,015 B** after Q15; Q16–Q19 added +0 B,
       and the `x_user_search` `query` cap (2026-12-22) +15 B (77,030 B); Q20 then
       added 429 B, Q21 253 B and Q39 128 B (77,840 B);
-      the Q43 trims took off 2,604 B: **75,236 B** (6.0% headroom).
+      the Q43 trims took off 2,604 B (75,236 B), and Q46 added 480 B: **75,716 B** (5.4% headroom).
       From Q13 (2026-11-21) the same gate also caps the model-visible sub-measure at
-      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, now **40,930 B / 44,000 B** after Q20, Q21 and Q39; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
+      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, 40,930 B after Q20, Q21 and Q39, now **41,194 B / 44,000 B** after Q46; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
       baseline (49); see the Phase 4 note.*
 - [x] Security re-audit of the **implementation** against T1–T17 + kill-chains A–D.
       *T-320, 2026-08-07 — [reviews/07-implementation-audit.md](reviews/07-implementation-audit.md).

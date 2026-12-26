@@ -125,6 +125,11 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
   ],
   'engagement.createBookmark': [
     (http) => engagement.createBookmark(http, { userId: USER, postId: POST }),
+    (http) => engagement.createBookmark(http, { userId: USER, postId: POST, folderId: OTHER }),
+  ],
+  'engagement.createBookmarks': [
+    (http) => engagement.createBookmarks(http, { userId: USER, postIds: [POST, OTHER] }),
+    (http) => engagement.createBookmarks(http, { userId: USER, postIds: [POST], folderId: OTHER }),
   ],
   'engagement.deleteBookmark': [
     (http) => engagement.deleteBookmark(http, { userId: USER, postId: POST }),

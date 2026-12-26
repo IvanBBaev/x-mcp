@@ -1,0 +1,14 @@
+{
+  "_provenance": "Synthetic: hand-written to the OpenAPI 2.175 200 response schema for POST /2/users/:id/bookmarks with a `tweet_ids` body (fetched 2026-12-26) — `data` of `{tweet_id, bookmarked}` for the saved posts in request order, `errors` of `{tweet_id, title, detail}` for the failed ones; fictional ids, NOT a live capture (pending the H2 live fixture capture). Authored 2026-12-26. Exercises: x_bookmark_set.",
+  "data": [
+    { "tweet_id": "333", "bookmarked": true },
+    { "tweet_id": "555", "bookmarked": true }
+  ],
+  "errors": [
+    {
+      "tweet_id": "444",
+      "title": "Not Found Error",
+      "detail": "Could not find tweet with id: [444]."
+    }
+  ]
+}

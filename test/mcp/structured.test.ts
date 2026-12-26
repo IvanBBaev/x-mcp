@@ -398,6 +398,12 @@ test('REND-11/POST-5/COST-4: write-tool result shapes conform to their schemas',
     action: 'add',
     bookmarked: true,
   });
+  // Q46: a bulk add answers per post, with the failed ones in the undeclared `missing`.
+  assertConforms('x_bookmark_set', {
+    action: 'add',
+    items: [{ post_id: '1', url: 'https://x.com/i/status/1', bookmarked: true }],
+    missing: [{ id: '2', reason: 'not-found' }],
+  });
 });
 
 // --- Truthfulness: Wave-3 tools (graph, lists, media, dm, archive) ----------------
