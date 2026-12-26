@@ -13,7 +13,6 @@ import type { CallToolResult } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 
 import { parseConfig } from '../../src/core/config.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import type { Composition } from '../../src/mcp/compose.js';
 import type { InputRounds } from '../../src/mcp/rounds.js';
 import { buildMcpServer } from '../../src/mcp/server.js';
@@ -24,6 +23,7 @@ import type { Dispatcher, Ports } from '../../src/core/ports.js';
 import type { Registry } from '../../src/core/registry.js';
 import type { RateLimitStatus } from '../../src/api/ratelimit.js';
 
+import { composeServer } from '../helpers/compose.js';
 import {
   fakeClock,
   fakeRandom,

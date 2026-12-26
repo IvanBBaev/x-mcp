@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { parseConfig } from '../../src/core/config.js';
 import { createLogger } from '../../src/core/log.js';
 import { POLICY_PRESETS, resolvePolicy } from '../../src/core/policy.js';
-import { composeServer } from '../../src/mcp/compose.js';
+import { composeServer } from '../helpers/compose.js';
 import { fakeClock, inMemoryTokenStore, mockHttp, userContextEnv } from '../helpers/index.js';
 import type { ExpectedUser } from '../../src/core/accountpin.js';
 import type { Random, Sleep, TokenStore } from '../../src/core/ports.js';

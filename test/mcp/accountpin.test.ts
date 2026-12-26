@@ -12,7 +12,7 @@ import { accountPinProblem, withAccountPin } from '../../src/core/accountpin.js'
 import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
 import type { TokenAccount, TokenPair } from '../../src/core/ports.js';
-import { composeServer } from '../../src/mcp/compose.js';
+import { composeServer } from '../helpers/compose.js';
 import { inMemoryTokenStore, mockHttp, userContextEnv } from '../helpers/index.js';
 
 const MINE: TokenAccount = { id: '42', username: 'some_user' };

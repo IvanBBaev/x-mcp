@@ -5,12 +5,12 @@
 // the bottom goes through the actual `bin/x-mcp-ai.cjs` shim rather than the plain compiled
 // entry, at the most verbose log level, per MCP-1's own wording.
 
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { promises as fsp } from 'node:fs';
+import { mkdtempSync, promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -22,13 +22,18 @@ const ENTRY = fileURLToPath(new URL('../../src/index.js', import.meta.url));
 // (<outDir>/test/mcp/) three levels up is the repo root.
 const BIN = fileURLToPath(new URL('../../../bin/x-mcp-ai.cjs', import.meta.url));
 
+// The config directory of every spawned process: a built server reads the pause flag there, so
+// the real one would decide how these tests end.
+const CONFIG_HOME = mkdtempSync(join(tmpdir(), 'x-mcp-spawn-config-'));
+after(() => fsp.rm(CONFIG_HOME, { recursive: true, force: true }));
+
 /** The inherited env with every X_MCP_* variable stripped, plus the test's own settings. */
 function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (!key.startsWith('X_MCP_')) env[key] = value;
   }
-  return { ...env, ...extra };
+  return { ...env, XDG_CONFIG_HOME: CONFIG_HOME, APPDATA: CONFIG_HOME, ...extra };
 }
 
 const VALID_ENV = { X_MCP_AUTH_MODE: 'app-only', X_MCP_BEARER_TOKEN: 'AAAA' };

@@ -15,10 +15,10 @@ import type { JSONRPCMessage, Progress } from '@modelcontextprotocol/client';
 
 import { MEDIA_SEGMENT_BYTES } from '../../src/api/endpoints/media.js';
 import { parseConfig } from '../../src/core/config.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import { createProgressBridge, mediaProgressListener } from '../../src/mcp/progress.js';
 import type { ProgressUpdate } from '../../src/mcp/progress.js';
 
+import { composeServer } from '../helpers/compose.js';
 import { mockHttp, userContextEnv, userTokenStore } from '../helpers/index.js';
 import type { MockHttp } from '../helpers/index.js';
 

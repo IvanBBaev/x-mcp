@@ -35,7 +35,6 @@ import type {
   RawUser,
 } from '../../src/core/render.js';
 import type { ResultMeta } from '../../src/core/tooldef.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import {
   TOOL_OUTPUT_SCHEMAS,
   assertOutputSchemaCoverage,
@@ -44,6 +43,7 @@ import {
 } from '../../src/mcp/structured.js';
 import type { UsageReport } from '../../src/tools/usage.js';
 
+import { composeServer } from '../helpers/compose.js';
 import { loadFixture } from '../helpers/index.js';
 
 const META: ResultMeta = { cost_usd: 0.005, session_total_usd: 0.015 };

@@ -10,10 +10,10 @@ import { ProtocolErrorCode, ProtocolError } from '@modelcontextprotocol/client';
 import type { GetPromptResult } from '@modelcontextprotocol/client';
 
 import { parseConfig } from '../../src/core/config.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import type { Composition } from '../../src/mcp/compose.js';
 import { PROMPTS } from '../../src/mcp/prompts.js';
 
+import { composeServer } from '../helpers/compose.js';
 import { mockHttp } from '../helpers/index.js';
 
 const ALL_PROMPTS = [

@@ -24,9 +24,9 @@ import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
 import { CONFIRM_TIMEOUT_MS } from '../../src/core/confirm.js';
 import type { WriteCountEntry } from '../../src/core/writerate.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import type { ComposeOverrides, Composition } from '../../src/mcp/compose.js';
 import { supportsFormElicitation } from '../../src/mcp/server.js';
+import { composeServer } from '../helpers/compose.js';
 import { loadFixture, mockHttp, userContextEnv, userTokenStore } from '../helpers/index.js';
 import type { MockHttp } from '../helpers/index.js';
 

@@ -27,9 +27,9 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import type { CallToolResult } from '@modelcontextprotocol/client';
 
 import { parseConfig } from '../../src/core/config.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import type { Composition } from '../../src/mcp/compose.js';
 
+import { composeServer } from '../helpers/compose.js';
 import { mockHttp, loadFixture, userContextEnv, userTokenStore } from '../helpers/index.js';
 import type { MockHttp } from '../helpers/index.js';
 

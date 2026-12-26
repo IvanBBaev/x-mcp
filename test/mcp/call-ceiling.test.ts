@@ -14,7 +14,7 @@ import { policyError } from '../../src/core/errors.js';
 import type { WriteGuardFactory } from '../../src/core/guards/guard.js';
 import type { LedgerEntry } from '../../src/core/ledger.js';
 import type { WriteCountEntry } from '../../src/core/writerate.js';
-import { composeServer } from '../../src/mcp/compose.js';
+import { composeServer } from '../helpers/compose.js';
 import {
   inMemoryTokenStore,
   loadFixture,

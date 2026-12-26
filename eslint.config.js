@@ -53,4 +53,25 @@ export default tseslint.config(
       ],
     },
   },
+  // The production composition reads the pause flag from the user's config directory. Tests
+  // go through the helper, where writes are not paused by default. The live suite is left out:
+  // it writes to a real account, so a real pause must stop it.
+  {
+    files: ['test/**/*.ts'],
+    ignores: ['test/live/**', 'test/helpers/compose.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/src/mcp/compose.js'],
+              importNames: ['composeServer'],
+              message: 'Import composeServer from test/helpers/compose.js.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

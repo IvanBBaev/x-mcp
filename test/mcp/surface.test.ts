@@ -14,10 +14,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parseConfig } from '../../src/core/config.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import type { Composition } from '../../src/mcp/compose.js';
 import { toolInputSchema } from '../../src/mcp/schema.js';
 import { PAGE_TOKEN_DESC, RAW_HISTOGRAM_DESC, RAW_PAGE_DESC } from '../../src/tools/params.js';
+import { composeServer } from '../helpers/compose.js';
 
 /**
  * The registered tool count. Changing this number is a deliberate act: it also moves

@@ -18,9 +18,10 @@ import type {
 import type { LoopbackListen, LoopbackRequest } from '../../src/api/oauth2/signin.js';
 import { parseConfig } from '../../src/core/config.js';
 import type { WriteCountEntry } from '../../src/core/writerate.js';
-import { SIGN_IN_PORT, composeServer } from '../../src/mcp/compose.js';
+import { SIGN_IN_PORT } from '../../src/mcp/compose.js';
 import type { ComposeOverrides } from '../../src/mcp/compose.js';
 import { supportsUrlElicitation } from '../../src/mcp/server.js';
+import { composeServer } from '../helpers/compose.js';
 import { inMemoryTokenStore, mockHttp, userContextEnv } from '../helpers/index.js';
 import type { MockHttp } from '../helpers/index.js';
 

@@ -16,8 +16,8 @@ import type { CallToolResult } from '@modelcontextprotocol/client';
 import { parseConfig } from '../../src/core/config.js';
 import type { LedgerEntry, LedgerStore } from '../../src/core/ledger.js';
 import type { WriteCountEntry, WriteCountStore } from '../../src/core/writerate.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import type { Composition } from '../../src/mcp/compose.js';
+import { composeServer } from '../helpers/compose.js';
 import { loadFixture, mockHttp, userContextEnv, userTokenStore } from '../helpers/index.js';
 import type { MockHttp } from '../helpers/index.js';
 

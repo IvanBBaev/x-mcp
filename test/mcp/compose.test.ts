@@ -15,9 +15,10 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 
 import { parseConfig } from '../../src/core/config.js';
 import type { TokenPair } from '../../src/core/ports.js';
-import { composeServer, type Composition } from '../../src/mcp/compose.js';
+import type { Composition } from '../../src/mcp/compose.js';
 import { TOKEN_ENDPOINT_PATH } from '../../src/api/oauth2/index.js';
 
+import { composeServer } from '../helpers/compose.js';
 import {
   fakeClock,
   inMemoryTokenStore,

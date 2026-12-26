@@ -14,7 +14,7 @@ import { TOKEN_ENDPOINT_PATH } from '../../src/api/oauth2/index.js';
 import { parseConfig } from '../../src/core/config.js';
 import type { LogLevel } from '../../src/core/config.js';
 import { REQUEST_LOG_MSG } from '../../src/core/log.js';
-import { composeServer } from '../../src/mcp/compose.js';
+import { composeServer } from '../helpers/compose.js';
 import { inMemoryTokenStore, mockHttp } from '../helpers/index.js';
 import type { MockHttp } from '../helpers/index.js';
 

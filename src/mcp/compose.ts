@@ -36,6 +36,7 @@ import type { SessionBudget } from '../core/budget.js';
 import type { Config } from '../core/config.js';
 import type { WriteGuardFactory } from '../core/guards/guard.js';
 import { buildWriteGuards } from '../core/guards/index.js';
+import type { ReadPause } from '../core/guards/pause.js';
 import { createSpendLedger } from '../core/ledger.js';
 import { createLogger } from '../core/log.js';
 import type { Logger } from '../core/log.js';
@@ -191,6 +192,8 @@ export interface ComposeOverrides {
   readonly listen?: LoopbackListen;
   /** Q64 — replaces the shipped list of local write checks (core/guards). */
   readonly writeGuards?: readonly WriteGuardFactory[];
+  /** Q68 — replaces the reader of the pause flag. Default: the file at `config.pauseFile`. */
+  readonly readPause?: ReadPause;
   /**
    * Runtime stderr notices (the audit's one failure warning, the Q18 `proceed` fallback's one
    * unconfirmed-writes notice); default: a line through the composed logger.
@@ -596,7 +599,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
     // Q64 — the local write checks the configuration turns on, after the kill switch (Q68).
     guards: buildWriteGuards(
-      { config, readPause: pauseFlagReader(config.pauseFile) },
+      { config, readPause: overrides.readPause ?? pauseFlagReader(config.pauseFile) },
       overrides.writeGuards,
     ),
     ...(audit !== undefined ? { audit } : {}),

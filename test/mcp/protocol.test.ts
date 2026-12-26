@@ -33,10 +33,10 @@ import type {
 
 import { parseConfig } from '../../src/core/config.js';
 import type { Dispatcher } from '../../src/core/ports.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import type { Composition } from '../../src/mcp/compose.js';
 import { SERVER_NAME, SERVER_VERSION } from '../../src/mcp/server.js';
 
+import { composeServer } from '../helpers/compose.js';
 import { loadFixture, mockHttp } from '../helpers/index.js';
 import type { MockHttp } from '../helpers/index.js';
 

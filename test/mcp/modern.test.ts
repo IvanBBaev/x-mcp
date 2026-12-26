@@ -30,9 +30,9 @@ import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
 import { CONFIRM_TIMEOUT_MS } from '../../src/core/confirm.js';
 import type { WriteCountEntry } from '../../src/core/writerate.js';
-import { composeServer } from '../../src/mcp/compose.js';
 import { PROMPTS } from '../../src/mcp/prompts.js';
 import { OPEN_QUESTIONS_CAP, canonicalJson } from '../../src/mcp/rounds.js';
+import { composeServer } from '../helpers/compose.js';
 import {
   fakeClock,
   inMemoryTokenStore,

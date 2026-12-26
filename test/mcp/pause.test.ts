@@ -16,14 +16,21 @@ import { removePauseFlag, writePauseFlag } from '../../src/api/pauseflag.js';
 import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
 import type { WriteCountEntry } from '../../src/core/writerate.js';
-import { composeServer } from '../../src/mcp/compose.js';
+// The production composition on purpose: these tests are about the real flag file, and every
+// configuration here points it at a temporary directory.
+// eslint-disable-next-line no-restricted-imports
+import { composeServer as composeProduction } from '../../src/mcp/compose.js';
+import { composeServer } from '../helpers/compose.js';
 import { mockHttp, userContextEnv, userTokenStore } from '../helpers/index.js';
 
 const SINCE = '2026-12-26T10:00:00.000Z';
 const POST = { text: 'hello' };
 
-async function harness(t: TestContext) {
-  const dir = mkdtempSync(join(tmpdir(), 'x-mcp-pause-mcp-'));
+async function harness(
+  t: TestContext,
+  compose = composeProduction,
+  dir = mkdtempSync(join(tmpdir(), 'x-mcp-pause-mcp-')),
+) {
   const mock = mockHttp();
   const audit: AuditEvent[] = [];
   const writes: WriteCountEntry[] = [];
@@ -37,7 +44,7 @@ async function harness(t: TestContext) {
       APPDATA: dir,
     }),
   );
-  const composition = composeServer(config, {
+  const composition = compose(config, {
     dispatcher: mock.dispatcher,
     tokens: userTokenStore(),
     auditSink: { record: (event) => audit.push(event) },
@@ -137,4 +144,22 @@ test('PAUSE-3: a damaged flag refuses writes without naming the file', async (t)
   assert.equal(h.composition.budget.total(), 0);
   assert.deepEqual(h.writes, []);
   h.mock.assertDone();
+});
+
+test('PAUSE-2: a composed test server does not see the flag of this machine; production does', async (t) => {
+  // One config directory for both, with a valid flag at the default place.
+  const production = await harness(t);
+  assert.equal(production.file, join(production.dir, 'x-mcp', 'paused.json'));
+  writePauseFlag(production.file, { since: SINCE });
+  assert.equal(refused(await production.call('x_post_create', POST)).check, 'pause');
+  assert.equal(production.composition.budget.total(), 0);
+  production.mock.assertDone();
+
+  const standard = await harness(t, composeServer, production.dir);
+  assert.equal(standard.file, production.file);
+  standard.mock.pool
+    .intercept({ path: '/2/tweets', method: 'POST' })
+    .reply(201, { data: { id: '1', text: 'hello' } });
+  assert.notEqual((await standard.call('x_post_create', POST)).isError, true);
+  standard.mock.assertDone();
 });
