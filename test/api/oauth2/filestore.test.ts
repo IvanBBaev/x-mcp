@@ -24,6 +24,7 @@ import { XError } from '../../../src/core/errors.js';
 import {
   createFileTokenStore,
   nodeTokenFs,
+  parseTokenScopes,
   LOCK_POLL_MS,
   LOCK_STALE_MS,
   LOCK_WAIT_MS,
@@ -1057,6 +1058,73 @@ test('PIN-3: a malformed account reads as not recorded and leaves the token usab
     assert.equal(pair?.access_token, 'a');
     assert.equal(Object.hasOwn(pair, 'account'), false, JSON.stringify(account));
   }
+});
+
+const SCOPES = ['tweet.read', 'users.read', 'offline.access'];
+
+test('AUTH-24: recorded scopes round-trip and make the file version 2', async (t) => {
+  const h = await makeHarness(t);
+  await h.store().persist({ ...PAIR, scopes: SCOPES });
+  assert.deepEqual((await h.store().load())?.scopes, SCOPES);
+  const raw = JSON.parse(await fsp.readFile(h.path, 'utf8')) as Record<string, unknown>;
+  assert.equal(raw['version'], 2);
+  assert.deepEqual(raw['scopes'], SCOPES);
+});
+
+test('AUTH-24: a refresh keeps recorded scopes and never records the ones X returns', async (t) => {
+  for (const scopes of [undefined, SCOPES]) {
+    const h = await makeHarness(t);
+    await h.store().persist({ ...PAIR, ...(scopes && { scopes }) });
+    const clock = fakeClock();
+    clock.advance(PAIR.obtained_at + 7_200_000);
+    const token = {
+      access_token: 'access-2',
+      refresh_token: 'refresh-2',
+      expires_in: 7200,
+      scope: 'tweet.read dm.write',
+    };
+    const machine = createRefreshMachine({
+      clock,
+      store: h.store(),
+      refreshHttp: () => Promise.resolve({ ok: true, token }),
+    });
+    assert.equal(await machine.getAccessToken(), 'access-2');
+
+    const text = await fsp.readFile(h.path, 'utf8');
+    const raw = JSON.parse(text) as Record<string, unknown>;
+    assert.equal(raw['access_token'], 'access-2');
+    assert.equal(raw['version'], scopes === undefined ? 1 : 2);
+    assert.deepEqual(raw['scopes'], scopes);
+    assert.doesNotMatch(text, /dm\.write/);
+    if (scopes === undefined) assertLoadsInVersion1Reader(text);
+  }
+});
+
+test('AUTH-24: a damaged scope list reads as not recorded and leaves the token usable', async (t) => {
+  const h = await makeHarness(t);
+  const damaged: unknown[] = [
+    null,
+    'tweet.read',
+    {},
+    [],
+    ['tweet.read', 7],
+    ['tweet.read', ''],
+    ['tweet.read', 'evil\u001b[2Jtext'],
+    ['tweet.read users.read'],
+    ['x'.repeat(65)],
+    Array.from({ length: 65 }, (_, i) => `scope.${String(i)}`),
+  ];
+  for (const scopes of damaged) {
+    await fsp.writeFile(
+      h.path,
+      JSON.stringify({ version: 2, access_token: 'a', obtained_at: 1, expires_in: 60, scopes }),
+      { mode: 0o600 },
+    );
+    const pair = await h.store().load();
+    assert.equal(pair?.access_token, 'a');
+    assert.equal(Object.hasOwn(pair, 'scopes'), false, JSON.stringify(scopes));
+  }
+  assert.deepEqual(parseTokenScopes(['tweet.read', 'tweet.read']), ['tweet.read']);
 });
 
 test('migration: a FUTURE schema version fails closed with upgrade remediation, file untouched', async (t) => {

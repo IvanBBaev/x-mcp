@@ -410,8 +410,11 @@ export function createRefreshMachine(config: RefreshMachineConfig): RefreshMachi
             ? expiresIn
             : Number.NaN,
         version: (base.version ?? 0) + 1,
-        // A refresh stays within one grant, so the account carries over (PIN-2).
+        // A refresh stays within one grant, so the account and the granted scopes carry over
+        // (PIN-2, AUTH-24). Neither is ever added here: that would turn a version-1 file into
+        // version 2 in the background.
         ...(base.account !== undefined ? { account: base.account } : {}),
+        ...(base.scopes !== undefined ? { scopes: base.scopes } : {}),
       };
 
       // §4A step 5 — persist-before-use (AUTH-1). Only `TokenStore.persist` ever writes

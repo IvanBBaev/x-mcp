@@ -125,6 +125,7 @@ What it checks:
 | Profiles file permissions | Same hygiene as the token file. |
 | `X_MCP_MEDIA_DIR` exists | **fail** if the configured media root is missing — uploads would deny everything. |
 | Cloud-synced location | **warn** if the token store sits in iCloud Drive, Dropbox, OneDrive or Google Drive. Move it. |
+| Granted scopes | **note**: scopes the sign-in has but no tool allowed by the policy uses (`authorize --scopes policy` drops them), scopes such tools use but the sign-in lacks (run `authorize` again), or that none are recorded. **warn** if the token store could not be read. |
 
 It then prints the resolved auth mode, masked credentials, base URL, policy preset, allowed
 cells, and the denied cells with their fate (annotated vs hidden). `--connect` adds one
@@ -185,7 +186,8 @@ then signs out the second. Register one X app per machine and give each its own
 **`scope` errors** — the token was minted without a scope the endpoint needs (typical after
 adding new tool packages, after re-scoping the app, or after widening the policy of a sign-in
 made with `authorize --scopes policy`). Re-run `authorize` to mint a token with the current
-scope set; with `--scopes policy`, pass the new policy.
+scope set; with `--scopes policy`, pass the new policy. `doctor` lists the scopes the
+sign-in lacks when `authorize` recorded them.
 
 **A `<token-file>.lock` that will not go away** — refresh is single-flight through a lock
 file. The stale-lock protocol is deliberately fail-closed: a lock is only reclaimed when it

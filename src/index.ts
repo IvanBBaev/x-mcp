@@ -42,6 +42,7 @@ import { createLogger } from './core/log.js';
 import type { Logger } from './core/log.js';
 import { resolvePolicy } from './core/policy.js';
 import type { Clock, LogSink, Random, Sleep } from './core/ports.js';
+import type { OAuthScope } from './core/tooldef.js';
 import { composeServer } from './mcp/compose.js';
 import { SERVER_VERSION } from './mcp/server.js';
 
@@ -297,12 +298,7 @@ async function runAuthorize(rest: readonly string[]): Promise<number> {
         : {}),
       tokenUrl: new URL('/2/oauth2/token', config.baseUrl).toString(),
     },
-    // The composed registry is what `serve` would register, so the set cannot drift from it.
-    policyScopes: () =>
-      scopesForPolicy(
-        composeServer(config, { logSink: stderrSink }).registry.all(),
-        resolvePolicy(config.policy),
-      ),
+    policyScopes: () => policyScopesOf(config),
     tokenStore,
     http: createFetchTokenExchangeHttp(undefined, { logger, clock: cliClock }),
     random: cliRandom,
@@ -317,6 +313,14 @@ async function runAuthorize(rest: readonly string[]): Promise<number> {
     ...(config.expectUser !== undefined ? { expectUser: config.expectUser } : {}),
   });
   return run(rest);
+}
+
+/** The composed registry is what `serve` would register, so the set cannot drift from it. */
+function policyScopesOf(config: Config): readonly OAuthScope[] {
+  return scopesForPolicy(
+    composeServer(config, { logSink: stderrSink }).registry.all(),
+    resolvePolicy(config.policy),
+  );
 }
 
 async function runDoctor(rest: readonly string[]): Promise<number> {
@@ -340,11 +344,19 @@ async function runDoctor(rest: readonly string[]): Promise<number> {
       const response = await fetch(url);
       return { status: response.status, apiVersion: response.headers.get('api-version') };
     },
-    loadAccount: async (config) => {
-      const pair = await createConfiguredTokenStore(config, cliClock, cliSleep)?.load();
+    loadGrant: async (config) => {
+      // Silent: doctor itself reports the permissions this store would warn about.
+      const store = createConfiguredTokenStore(config, cliClock, cliSleep, {
+        warn: () => undefined,
+      });
+      const pair = await store?.load();
       if (pair === undefined || pair === null) return null;
-      return pair.account !== undefined ? { account: pair.account } : {};
+      return {
+        ...(pair.account !== undefined ? { account: pair.account } : {}),
+        ...(pair.scopes !== undefined ? { scopes: pair.scopes } : {}),
+      };
     },
+    policyScopes: policyScopesOf,
     stdout: writeLine(process.stdout),
     stderr: writeLine(process.stderr),
     clock: cliClock,

@@ -55,6 +55,7 @@ import type { ClearableTokenStore, TokenPair } from '../../core/ports.js';
 import {
   TOKEN_FILE_SCHEMA_VERSION,
   parseTokenAccount,
+  parseTokenScopes,
   persistedLifetime,
   schemaVersionFor,
 } from './filestore.js';
@@ -330,6 +331,7 @@ function encodePayload(pair: TokenPair): string {
   };
   if (pair.refresh_token !== undefined) body['refresh_token'] = pair.refresh_token;
   if (pair.account !== undefined) body['account'] = pair.account;
+  if (pair.scopes !== undefined) body['scopes'] = pair.scopes;
   return Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
 }
 
@@ -405,6 +407,7 @@ function decodePayload(raw: string, entry: string): TokenPair {
   const revision = parsed['revision'];
   const hasRevision = typeof revision === 'number' && Number.isInteger(revision) && revision >= 0;
   const account = parseTokenAccount(parsed['account']);
+  const scopes = parseTokenScopes(parsed['scopes']);
 
   return {
     access_token: accessToken,
@@ -413,6 +416,7 @@ function decodePayload(raw: string, entry: string): TokenPair {
     ...(typeof refreshToken === 'string' ? { refresh_token: refreshToken } : {}),
     ...(hasRevision ? { version: revision } : {}),
     ...(account !== undefined ? { account } : {}),
+    ...(scopes !== undefined ? { scopes } : {}),
   };
 }
 

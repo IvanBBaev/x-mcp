@@ -535,9 +535,10 @@ Cases: docs/07 §32 (PIN-*). `tools/list` +0 B, one new setting. Not yet run aga
 
 **Least-privilege sign-in (queue Q62):** `authorize --scopes policy` requests only the scopes
 the tools allowed by the active policy declare, plus what the sign-in needs: 7 instead of 21
-under `read-only`. The default set and the in-session sign-in are unchanged. Cases: AUTH-22,
-AUTH-23. `tools/list` +0 B. Open: `doctor` cannot yet list granted scopes the policy never uses,
-because the granted scopes are not stored. Not yet run against the live API.
+under `read-only`. The default set and the in-session sign-in are unchanged. `authorize`
+records the granted scopes beside the account, and `doctor` lists those the policy never uses and
+those it lacks. Cases: AUTH-22 to AUTH-25. `tools/list` +0 B. Not covered: the in-session sign-in
+records no scopes. Not yet run against the live API.
 
 ---
 

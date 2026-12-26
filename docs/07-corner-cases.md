@@ -239,6 +239,19 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   A tool the policy now allows but the token has no scope for ends in the `scope` error that
   names the scope and says to run `authorize` again: one request, no retry, no token refresh.
 
+- **AUTH-24 — Granted scopes beside the token** `P1` `[Q62]`
+  `authorize` records the scopes X granted in the same write as the account; if the account is not
+  recorded, neither are they. They make the file or keychain entry version 2, like the account
+  (PIN-2). A refresh carries them over unchanged and ignores a `scope` in X's answer, so it never
+  moves a version-1 file to version 2. A damaged list (not 1 to 64 plain scope names) counts as
+  not recorded: the token stays usable and nothing from the list is printed.
+
+- **AUTH-25 — `doctor` compares the grant with the policy** `P2` `[Q62]`
+  It lists granted scopes that no tool allowed by the policy declares, and declared ones the grant
+  lacks, both as notes. With nothing recorded it says so and names `authorize`. A missing token
+  file is not opened, because that would create its directory. An unreadable store is a warning
+  without the account pin and a failing check with it (PIN-7).
+
 ## 3. OA1 — OAuth 1.0a signing *(dropped — decision NO-GO)*
 
 > **Resolved 2026-07-31 (T-307):** OAuth 1.0a is **dropped** — see
@@ -1842,8 +1855,8 @@ so every guard is the server's own.
 
 - **PIN-2 — Token file version 2** `P1` `[Q61]`
   A version-0 or version-1 file or keychain entry loads with no account. A token without an
-  account is written as version 1, byte for byte as 0.9.0 wrote it, so older installs that share
-  the file keep working; a token with one is written as version 2, which they refuse. A refresh
+  account or scopes (AUTH-24) is written as version 1, byte for byte as 0.9.0 wrote it, so older
+  installs that share the file keep working; any other as version 2, which they refuse. A refresh
   carries the account over and never invents one, so only `authorize` moves a file to version 2.
 
 - **PIN-3 — No account recorded** `P1` `[Q61]`
@@ -1855,7 +1868,7 @@ so every guard is the server's own.
   without case. Anything else is refused at startup, and so is the setting in `app-only` mode.
 
 - **PIN-5 — Without the setting** `P1` `[Q61]`
-  The registry is not wrapped: same calls, same `tools/list`. `doctor` prints what it printed before.
+  The registry is not wrapped: same calls, same `tools/list`. `doctor` prints no account.
 
 - **PIN-6 — Signing in under the pin** `P2` `[Q61]`
   `authorize` stores a sign-in with another account and warns that the server will refuse it.
@@ -1863,5 +1876,5 @@ so every guard is the server's own.
 
 - **PIN-7 — Doctor** `P2` `[Q61]`
   With the setting, `doctor` prints the expected and the recorded account. Another account, none
-  recorded or an unreadable store is a failing check; no stored token is a warning. Without the
-  setting it does not open the token store. No token reaches `doctor`.
+  recorded or an unreadable store is a failing check; no stored token is a warning. No token
+  reaches `doctor`.

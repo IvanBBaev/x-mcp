@@ -28,7 +28,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-import { parseTokenAccount } from '../api/oauth2/filestore.js';
+import { parseTokenAccount, parseTokenScopes } from '../api/oauth2/filestore.js';
 import { persistNewGrant } from '../api/oauth2/grant.js';
 import {
   CALLBACK_PATH,
@@ -50,15 +50,7 @@ import type {
 } from '../api/oauth2/signin.js';
 import { describeAccount, describeExpectedUser, isExpectedUser } from '../core/accountpin.js';
 import type { ExpectedUser } from '../core/accountpin.js';
-import type {
-  Clock,
-  Dispatcher,
-  Random,
-  Sleep,
-  TokenAccount,
-  TokenPair,
-  TokenStore,
-} from '../core/ports.js';
+import type { Clock, Dispatcher, Random, Sleep, TokenAccount, TokenStore } from '../core/ports.js';
 import { XError, authError, validationError } from '../core/errors.js';
 import { classifyTool } from '../core/policy.js';
 import type { ResolvedPolicy } from '../core/policy.js';
@@ -428,7 +420,7 @@ async function persistAndReport(deps: AuthorizeDeps, exchanged: ExchangeResult):
       );
       return 0;
     }
-    if (!(await recordAccount(deps.tokenStore, exchanged.pair, account))) {
+    if (!(await recordGrant(deps.tokenStore, exchanged, account))) {
       deps.stderr(
         'The account could not be recorded beside the token, so a server with X_MCP_EXPECT_USER refuses it until you authorize again. The sign-in itself is stored.',
       );
@@ -446,20 +438,21 @@ async function persistAndReport(deps: AuthorizeDeps, exchanged: ExchangeResult):
 }
 
 /**
- * Store the account beside the pair this run has just persisted (PIN-1). Under the refresh
- * lock, and only while that very pair is still the stored one: a pair another process put there
- * in between is not ours to label. `false` when nothing was recorded.
+ * Store the account and the granted scopes beside the pair this run has just persisted (PIN-1,
+ * AUTH-24). Under the refresh lock, and only while that very pair is still the stored one: a pair
+ * another process put there in between is not ours to label. `false` when nothing was recorded.
  */
-async function recordAccount(
+async function recordGrant(
   store: TokenStore,
-  minted: TokenPair,
+  minted: ExchangeResult,
   account: TokenAccount,
 ): Promise<boolean> {
+  const scopes = parseTokenScopes(minted.scope?.split(' ').filter((scope) => scope !== ''));
   try {
     return await store.withLock(async () => {
       const current = await store.load();
-      if (current?.access_token !== minted.access_token) return false;
-      await store.persist({ ...current, account });
+      if (current?.access_token !== minted.pair.access_token) return false;
+      await store.persist({ ...current, account, ...(scopes !== undefined ? { scopes } : {}) });
       return true;
     });
   } catch {

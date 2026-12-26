@@ -67,6 +67,8 @@ export interface TokenPair {
   readonly version?: number;
   /** The account behind the pair; absent when it was stored without one (PIN-3). */
   readonly account?: TokenAccount;
+  /** The scopes X granted at the sign-in, recorded with the account; absent when unknown (AUTH-24). */
+  readonly scopes?: readonly string[];
 }
 
 /**

@@ -749,6 +749,44 @@ test('PIN-1: authorize stores the account beside the token it has just stored', 
   assert.deepEqual(bag.errs, []);
 });
 
+test('AUTH-24: authorize records the granted scopes in the same write as the account', async () => {
+  const withScope = (scope: string | undefined): TokenEndpointResponse => {
+    const reply = okTokenResponse();
+    return { ...reply, body: { ...(reply.body as object), scope } };
+  };
+  const cases: [TokenEndpointResponse, readonly string[] | undefined][] = [
+    [okTokenResponse(), ['tweet.read', 'users.read', 'offline.access']],
+    [withScope(undefined), undefined],
+    [withScope('tweet.read bad\u001b[2J'), undefined],
+  ];
+  for (const [exchange, scopes] of cases) {
+    const bag = makeDeps({ exchange });
+    const cli = createAuthorizeCli({
+      ...bag.deps,
+      openBrowser: completingBrowser(bag).open,
+      lookUpAccount: () => Promise.resolve(ACCOUNT),
+    });
+    assert.equal(await cli([]), 0);
+    assert.equal(bag.store.persistCount(), 2);
+    const stored = await bag.store.load();
+    assert.deepEqual(stored?.account, ACCOUNT);
+    assert.deepEqual(stored.scopes, scopes);
+    assert.equal(Object.hasOwn(stored, 'scopes'), scopes !== undefined);
+  }
+});
+
+test('AUTH-24: without an account nothing is recorded, so the file stays version 1', async () => {
+  const bag = makeDeps();
+  const cli = createAuthorizeCli({
+    ...bag.deps,
+    openBrowser: completingBrowser(bag).open,
+    lookUpAccount: () => Promise.resolve(undefined),
+  });
+  assert.equal(await cli([]), 0);
+  assert.equal(bag.store.persistCount(), 1);
+  assert.equal((await bag.store.load())?.scopes, undefined);
+});
+
 test('PIN-1: a pair another process stored in between is not labelled', async () => {
   const bag = makeDeps();
   const other = { access_token: 'other-pair', obtained_at: 1, expires_in: 7200 };

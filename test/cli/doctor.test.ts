@@ -28,7 +28,8 @@ interface FakeDepsOptions {
   readonly http?: DoctorHttpGet;
   readonly nowMs?: number;
   readonly execArgv?: readonly string[];
-  readonly loadAccount?: DoctorDeps['loadAccount'];
+  readonly loadGrant?: DoctorDeps['loadGrant'];
+  readonly policyScopes?: DoctorDeps['policyScopes'];
 }
 
 interface FakeDoctor {
@@ -72,8 +73,9 @@ function makeDeps(opts: FakeDepsOptions = {}): FakeDoctor {
     env: opts.env ?? {},
     fs,
     http,
-    loadAccount:
-      opts.loadAccount ?? (() => Promise.reject(new Error('the token store must stay closed'))),
+    loadGrant: opts.loadGrant ?? (() => Promise.resolve({})),
+    policyScopes:
+      opts.policyScopes ?? (() => assert.fail('the policy set is read only with recorded scopes')),
     stdout: (line) => outLines.push(line),
     stderr: (line) => errLines.push(line),
     clock: fakeClock(opts.nowMs ?? 1_700_000_000_000),
@@ -815,7 +817,7 @@ test('PIN-7: doctor shows the expected and the recorded account when they match'
   const f = makeDeps({
     env: PINNED_ENV,
     files: HEALTHY_FILES,
-    loadAccount: () => Promise.resolve({ account: { id: '1001', username: 'expected_one' } }),
+    loadGrant: () => Promise.resolve({ account: { id: '1001', username: 'expected_one' } }),
   });
   assert.equal(await createDoctorCli(f.deps)([]), 0);
   assert.match(f.stdout(), /expected account: @Expected_One \(X_MCP_EXPECT_USER\)/);
@@ -837,7 +839,7 @@ test('PIN-7: another account and an unrecorded one fail; a missing token only wa
     const f = makeDeps({
       env: PINNED_ENV,
       files: HEALTHY_FILES,
-      loadAccount: () => Promise.resolve(c.stored),
+      loadGrant: () => Promise.resolve(c.stored),
     });
     assert.equal(await createDoctorCli(f.deps)([]), c.code);
     assert.match(f.stdout(), c.line);
@@ -848,14 +850,97 @@ test('PIN-7: an unreadable token store is a failing check, not a crash', async (
   const f = makeDeps({
     env: PINNED_ENV,
     files: HEALTHY_FILES,
-    loadAccount: () => Promise.reject(new Error('store is locked')),
+    loadGrant: () => Promise.reject(new Error('store is locked')),
   });
   assert.equal(await createDoctorCli(f.deps)([]), 1);
   assert.match(f.stdout(), /recorded account: the token store could not be read — store is locked/);
+  assert.equal(f.stdout().split('store is locked').length, 2, 'reported once');
 });
 
-test('PIN-5: without the setting doctor opens no token store and prints no account', async () => {
-  const f = makeDeps({ env: HEALTHY_ENV, files: HEALTHY_FILES });
+test('PIN-5: without the setting doctor prints no account, not even a recorded one', async () => {
+  const f = makeDeps({
+    env: HEALTHY_ENV,
+    files: HEALTHY_FILES,
+    loadGrant: () => Promise.resolve({ account: { id: '1001', username: 'expected_one' } }),
+  });
   assert.equal(await createDoctorCli(f.deps)([]), 0);
-  assert.doesNotMatch(f.stdout(), /expected account|recorded account/);
+  assert.doesNotMatch(f.stdout(), /expected account|recorded account|expected_one/);
+});
+
+// --- Granted scopes (Q62) -----------------------------------------------------------------
+
+/** The `granted scopes` lines of one healthy run; the exit code must stay 0. */
+async function grantedScopeLines(opts: FakeDepsOptions): Promise<string[]> {
+  const f = makeDeps({ env: HEALTHY_ENV, files: HEALTHY_FILES, ...opts });
+  assert.equal(await createDoctorCli(f.deps)([]), 0);
+  assert.equal(f.httpCalls.length, 0);
+  return f.outLines.filter((line) => line.includes('granted scopes: '));
+}
+
+test('AUTH-25: doctor lists granted scopes the policy never uses, and used ones not granted', async () => {
+  const policyScopes: DoctorDeps['policyScopes'] = () => ['tweet.read', 'users.read', 'list.read'];
+  const run = (scopes: readonly string[]): Promise<string[]> =>
+    grantedScopeLines({ policyScopes, loadGrant: () => Promise.resolve({ scopes }) });
+
+  const wide = await run(['tweet.read', 'users.read', 'list.read', 'dm.write', 'new.scope']);
+  assert.equal(wide.length, 1);
+  assert.match(
+    wide[0] ?? '',
+    /^\[note\] granted scopes: no tool allowed by this policy uses dm\.write, new\.scope — .*authorize --scopes policy/,
+  );
+
+  const narrow = await run(['tweet.read', 'users.read']);
+  assert.equal(narrow.length, 1);
+  assert.match(
+    narrow[0] ?? '',
+    /^\[note\] granted scopes: the sign-in lacks list\.read, .*authorize/,
+  );
+
+  assert.equal((await run(['tweet.read', 'dm.write'])).length, 2);
+
+  const exact = await run(['list.read', 'tweet.read', 'users.read']);
+  assert.equal(exact.length, 1);
+  assert.match(exact[0] ?? '', /^\[ok\] +granted scopes: exactly those this policy uses/);
+});
+
+test('AUTH-25: nothing recorded is said as such, with what records it', async () => {
+  const closed: DoctorDeps['loadGrant'] = () => assert.fail('the token store must stay closed');
+  const cases: [FakeDepsOptions, RegExp][] = [
+    [{}, /not recorded beside this token .*authorize` records them/],
+    [{ loadGrant: () => Promise.resolve(null) }, /no token is stored/],
+    // Opening the file store creates its directory, so a missing file is not opened.
+    [{ files: {}, loadGrant: closed }, /no token is stored/],
+    [
+      {
+        env: { X_MCP_AUTH_MODE: 'app-only', X_MCP_BEARER_TOKEN: 'bearer-secret' },
+        loadGrant: closed,
+      },
+      /the bearer token comes from the environment.*authorize` records them/,
+    ],
+  ];
+  for (const [opts, expected] of cases) {
+    const lines = await grantedScopeLines(opts);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] ?? '', /^\[note\] granted scopes: not recorded/);
+    assert.match(lines[0] ?? '', expected);
+  }
+});
+
+test('AUTH-25: the keychain is asked although there is no token file', async () => {
+  const lines = await grantedScopeLines({
+    env: { X_MCP_CLIENT_ID: 'client-id', X_MCP_TOKEN_KEYCHAIN: '1' },
+    files: {},
+    loadGrant: () => Promise.resolve({ scopes: ['tweet.read'] }),
+    policyScopes: () => ['tweet.read'],
+  });
+  assert.match(lines[0] ?? '', /exactly those this policy uses/);
+});
+
+test('AUTH-25: without the pin an unreadable store only warns', async () => {
+  const lines = await grantedScopeLines({
+    loadGrant: () => Promise.reject(new Error('store is locked')),
+  });
+  assert.deepEqual(lines, [
+    '[warn] granted scopes: the token store could not be read — store is locked',
+  ]);
 });

@@ -11,6 +11,8 @@
 //                   directory (iCloud Drive, Dropbox, OneDrive, Google Drive).
 //   • policy      — prints the resolved auth mode + two-axis policy matrix by REUSING
 //                   core/policy's resolvePolicy; doctor never re-derives the matrix.
+//   • grant       — the account (PIN-7) and the scopes (AUTH-25) recorded beside the token,
+//                   the latter compared with what the tools allowed by the policy declare.
 //   • network     — optional single connectivity GET (`--connect`, off by default)
 //                   through the injected http callable; no ambient network access. It also
 //                   prints the X API version the response names (DRIFT-8).
@@ -29,11 +31,13 @@ import path from 'node:path';
 
 import { CHECKED_API_VERSION, isNewerApiVersion, parseApiVersion } from '../api/http.js';
 import { accountPinProblem, describeAccount, describeExpectedUser } from '../core/accountpin.js';
+import type { ExpectedUser } from '../core/accountpin.js';
 import { parseConfig } from '../core/config.js';
 import type { Config, ConfigRuntime } from '../core/config.js';
 import { XError } from '../core/errors.js';
 import { resolvePolicy } from '../core/policy.js';
 import type { Clock, TokenPair } from '../core/ports.js';
+import type { OAuthScope } from '../core/tooldef.js';
 
 // --- Injection seam (dictated by the T-205 task card) -----------------------------------
 
@@ -64,6 +68,9 @@ export type DoctorHttpGet = (
 /** Line writer; the integrator appends the newline (`(l) => process.stdout.write(l + '\n')`). */
 export type LineWriter = (line: string) => void;
 
+/** What `authorize` recorded beside the token. */
+export type StoredGrant = Pick<TokenPair, 'account' | 'scopes'>;
+
 /** Everything `doctor` touches, injected — no ambient env/fs/network/clock reads inside. */
 export interface DoctorDeps {
   /** Environment snapshot (the integrator passes `process.env`). */
@@ -72,10 +79,13 @@ export interface DoctorDeps {
   /** Used only when `--connect` is passed; never called otherwise. */
   readonly http: DoctorHttpGet;
   /**
-   * The account recorded beside the stored token; `null` when no token is stored. Called only
-   * when `X_MCP_EXPECT_USER` is set. It returns no token, so doctor never holds one.
+   * The account and the scopes recorded beside the stored token; `null` when no token is stored.
+   * Not called when the token file does not exist, because opening the store creates its
+   * directory. It returns no token, so doctor never holds one.
    */
-  readonly loadAccount: (config: Config) => Promise<Pick<TokenPair, 'account'> | null>;
+  readonly loadGrant: (config: Config) => Promise<StoredGrant | null>;
+  /** The set `authorize --scopes policy` requests; called only when scopes are recorded. */
+  readonly policyScopes: (config: Config) => readonly OAuthScope[];
   readonly stdout: LineWriter;
   readonly stderr: LineWriter;
   readonly clock: Clock;
@@ -431,22 +441,92 @@ async function checkPaths(deps: DoctorDeps, config: Config, report: Report): Pro
   }
 }
 
-/**
- * PIN-7: the expected account next to the recorded one. Without the setting nothing is printed
- * and the token store is not opened.
- */
-async function checkAccountPin(deps: DoctorDeps, config: Config, report: Report): Promise<void> {
+/** Read what is recorded beside the token once, for the two checks below. */
+async function checkGrant(deps: DoctorDeps, config: Config, report: Report): Promise<void> {
   const expected = config.expectUser;
-  if (expected === undefined) return;
-  report('note', 'expected account', `${describeExpectedUser(expected)} (X_MCP_EXPECT_USER)`);
+  if (expected !== undefined) {
+    report('note', 'expected account', `${describeExpectedUser(expected)} (X_MCP_EXPECT_USER)`);
+  }
 
-  let stored: Pick<TokenPair, 'account'> | null;
+  let stored: StoredGrant | null;
   try {
-    stored = await deps.loadAccount(config);
+    stored = await loadStoredGrant(deps, config);
   } catch (err) {
-    report('fail', 'recorded account', `the token store could not be read — ${messageOf(err)}`);
+    // Only the pin depends on the record, so only with it is an unreadable store a failure here.
+    const [level, area] =
+      expected !== undefined
+        ? (['fail', 'recorded account'] as const)
+        : (['warn', 'granted scopes'] as const);
+    report(level, area, `the token store could not be read — ${messageOf(err)}`);
     return;
   }
+  if (expected !== undefined) checkAccountPin(expected, stored, report);
+  checkGrantedScopes(deps, config, stored, report);
+}
+
+async function loadStoredGrant(deps: DoctorDeps, config: Config): Promise<StoredGrant | null> {
+  if (config.authMode === 'app-only') return null;
+  // Opening the file store creates its directory; doctor reports and never changes anything.
+  if (
+    !config.tokenKeychain &&
+    config.tokenFile !== undefined &&
+    (await deps.fs.stat(config.tokenFile)) === null
+  ) {
+    return null;
+  }
+  return deps.loadGrant(config);
+}
+
+/**
+ * AUTH-25: the granted scopes against those the tools allowed by the policy declare. Information
+ * only: a wide grant works, and a missing scope is reported by the call that needs it.
+ */
+function checkGrantedScopes(
+  deps: DoctorDeps,
+  config: Config,
+  stored: StoredGrant | null,
+  report: Report,
+): void {
+  const note = (text: string): void => {
+    report('note', 'granted scopes', text);
+  };
+  if (config.authMode === 'app-only') {
+    note(
+      'not recorded — the bearer token comes from the environment; `x-mcp-ai authorize` records them for an OAuth 2.0 sign-in',
+    );
+    return;
+  }
+  if (stored === null) {
+    note('not recorded — no token is stored; `x-mcp-ai authorize` records them');
+    return;
+  }
+  if (stored.scopes === undefined) {
+    note(
+      'not recorded beside this token (an older version or a sign-in from the MCP client stored it); `x-mcp-ai authorize` records them',
+    );
+    return;
+  }
+  const granted = new Set<string>(stored.scopes);
+  const used = new Set<string>(deps.policyScopes(config));
+  const unused = [...granted].filter((scope) => !used.has(scope));
+  const missing = [...used].filter((scope) => !granted.has(scope));
+  if (unused.length > 0) {
+    note(
+      `no tool allowed by this policy uses ${unused.join(', ')} — \`x-mcp-ai authorize --scopes policy\` signs in without them`,
+    );
+  }
+  if (missing.length > 0) {
+    note(
+      `the sign-in lacks ${missing.join(', ')}, which tools allowed by this policy use — those calls fail until you run \`x-mcp-ai authorize\` again`,
+    );
+  }
+  if (unused.length === 0 && missing.length === 0) {
+    report('ok', 'granted scopes', `exactly those this policy uses (${stored.scopes.join(', ')})`);
+  }
+}
+
+/** PIN-7: the expected account next to the recorded one. */
+function checkAccountPin(expected: ExpectedUser, stored: StoredGrant | null, report: Report): void {
   const problem = accountPinProblem(expected, stored);
   if (problem === undefined && stored?.account !== undefined) {
     report('ok', 'recorded account', describeAccount(stored.account));
@@ -596,7 +676,7 @@ export function createDoctorCli(deps: DoctorDeps): (rest: readonly string[]) => 
     }
 
     await checkPaths(deps, config, report);
-    await checkAccountPin(deps, config, report);
+    await checkGrant(deps, config, report);
     checkProxy(config, report);
 
     if (connect) {

@@ -125,8 +125,9 @@ node build/src/index.js authorize
   `X_MCP_POLICY*` (or profile) as the server uses. Under `read-only` it is 7 scopes instead of
   21; one of them is `media.write`, which `x_media_status` declares. If you widen the policy
   later, a tool whose scope was not granted fails with a `scope` error: run `authorize` again.
-  `doctor` does not list granted scopes that your policy never uses, because the granted scopes
-  are not stored; `authorize` prints them once, as `Granted scopes`.
+- `authorize` prints the scopes X granted and records them beside the account. `doctor` then lists
+  granted scopes that no tool allowed by your policy uses, and scopes such tools use but the
+  sign-in lacks. A token stored by 0.9.0 or older has none recorded until you authorize again.
 - The callback wait times out after 5 minutes; nothing is written on timeout.
 - It ends with `Signed in as @handle`. X authorizes whichever account the browser is logged
   in to, so check it. For another account run `revoke`, switch on x.com and authorize again.
@@ -153,6 +154,8 @@ your approval, stores the tokens in the same place `authorize` does, and then go
 - It asks only when **no** token is stored. A revoked or expired grant is still repaired with
   `authorize`. `x_auth_status`, local-only tools and dry runs never ask.
 - It does not print the account. Ask for `x_auth_status` to see which one is signed in.
+- It records neither the account nor the granted scopes beside the token, so `doctor` reports them
+  as not recorded. `authorize` records both.
 - You have 5 minutes. A client with a shorter tool-call timeout ends the call earlier;
   raise its timeout, or run `authorize` once instead. A client on MCP 2026-07-28 does not have
   to keep the call open: approve within the 5 minutes, and the next call finds the token.
@@ -175,10 +178,11 @@ as. Use it when you have several accounts, or one server per account.
   is refused from the next call on. A call already running is not stopped.
 - `X_MCP_SIGN_IN` is ignored while the pin is set, because it does not record the account.
 - `doctor` shows the expected and the recorded account, and fails when they differ. With the
-  keychain backend it reads the entry for this, so the OS may ask for permission.
-- Recording the account makes the token file (or keychain entry) version 2, which 0.9.0 and older
-  refuse. Older installs that share the file keep working until you run `authorize` with this
-  version; then upgrade all of them. A downgrade after that needs `authorize` again.
+  keychain backend it reads the entry, with or without the pin, so the OS may ask for permission.
+- Recording the account and the granted scopes makes the token file (or keychain entry)
+  version 2, which 0.9.0 and older refuse. Older installs that share the file keep working until
+  you run `authorize` with this version; then upgrade all of them. A downgrade after that needs
+  `authorize` again.
 
 **Where the token file lives** (`X_MCP_TOKEN_FILE` overrides it; a leading `~/` is
 expanded):
@@ -702,7 +706,7 @@ requests the same way.
 |---|---|
 | `serve` *(default)* | Start the MCP server over stdio. No subcommand also serves. |
 | `authorize [--manual] [--port <port>] [--scopes policy]` | One-time OAuth 2.0 PKCE flow; writes the token file. `--scopes policy` requests only the scopes the active policy needs. |
-| `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix. `--connect` adds one unauthenticated `GET /2/openapi.json` and prints the X API version it reports. Exit 1 on any failing check. |
+| `doctor [--connect]` | Print resolved config, path/permission checks, the granted scopes compared with the policy, and the policy matrix. `--connect` adds one unauthenticated `GET /2/openapi.json` and prints the X API version it reports. Exit 1 on any failing check. |
 | `revoke` | Revoke the stored refresh and access tokens at X (`POST /2/oauth2/revoke`), then delete them from the token file or keychain entry the server reads. Exit 1 if any step failed. |
 | `init [--client <name>] [--dry-run] [--yes]` | Add the server to one MCP client's config, then run `doctor` and offer `authorize` ([§2](#guided-setup)). Exit 1 on a refusal or a failed step. |
 | `spend [--json]` | Print the persisted spend ledger's day and month totals and, when `X_MCP_AUDIT_FILE` is set, the audited write calls. No X call, no write. Exit 1 if a file could not be read. |

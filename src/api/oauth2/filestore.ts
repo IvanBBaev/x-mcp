@@ -31,9 +31,9 @@
 //     path and the re-authorize command; the file is never deleted or rewritten on
 //     load (AUTH-9).
 //   • Format migration is forward-only and never guesses (docs/05 §8.7): the file
-//     carries a schema `version` (0 to 2 load; 2 added the optional `account`). A write
-//     stamps the lowest version that can hold the pair, so a pair without an account stays
-//     readable by older installs (PIN-2). A NEWER version fails closed with an
+//     carries a schema `version` (0 to 2 load; 2 added the optional `account` and `scopes`). A
+//     write stamps the lowest version that can hold the pair, so a pair without either stays
+//     readable by older installs (PIN-2, AUTH-24). A NEWER version fails closed with an
 //     upgrade instruction — the newer shape is never guessed or downgraded. The frozen
 //     `TokenPair.version` ("monotonic on-disk revision; bumped on every persist") is a
 //     DIFFERENT concept and is serialized as a separate `revision` field.
@@ -61,12 +61,12 @@ import { HANDLE_RE, NUMERIC_ID_RE } from '../../core/resolve.js';
 export const TOKEN_FILE_SCHEMA_VERSION = 2;
 
 /**
- * The schema version to write for `pair`: 2 when it carries an `account`, so that a build that
- * only knows 1 refuses it instead of dropping the account at its next refresh; otherwise 1,
- * which 0.9.0 and older still load (PIN-2).
+ * The schema version to write for `pair`: 2 when it carries an `account` or `scopes`, so that a
+ * build that only knows 1 refuses it instead of dropping them at its next refresh; otherwise 1,
+ * which 0.9.0 and older still load (PIN-2, AUTH-24).
  */
 export function schemaVersionFor(pair: TokenPair): 1 | 2 {
-  return pair.account === undefined ? 1 : 2;
+  return pair.account === undefined && pair.scopes === undefined ? 1 : 2;
 }
 
 /**
@@ -89,6 +89,27 @@ export function parseTokenAccount(value: unknown): TokenAccount | undefined {
   if (typeof id !== 'string' || !NUMERIC_ID_RE.test(id)) return undefined;
   if (typeof username !== 'string' || !HANDLE_RE.test(username)) return undefined;
   return { id, username };
+}
+
+/** Bounds of a recorded scope list: X documents about 25 scopes, the longest under 30 characters. */
+const MAX_TOKEN_SCOPES = 64;
+const SCOPE_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+
+/**
+ * A list of granted scopes without duplicates, or `undefined` when there is none or any part of
+ * it is damaged (AUTH-24). As with the account, a damaged list counts as "not recorded": the token
+ * stays usable and no foreign text from the list reaches a message.
+ */
+export function parseTokenScopes(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_TOKEN_SCOPES) {
+    return undefined;
+  }
+  const scopes = new Set<string>();
+  for (const scope of value as unknown[]) {
+    if (typeof scope !== 'string' || !SCOPE_RE.test(scope)) return undefined;
+    scopes.add(scope);
+  }
+  return [...scopes];
 }
 
 /**
@@ -426,6 +447,7 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
     const revision = parsed['revision'];
     const hasRevision = typeof revision === 'number' && Number.isInteger(revision) && revision >= 0;
     const account = parseTokenAccount(parsed['account']);
+    const scopes = parseTokenScopes(parsed['scopes']);
 
     return {
       access_token: accessToken,
@@ -434,6 +456,7 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
       ...(typeof refreshToken === 'string' ? { refresh_token: refreshToken } : {}),
       ...(hasRevision ? { version: revision } : {}),
       ...(account !== undefined ? { account } : {}),
+      ...(scopes !== undefined ? { scopes } : {}),
     };
   }
 
@@ -568,6 +591,7 @@ export function createFileTokenStore(options: FileTokenStoreOptions): ClearableT
     };
     if (pair.refresh_token !== undefined) body['refresh_token'] = pair.refresh_token;
     if (pair.account !== undefined) body['account'] = pair.account;
+    if (pair.scopes !== undefined) body['scopes'] = pair.scopes;
     const payload = `${JSON.stringify(body, null, 2)}\n`;
 
     const tmpPath = await writeTmp(payload);

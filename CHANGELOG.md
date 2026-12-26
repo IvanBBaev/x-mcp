@@ -13,7 +13,11 @@ development chronology lives in `WORKLOG.md`.
 - `x-mcp-ai authorize --scopes policy` asks X only for the scopes that the tools allowed by your
   policy need, and prints them before the link. Under `read-only` that is 7 scopes instead of 21.
   Without the flag nothing changes. If you widen the policy later, run `authorize` again.
-  `doctor` does not list granted scopes that the policy never uses.
+- `authorize` records the scopes X granted beside the account, and `doctor` compares them with your
+  policy: it lists granted scopes that no allowed tool uses, and scopes that allowed tools use but
+  the sign-in lacks. Both are information and do not change the exit code. For a token stored
+  without them it says so; `authorize` records them. `doctor` therefore now reads the stored token
+  entry on every run, so with the keychain backend the OS may ask for permission.
 - `x_user_get` takes `include` with the group `relationship`: `connection_status`,
   `receives_your_dm` and `subscribes_to_you` between the signed-in account and each user, under
   `extra.relationship`, as X sends them. It needs a user-context token; with an app-only one the
@@ -82,7 +86,8 @@ development chronology lives in `WORKLOG.md`.
   header: `x_auth_status` reports the last one seen as `api_version`, `doctor --connect` prints
   it, and request lines carry it at `X_MCP_LOG_LEVEL=debug`. The first two warn when it is newer
   than the version this release was checked against (2.175). No version is requested or pinned.
-- `authorize` now records the account, which makes the token file or keychain entry version 2.
+- `authorize` now records the account and the granted scopes, which makes the token file or keychain
+  entry version 2.
   0.9.0 and older refuse version 2 and ask for an upgrade. Until you run `authorize` with the new
   version, the file stays version 1, token refreshes included, and older installs that share it
   keep working. After that, upgrade every install that shares it; a downgrade needs `authorize`

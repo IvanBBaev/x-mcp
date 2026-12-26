@@ -167,6 +167,21 @@ test('PIN-2: a refresh keeps the recorded account, and does not invent one', asy
   }
 });
 
+test('AUTH-24: a refresh keeps the recorded scopes, and does not invent any', async () => {
+  for (const scopes of [['tweet.read', 'users.read'], undefined]) {
+    const clock = fakeClock();
+    const pair = pairAt(clock, scopes === undefined ? {} : { scopes });
+    const stub = refreshStub(ok('access-2', { refresh: 'refresh-2', expiresIn: 7200 }));
+    const { store, machine } = setup({ pair, stub, clock });
+    clock.advance(7200_000);
+    assert.equal(await machine.getAccessToken(), 'access-2');
+    const stored = await store.load();
+    assert.ok(stored !== null);
+    assert.deepEqual(stored.scopes, scopes);
+    assert.equal(Object.hasOwn(stored, 'scopes'), scopes !== undefined);
+  }
+});
+
 test('AUTH-7: exactly 5:00 of life left is inside the eager margin (≤ boundary)', async () => {
   const stub = refreshStub(ok('access-2', { refresh: 'refresh-2', expiresIn: 7200 }));
   const { clock, machine } = setup({ stub });

@@ -382,7 +382,7 @@ of the public API, §8.1). Migration is **forward-only and never guesses**:
 | Version | Change |
 |---|---|
 | 1 | First format. |
-| 2 | Optional `account` (`id`, `username`), written by `authorize` (Q61). A version-1 file loads as "no account recorded". A write stamps version 2 only when the token has an account, otherwise version 1, so a refresh does not move a file to version 2. |
+| 2 | Optional `account` (`id`, `username`), and optional `scopes` (the granted scopes, a list of strings), both written by `authorize` (Q61, Q62). A version-1 file loads as "not recorded". A write stamps version 2 only when the token has an account or scopes, otherwise version 1, so a refresh does not move a file to version 2. |
 
 The keychain entry carries the same version and follows the same rule.
 
