@@ -49,6 +49,10 @@ development chronology lives in `WORKLOG.md`.
   cannot reach: from 2027-01-01 00:00 UTC (for some chats earlier), new messages in a 1:1 chat
   between two accounts that both have X Chat keys are encrypted. The requests are unchanged.
   See docs/11 §10 and docs/12 §4.
+- The X API version that serves your requests is visible, read from X's `api-version` response
+  header: `x_auth_status` reports the last one seen as `api_version`, `doctor --connect` prints
+  it, and request lines carry it at `X_MCP_LOG_LEVEL=debug`. The first two warn when it is newer
+  than the version this release was checked against (2.175). No version is requested or pinned.
 
 ## [0.9.0] - 2026-12-25
 

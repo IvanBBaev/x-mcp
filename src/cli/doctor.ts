@@ -12,7 +12,8 @@
 //   • policy      — prints the resolved auth mode + two-axis policy matrix by REUSING
 //                   core/policy's resolvePolicy; doctor never re-derives the matrix.
 //   • network     — optional single connectivity GET (`--connect`, off by default)
-//                   through the injected http callable; no ambient network access.
+//                   through the injected http callable; no ambient network access. It also
+//                   prints the X API version the response names (DRIFT-8).
 //
 // Diagnostics are human-readable lines on STDOUT (docs/05 §8.9); the exit code is 0 when
 // healthy and 1 when any check fails — warnings never flip the exit code. Secrets are
@@ -26,6 +27,7 @@
 
 import path from 'node:path';
 
+import { CHECKED_API_VERSION, isNewerApiVersion, parseApiVersion } from '../api/http.js';
 import { parseConfig } from '../core/config.js';
 import type { Config, ConfigRuntime } from '../core/config.js';
 import { XError } from '../core/errors.js';
@@ -52,8 +54,11 @@ export interface DoctorFs {
   readFile(p: string): Promise<string>;
 }
 
-/** Minimal HTTP seam for the optional connectivity probe: one GET, resolves the status. */
-export type DoctorHttpGet = (url: string) => Promise<{ readonly status: number }>;
+/** Minimal HTTP seam for the optional connectivity probe: one GET, resolves the status and
+ * the raw `api-version` response header (`null`/absent when the server sent none). */
+export type DoctorHttpGet = (
+  url: string,
+) => Promise<{ readonly status: number; readonly apiVersion?: string | null }>;
 
 /** Line writer; the integrator appends the newline (`(l) => process.stdout.write(l + '\n')`). */
 export type LineWriter = (line: string) => void;
@@ -477,6 +482,7 @@ async function checkConnectivity(deps: DoctorDeps, config: Config, report: Repor
       'connectivity',
       `GET ${url} → HTTP ${res.status} (${deps.clock.now() - started} ms)`,
     );
+    reportApiVersion(res.apiVersion, report);
   } catch (err) {
     report(
       'fail',
@@ -485,6 +491,27 @@ async function checkConnectivity(deps: DoctorDeps, config: Config, report: Repor
         (config.envProxy === undefined
           ? '(the server ignores proxy environment variables, CFG-7)'
           : `(Node env proxying is on, so requests go through ${config.envProxy.variable} — check that proxy too, CFG-7)`),
+    );
+  }
+}
+
+/** DRIFT-8: the API version the probe's response named — informative, never a failing check. */
+function reportApiVersion(raw: string | null | undefined, report: Report): void {
+  const seen = parseApiVersion(raw);
+  if (seen === undefined) {
+    report('note', 'api version', 'the response named no valid api-version');
+  } else if (isNewerApiVersion(seen)) {
+    report(
+      'warn',
+      'api version',
+      `X served API version ${seen}, newer than ${CHECKED_API_VERSION}, which this release was ` +
+        'checked against — responses may have changed; look for a newer x-mcp-ai release',
+    );
+  } else {
+    report(
+      'ok',
+      'api version',
+      `${seen} (this release was checked against ${CHECKED_API_VERSION})`,
     );
   }
 }

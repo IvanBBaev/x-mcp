@@ -92,6 +92,35 @@ test('LOG-7: at debug the line adds attempt, bucket, request id and rate-limit s
   await http.close();
 });
 
+test('LOG-12: the debug line names the API version that served the request; a malformed one is dropped', async () => {
+  const cases: [string, string | undefined][] = [
+    ['2.175', '2.175'],
+    ['2.175; fake-injected-text', undefined],
+    ['2', undefined],
+    ['9'.repeat(5_000), undefined],
+  ];
+  for (const [header, expected] of cases) {
+    const { http, client, lines, records } = harness('debug');
+    http.pool
+      .intercept({ path: '/2/users/me', method: 'GET' })
+      .reply(200, { data: { id: '1' } }, { headers: { 'api-version': header } });
+    await client.send({ method: 'GET', path: '/2/users/me' });
+    assert.equal(records()[0]?.api_version, expected);
+    assert.ok(!(lines[0] ?? '').includes('injected'));
+    await http.close();
+  }
+});
+
+test('LOG-12: at info the line keeps its four fields', async () => {
+  const { http, client, records } = harness('info');
+  http.pool
+    .intercept({ path: '/2/users/me', method: 'GET' })
+    .reply(200, { data: { id: '1' } }, { headers: { 'api-version': '2.175' } });
+  await client.send({ method: 'GET', path: '/2/users/me' });
+  assert.ok(!('api_version' in (records()[0] ?? {})));
+  await http.close();
+});
+
 test('LOG-7: a retried GET logs each attempt; the first says why it is retried (debug)', async () => {
   const { http, client, records } = harness('debug');
   http.pool.intercept({ path: '/2/users/me', method: 'GET' }).reply(503, 'upstream says Fake Text');

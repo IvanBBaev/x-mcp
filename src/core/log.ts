@@ -325,6 +325,8 @@ export interface RequestRecord {
   readonly bucket?: string;
   /** X's `x-request-id`, already validated to its documented 16-hex shape. */
   readonly requestId?: string;
+  /** X's `api-version` response header (`<major>.<minor>`); any other shape is not logged. */
+  readonly apiVersion?: string;
   readonly rateLimitLimit?: number;
   readonly rateLimitRemaining?: number;
   /** The window reset as epoch seconds, as X reports it. */
@@ -337,6 +339,7 @@ export interface RequestRecord {
 export const REQUEST_LOG_MSG = 'X API request';
 
 const OAUTH_CODE_RE = /^[a-zA-Z0-9_.-]{1,40}$/;
+const API_VERSION_RE = /^\d{1,3}\.\d{1,6}$/;
 
 /**
  * Severity of a request line: a 2xx and a cancellation (the host withdrew the call — not a
@@ -369,6 +372,10 @@ export function requestFields(record: RequestRecord, threshold: LogLevel): LogFi
     max_attempts: record.maxAttempts,
     bucket: record.bucket,
     request_id: record.requestId,
+    api_version:
+      record.apiVersion !== undefined && API_VERSION_RE.test(record.apiVersion)
+        ? record.apiVersion
+        : undefined,
     rate_limit_limit: record.rateLimitLimit,
     rate_limit_remaining: record.rateLimitRemaining,
     rate_limit_reset: record.rateLimitReset,

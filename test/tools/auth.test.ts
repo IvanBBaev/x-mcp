@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { createAuthTools } from '../../src/tools/auth.js';
 import type { AuthSessionInfo, AuthToolDeps } from '../../src/tools/auth.js';
 import type { AnyToolDef, EndpointInvoker, ToolContext } from '../../src/core/tooldef.js';
+import { createRateLimitTracker } from '../../src/api/ratelimit.js';
 import type { RateLimitStatus, RateLimitTracker } from '../../src/api/ratelimit.js';
 import { createHttpClient } from '../../src/api/http.js';
 
@@ -27,6 +28,7 @@ interface AuthStatusData {
   readonly availability: readonly string[];
   readonly policy: { readonly preset: string; readonly cells: Record<string, boolean> };
   readonly me?: { readonly id: string; readonly handle?: string };
+  readonly api_version?: string;
   readonly note?: string;
 }
 
@@ -38,10 +40,14 @@ function getTool(tools: readonly AnyToolDef[], name: string): AnyToolDef {
 }
 
 /** A fake `AuthSessionProvider` returning a fixed snapshot. */
-function fakeDeps(info: AuthSessionInfo, status: RateLimitStatus): AuthToolDeps {
+function fakeDeps(
+  info: AuthSessionInfo,
+  status: RateLimitStatus,
+  apiVersion?: string,
+): AuthToolDeps {
   return {
     session: { snapshot: () => info },
-    rateLimit: { status: () => status },
+    rateLimit: { status: () => status, apiVersion: () => apiVersion },
   };
 }
 
@@ -108,6 +114,59 @@ test('x_auth_status (user mode) surfaces the session and enriches the handle via
   assert.equal(result.summary, 'auth: user @me_handle');
 
   mock.assertDone();
+  await mock.close();
+});
+
+const APP_ONLY_INFO: AuthSessionInfo = {
+  authMode: 'app-only',
+  scopes: [],
+  availability: ['app+user'],
+  policy: { preset: 'read-only', cells: { 'read:account': true } },
+  tokenStore: 'env',
+};
+
+async function appOnlyReport(apiVersion?: string): Promise<AuthStatusData> {
+  const tools = createAuthTools(fakeDeps(APP_ONLY_INFO, SAMPLE_RATE_LIMIT, apiVersion));
+  const ctx: ToolContext = { ports: makePorts(), http: NO_HTTP };
+  return (await getTool(tools, 'x_auth_status').handler({}, ctx)).data as AuthStatusData;
+}
+
+test('DRIFT-8: x_auth_status reports the last seen API version and warns only when it is newer', async () => {
+  const none = await appOnlyReport();
+  assert.ok(!('api_version' in none));
+
+  for (const known of ['2.175', '2.99', '1.999']) {
+    const data = await appOnlyReport(known);
+    assert.equal(data.api_version, known);
+    assert.equal(data.note, none.note);
+  }
+
+  const newer = await appOnlyReport('2.176');
+  assert.equal(newer.api_version, '2.176');
+  // The warning is added to the AUTH-15 note, not written over it.
+  assert.ok(newer.note?.startsWith(`${none.note ?? ''} Warning: `));
+  assert.match(newer.note ?? '', /API version 2\.176; .* checked against 2\.175/);
+});
+
+test("DRIFT-8: the status call's own /2/users/me response already counts as seen", async () => {
+  const info: AuthSessionInfo = { ...APP_ONLY_INFO, authMode: 'user', me: { id: '9' } };
+  const tracker = createRateLimitTracker({ now: () => 0 });
+  const tools = createAuthTools({ session: { snapshot: () => info }, rateLimit: tracker });
+  const mock = mockHttp();
+  mock.pool
+    .intercept({ path: /^\/2\/users\/me/, method: 'GET' })
+    .reply(200, loadFixture<object>('auth/me.json'), { headers: { 'api-version': '2.180' } });
+  const http = createHttpClient({
+    sleep: fakeSleep().fn,
+    random: fakeRandom(),
+    dispatcher: mock.dispatcher,
+    onResponse: (status, headers) => tracker.record('users#user', headers, status),
+  });
+
+  const result = await getTool(tools, 'x_auth_status').handler({}, { ports: makePorts(), http });
+  const data = result.data as AuthStatusData;
+  assert.equal(data.api_version, '2.180');
+  assert.match(data.note ?? '', /^Warning: X served API version 2\.180/);
   await mock.close();
 });
 
@@ -351,7 +410,10 @@ test('F-4a: a handle fetched once is cached — the next call is local and sends
 
 // Statically pins the INT-6 dependency contract the integrator (T-130) must satisfy.
 test('AuthToolDeps shape is the INT-6 seam createAuthTools consumes', () => {
-  const tracker: Pick<RateLimitTracker, 'status'> = { status: () => SAMPLE_RATE_LIMIT };
+  const tracker: Pick<RateLimitTracker, 'status' | 'apiVersion'> = {
+    status: () => SAMPLE_RATE_LIMIT,
+    apiVersion: () => undefined,
+  };
   const deps: AuthToolDeps = {
     session: {
       snapshot: (): AuthSessionInfo => ({

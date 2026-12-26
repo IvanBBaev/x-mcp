@@ -652,7 +652,7 @@ context, at the cost of the self-documenting "(disabled by policy …)" annotati
 ([04-security.md](04-security.md) §6). At the default `info` every X HTTP request writes one
 line — method, route template (`/2/users/by/username/:username`), status, milliseconds — plus
 the startup notices; `error` keeps only failed requests; `debug` adds the attempt number,
-rate-limit bucket, X's request id and the `x-rate-limit-*` numbers; `silent` writes no
+rate-limit bucket, X's request id, the API version X served and the `x-rate-limit-*` numbers; `silent` writes no
 request lines or notices. Two things are written at every level: the `fatal:` startup line and
 the startup security warnings (a token or profiles file other users can read, a non-default
 base URL, an untrusted proxy). No level ever logs a query string, a body, a header, a token,
@@ -672,7 +672,7 @@ requests the same way.
 |---|---|
 | `serve` *(default)* | Start the MCP server over stdio. No subcommand also serves. |
 | `authorize [--manual] [--port <port>]` | One-time OAuth 2.0 PKCE flow; writes the token file. |
-| `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix. `--connect` adds one unauthenticated `GET /2/openapi.json`. Exit 1 on any failing check. |
+| `doctor [--connect]` | Print resolved config, path/permission checks and the policy matrix. `--connect` adds one unauthenticated `GET /2/openapi.json` and prints the X API version it reports. Exit 1 on any failing check. |
 | `revoke` | Revoke the stored refresh and access tokens at X (`POST /2/oauth2/revoke`), then delete them from the token file or keychain entry the server reads. Exit 1 if any step failed. |
 | `init [--client <name>] [--dry-run] [--yes]` | Add the server to one MCP client's config, then run `doctor` and offer `authorize` ([§2](#guided-setup)). Exit 1 on a refusal or a failed step. |
 | `spend [--json]` | Print the persisted spend ledger's day and month totals and, when `X_MCP_AUDIT_FILE` is set, the audited write calls. No X call, no write. Exit 1 if a file could not be read. |

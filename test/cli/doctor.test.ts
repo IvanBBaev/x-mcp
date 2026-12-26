@@ -479,6 +479,27 @@ test('--connect performs exactly one GET through the injected http callable', as
   );
 });
 
+test('DRIFT-8: --connect prints the API version X served; newer or missing never fails the run', async () => {
+  const run = async (apiVersion?: string | null): Promise<string> => {
+    const f = makeDeps({
+      env: HEALTHY_ENV,
+      files: HEALTHY_FILES,
+      http: () =>
+        Promise.resolve({ status: 200, ...(apiVersion !== undefined ? { apiVersion } : {}) }),
+    });
+    assert.equal(await createDoctorCli(f.deps)(['--connect']), 0);
+    return f.stdout();
+  };
+  assert.match(await run('2.175'), /\[ok\]\s+api version: 2\.175 \(/);
+  assert.match(await run('2.176'), /\[warn\]\s+api version: X served API version 2\.176, newer/);
+  for (const absent of [undefined, null]) {
+    assert.match(await run(absent), /\[note\]\s+api version: the response named no valid/);
+  }
+  const hostile = await run('\u001b[2Jfake terminal text');
+  assert.match(hostile, /\[note\]\s+api version: the response named no valid/);
+  assert.ok(!hostile.includes('fake terminal text'));
+});
+
 test('--connect network failure exits 1 with a network-flavored remediation', async () => {
   const f = makeDeps({
     env: HEALTHY_ENV,

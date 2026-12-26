@@ -92,6 +92,9 @@
               },
               "required": ["id"]
             },
+            "api_version": {
+              "type": "string"
+            },
             "note": {
               "type": "string"
             }

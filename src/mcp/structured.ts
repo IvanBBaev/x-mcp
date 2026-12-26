@@ -294,6 +294,7 @@ const AUTH_STATUS_DATA: SchemaNode = {
       required: ['preset', 'cells'],
     },
     me: { type: 'object', properties: { id: STR, handle: STR }, required: ['id'] },
+    api_version: STR,
     note: STR,
   },
   required: ['auth_mode', 'scopes', 'availability', 'policy'],

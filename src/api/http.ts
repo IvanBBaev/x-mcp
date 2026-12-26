@@ -22,13 +22,40 @@
 // Every error derived from a response carries X's `x-request-id` as `data.request_id`
 // (changelog 2026-12-01) when the header is a well-formed 16-hex-character id. The optional
 // `requestLog` seam writes one stderr line per attempt through core/log (docs/04 §6): the
-// route template, status and latency, never the query, a body, a header or a token.
+// route template, status and latency, never the query, a body or a token, and from the headers
+// only validated values: the request id, the `x-rate-limit-*` numbers and `api-version`.
 
 import type { Logger, RequestOutcome, RetryReason } from '../core/log.js';
 import type { Clock, Dispatcher, Random, Sleep } from '../core/ports.js';
 import type { EndpointInvoker, XApiRequest } from '../core/tooldef.js';
 import { isCredentialEgressHost } from '../core/egress.js';
 import { XError, apiError, markUnansweredAttempt, networkError } from '../core/errors.js';
+
+/**
+ * The X API minor version the offline fixtures and request contracts were checked against: the
+ * `version` of test/schema/x-openapi-extract.json (a test keeps the two equal). It is compared
+ * with what X reports; it is never sent, and no version is requested or pinned.
+ */
+export const CHECKED_API_VERSION = '2.175';
+
+const API_VERSION_RE = /^\d{1,3}\.\d{1,6}$/;
+
+/**
+ * The `<major>.<minor>` an `api-version` response header reports, or `undefined` when it is
+ * absent or anything else. The value comes from the network and ends up in log lines, tool
+ * results and terminal output, so only this short numeric shape passes (DRIFT-8).
+ */
+export function parseApiVersion(raw: string | null | undefined): string | undefined {
+  const value = raw?.trim();
+  return value !== undefined && API_VERSION_RE.test(value) ? value : undefined;
+}
+
+/** Whether `seen` is newer than `checked`, compared as numbers (2.1000 > 2.175 > 2.99). */
+export function isNewerApiVersion(seen: string, checked: string = CHECKED_API_VERSION): boolean {
+  const [seenMajor = 0, seenMinor = 0] = seen.split('.').map(Number);
+  const [checkedMajor = 0, checkedMinor = 0] = checked.split('.').map(Number);
+  return seenMajor === checkedMajor ? seenMinor > checkedMinor : seenMajor > checkedMajor;
+}
 
 /** The X API v2 origin. Matches the frozen test contract (test/helpers/http.ts). */
 export const DEFAULT_API_BASE_URL = 'https://api.x.com';
@@ -392,7 +419,7 @@ export function createHttpClient(config: HttpClientConfig): EndpointInvoker {
         attempt,
         maxAttempts,
         ...(log.bucket !== undefined ? { bucket: log.bucket } : {}),
-        ...(headers !== undefined ? rateLimitDetail(headers) : {}),
+        ...(headers !== undefined ? headerDetail(headers) : {}),
         ...(end.retry !== undefined ? { retry: end.retry } : {}),
         ...(end.waitMs !== undefined ? { waitMs: end.waitMs } : {}),
       });
@@ -589,21 +616,25 @@ function headerInt(headers: Headers, name: string): number | undefined {
 }
 
 /**
- * The `debug` detail a response contributes to its log line: X's request id (16 hex only)
- * and the window's `x-rate-limit-*` numbers. Nothing else from the headers is read.
+ * The `debug` detail a response contributes to its log line: X's request id (16 hex only),
+ * the API version that served it and the window's `x-rate-limit-*` numbers. Nothing else from
+ * the headers is read.
  */
-function rateLimitDetail(headers: Headers): {
+function headerDetail(headers: Headers): {
   requestId?: string;
+  apiVersion?: string;
   rateLimitLimit?: number;
   rateLimitRemaining?: number;
   rateLimitReset?: number;
 } {
   const id = headers.get('x-request-id')?.trim();
+  const apiVersion = parseApiVersion(headers.get('api-version'));
   const limit = headerInt(headers, 'x-rate-limit-limit');
   const remaining = headerInt(headers, 'x-rate-limit-remaining');
   const reset = headerInt(headers, 'x-rate-limit-reset');
   return {
     ...(id !== undefined && REQUEST_ID.test(id) ? { requestId: id } : {}),
+    ...(apiVersion !== undefined ? { apiVersion } : {}),
     ...(limit !== undefined ? { rateLimitLimit: limit } : {}),
     ...(remaining !== undefined ? { rateLimitRemaining: remaining } : {}),
     ...(reset !== undefined ? { rateLimitReset: reset } : {}),

@@ -26,7 +26,7 @@ in the fixed key order `{"ts": "<ISO-8601>", "level": "…", "msg": "<text>", �
 
 `X_MCP_LOG_LEVEL` filters them: `silent` nothing, `error` only failed requests (and the
 write-audit failure), `info` (default) adds notices and successful requests, `debug` adds the
-attempt number, rate-limit bucket, X's `request_id` and the `x-rate-limit-*` numbers to each
+attempt number, rate-limit bucket, X's `request_id`, the `api_version` X served and the `x-rate-limit-*` numbers to each
 request line — the first thing to turn on when a call is slow or rate-limited. Startup security
 warnings (file permissions, base URL, proxy) are written at every level, `silent` included.
 **stdout is JSON-RPC only** — if you see anything else there, something in your wrapper is
@@ -127,7 +127,10 @@ What it checks:
 It then prints the resolved auth mode, masked credentials, base URL, policy preset, allowed
 cells, and the denied cells with their fate (annotated vs hidden). `--connect` adds one
 unauthenticated `GET <base-url>/2/openapi.json` to prove DNS/TLS/HTTP reachability — no
-credentials, no billing.
+credentials, no billing. It also prints the X API version the response names. A `[warn]` there
+(and the same warning in the `note` of `x_auth_status`) means X serves a newer minor version than
+this release was checked against. Nothing is blocked; look for a newer `x-mcp-ai` release if
+results look wrong.
 
 ## 4. Authentication and refresh
 

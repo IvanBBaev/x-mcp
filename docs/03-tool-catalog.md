@@ -159,7 +159,7 @@ Every catalogued tool is registered.
 
 | Tool | Class | Availability | Cost | Phase | What it does |
 |---|---|---|---|---|---|
-| `x_auth_status` | read:account | app+user | local | P1 | X (Twitter): active profile, auth mode, authenticated user (`me`), granted scopes, detected availability, resolved policy matrix. Degraded shape under app-only auth (corner case AUTH-15). Priced `r:user` only when a user-mode session must fetch its handle via `GET /2/users/me` (once per process; the handle is then cached); every other path is `local` |
+| `x_auth_status` | read:account | app+user | local | P1 | X (Twitter): active profile, auth mode, authenticated user (`me`), granted scopes, detected availability, resolved policy matrix. Degraded shape under app-only auth (corner case AUTH-15). `api_version` is the last X API version seen in a response, with a warning in `note` when it is newer than the checked one (DRIFT-8). Priced `r:user` only when a user-mode session must fetch its handle via `GET /2/users/me` (once per process; the handle is then cached); every other path is `local` |
 | `x_rate_limit_status` | read:account | app+user | local | P1 | X (Twitter): known per-endpoint rate-limit table (limit / remaining / reset) |
 
 ## usage — platform consumption & spend

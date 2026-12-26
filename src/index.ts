@@ -329,7 +329,7 @@ async function runDoctor(rest: readonly string[]): Promise<number> {
     },
     http: async (url) => {
       const response = await fetch(url);
-      return { status: response.status };
+      return { status: response.status, apiVersion: response.headers.get('api-version') };
     },
     stdout: writeLine(process.stdout),
     stderr: writeLine(process.stderr),

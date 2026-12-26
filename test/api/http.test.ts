@@ -10,14 +10,19 @@
 //   MCP-7   — host cancellation before AND during the response; a cancelled write is POST-4-ambiguous
 //   RATE-1/2/4 — the onResponse seam (T-320 F6): every response, once per attempt, before any decision
 //   RATE-5  — a GET 429 whose reset is ≤ 5 s away waits it out and retries once; writes never
+//   DRIFT-8 — the api-version header: strict parsing, numeric comparison, nothing requested
 //   x-request-id — errors carry X's correlation id as data.request_id (changelog 2026-12-01)
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { XError, hadUnansweredAttempt } from '../../src/core/errors.js';
 import {
+  CHECKED_API_VERSION,
   createHttpClient,
+  isNewerApiVersion,
+  parseApiVersion,
   shouldAttachAuth,
   DEFAULT_API_BASE_URL,
   RATE_LIMIT_RETRY_MAX_MS,
@@ -1358,5 +1363,45 @@ test('x-request-id: a success result is returned untouched — no request_id is 
   assert.deepEqual(body, payload);
   assert.doesNotMatch(JSON.stringify(body), new RegExp(REQUEST_ID));
   http.assertDone();
+  await http.close();
+});
+
+// --- DRIFT-8: the API version that served a response ---------------------------------------
+
+test('DRIFT-8: CHECKED_API_VERSION is the version of the committed OpenAPI extract', () => {
+  const file = new URL('../../../test/schema/x-openapi-extract.json', import.meta.url);
+  const extract = JSON.parse(readFileSync(file, 'utf8')) as { version: string };
+  assert.equal(CHECKED_API_VERSION, extract.version);
+});
+
+test('DRIFT-8: only a short <major>.<minor> is accepted from the header', () => {
+  assert.equal(parseApiVersion('2.175'), '2.175');
+  assert.equal(parseApiVersion(' 2.175 '), '2.175');
+  for (const bad of [null, undefined, '', '2', '2.', '.1', '2.1.3', '-2.1', '2.1\n3', 'v2.175']) {
+    assert.equal(parseApiVersion(bad), undefined);
+  }
+  assert.equal(parseApiVersion(`2.${'1'.repeat(7)}`), undefined);
+});
+
+test('DRIFT-8: versions compare as numbers, not as text', () => {
+  assert.equal(isNewerApiVersion('2.176', '2.175'), true);
+  assert.equal(isNewerApiVersion('2.1000', '2.175'), true);
+  assert.equal(isNewerApiVersion('3.0', '2.175'), true);
+  assert.equal(isNewerApiVersion('2.175', '2.175'), false);
+  assert.equal(isNewerApiVersion('2.99', '2.175'), false);
+  assert.equal(isNewerApiVersion('1.999', '2.175'), false);
+});
+
+test('DRIFT-8: no request names an API version', async () => {
+  const http = mockHttp();
+  let sent: unknown;
+  http.pool.intercept({ path: '/2/users/me', method: 'GET' }).reply(200, (opts) => {
+    sent = opts.headers;
+    return { data: { id: '1' } };
+  });
+  await makeClient(http).client.send({ method: 'GET', path: '/2/users/me' });
+  assert.notEqual(sent, undefined);
+  assert.equal(headerValue(sent, 'x-api-minor-version'), undefined);
+  assert.equal(headerValue(sent, 'api-version'), undefined);
   await http.close();
 });

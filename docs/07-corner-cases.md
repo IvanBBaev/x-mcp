@@ -874,6 +874,15 @@ credits, not tiers, for post-2026-02-06 developers.)*
   (`tweet.fields`, `note_tweet`, `referenced_tweets`, …) are an allowlist with a reason each;
   an entry no request needs any more fails, so the list shrinks when a name is changed.
 
+- **DRIFT-8 — The live API minor version is visible** `P2` `[Q50]`
+  X names the version that served a response in its `api-version` header
+  (<https://docs.x.com/x-api/fundamentals/versioning>). The last one seen is `api_version` in
+  `x_auth_status`, and `doctor --connect` prints the one its probe got. A version newer than the
+  one the fixtures were checked against (2.175, equal to the version of the committed OpenAPI
+  extract) adds a warning to `note` and a `[warn]` line; it never fails a call or the run.
+  Versions compare as numbers. The header is untrusted: anything but a short `<major>.<minor>`
+  counts as absent. The server requests and pins no version.
+
 ## 17. BKF — Bookmark folders *(Q10, Phase 4)*
 
 Platform fact-check 2026-11-20 (docs.x.com `get-bookmark-folders`, `get-bookmarks-by-folder-id`
@@ -1497,7 +1506,7 @@ read-only report over the Q15 ledger and the Q16 audit file; it never calls X.
   one newline, with `ts` from the injected clock. A request line at `info` carries exactly
   `method`, `path`, `status` (`null` without a response) and `ms`; a failure adds `outcome`,
   the sanitized error fields and the token endpoint's sanitized `oauth_error`; `debug` adds
-  `attempt`, `max_attempts`, `bucket`, `request_id`, `rate_limit_limit`/`_remaining`/`_reset`
+  `attempt`, `max_attempts`, `bucket`, `request_id`, `api_version`, `rate_limit_limit`/`_remaining`/`_reset`
   and, on a retried attempt, `retry` and `wait_ms`. Reserved or malformed field keys are
   dropped; a string field is cut at 2,000 characters.
 
@@ -1556,6 +1565,11 @@ read-only report over the Q15 ledger and the Q16 audit file; it never calls X.
   and `spend` do the same for the profiles file. Every other notice, such as an unknown
   variable, follows the threshold. A finding is still printed once, not repeated by the token
   store, and is still redacted.
+
+- **LOG-12 — The debug line names the API version** `P3` `[Q50]`
+  At `debug` a request line carries `api_version`, the response's `api-version` header, when it
+  is a short `<major>.<minor>`; any other value is dropped (DRIFT-8). The `info` line keeps
+  exactly the fields of LOG-2.
 
 ## 27. SIGNIN — In-session sign-in *(Q23, Phase 4)*
 

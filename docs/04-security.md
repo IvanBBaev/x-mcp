@@ -393,7 +393,8 @@ result — then states plainly what these controls do **not** do.
   (`http_error`, `redirect`, `network`, `timeout`, `oversize`, `invalid_body`, `cancelled`), the
   sanitized error (`error_kind` / `error_name` / `error_code`) and, from the token endpoint, the
   sanitized `oauth_error` code. `debug` adds `attempt`, `max_attempts`, `bucket` (the rate-limit
-  key), `request_id` (X's 16-hex `x-request-id`), `rate_limit_limit` / `_remaining` / `_reset`,
+  key), `request_id` (X's 16-hex `x-request-id`), `api_version` (X's `api-version`, only as
+  `<major>.<minor>`), `rate_limit_limit` / `_remaining` / `_reset`,
   and `retry` / `wait_ms` on an attempt that is retried. A 2xx and a cancellation are `info`
   lines; every other outcome is an `error` line. The `doctor --connect` probe reports through
   its own output, not the log layer.

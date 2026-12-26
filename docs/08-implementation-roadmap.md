@@ -221,6 +221,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > Exclude flags on `x_timeline_home` (2026-12-26, Q47): no new tool, +123 B (**75,839 B**);
 > model-visible +123 B (**41,317 B** of 44,000 B).
+>
+> `api_version` in `x_auth_status` (2026-12-26, Q50): no tool or parameter change, +32 B
+> (**75,871 B**); model-visible +0 B.
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -453,6 +456,14 @@ checked 2026-12-26) declares on `GET /2/users/{id}/timelines/reverse_chronologic
 them the request is byte-identical to before. Not live-probed. docs/07 PAGE-6. `tools/list`
 +123 B, to **75,839 B**; model-visible +123 B, to **41,317 B**.
 
+**API version of the responses shipped 2026-12-26 (queue Q50):** X names the version that
+served a response in the `api-version` header (fact-checked 2026-12-26:
+<https://docs.x.com/x-api/fundamentals/versioning> and the OpenAPI document, 2.175). It is
+`api_version` in `x_auth_status` and on the `debug` request line, and `doctor --connect`
+prints it. A version newer than the checked one (`CHECKED_API_VERSION`, held to the committed
+OpenAPI extract by a test) is a warning, never a failure. Cases: DRIFT-8, LOG-12. No version is
+requested or pinned; that is an owner decision. `tools/list` +32 B, 49 tools.
+
 ---
 
 ## Open work as of 2026-12-24
@@ -521,7 +532,7 @@ Order: the Q33 fixes should reach the commit that is tagged 0.9.0.
 | npm trusted publisher, then the `v0.9.0` tag | 0.9.0 on npm and the registry; the `.mcpb` bundle on a release for the first time |
 | H2 live session with the one-off probes (docs/14 §7, Q32, Q51), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of DRIFT-7, write confirmation and sign-in seen in a client; then H4 can start |
 | [decisions/0003](decisions/0003-streamable-http-transport.md) (HTTP transport): accept the recommendation to defer, or name a use case | Closes the open record |
-| Context budget: what to spend the 4,284 B on that are free after Q46 | A credit balance in `x_usage_get` (`GET /2/usage/credits`), or trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces |
+| Context budget: what to spend the 4,129 B on that are free after Q50 | A credit balance in `x_usage_get` (`GET /2/usage/credits`), or trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces |
 | Repository settings: Dependabot alerts and security updates; a ruleset for `v*` tags and against force-pushes on `main` | Advisories for development dependencies; a publish can start only from an owner's tag |
 | Housekeeping: GitHub milestones for Phases 1 and 2 are still open; stale branches of closed pull requests | — |
 
@@ -569,7 +580,8 @@ above; this is the single list to walk before tagging:
       and the `x_user_search` `query` cap (2026-12-22) +15 B (77,030 B); Q20 then
       added 429 B, Q21 253 B and Q39 128 B (77,840 B);
       the Q43 trims took off 2,604 B (75,236 B), Q46 added 480 B (75,716 B)
-      and Q47 123 B: **75,839 B** (5.2% headroom).
+      and Q47 123 B: 75,839 B.
+      Q50 then added 32 B: **75,871 B** (5.2% headroom).
       From Q13 (2026-11-21) the same gate also caps the model-visible sub-measure at
       44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, 40,930 B after Q20, Q21 and Q39, 41,194 B after Q46, now **41,317 B / 44,000 B** after Q47; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
       baseline (49); see the Phase 4 note.*

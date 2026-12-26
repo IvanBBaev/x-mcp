@@ -361,6 +361,7 @@ test('REND-11/AUTH-15: the degraded app-only auth report conforms to x_auth_stat
       scopes: [],
       availability: ['app+user', 'app-only'],
       policy: { preset: 'read-only', cells: { 'read:content': true, 'write:content': false } },
+      api_version: '2.175',
       note: 'app-only: user-context tools are unavailable',
     },
     'auth: app-only',

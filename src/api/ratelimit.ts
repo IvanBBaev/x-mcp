@@ -31,10 +31,15 @@
 // in api/http (T-114); this module only supplies the reset delay it needs via `retryDelayMs`,
 // wired per bucket in mcp/compose as the client's `rateLimitRetryDelay` seam.
 //
+// It also keeps the last `api-version` a response reported (DRIFT-8): the tracker already sees
+// every response's headers, and `x_auth_status` reads the value back. It plays no part in rate
+// limiting and is not in the `status()` table.
+//
 // Pure in-process state. Time comes ONLY from the injected `Clock` — never `Date.now()`.
 
 import type { Clock } from '../core/ports.js';
 import { rateLimitError, type XError } from '../core/errors.js';
+import { parseApiVersion } from './http.js';
 
 /** Skew allowance for reset comparisons: a window is treated as renewed once `reset − 5 s`
  * has passed (RATE-3), absorbing small clock disagreement with X. */
@@ -49,6 +54,7 @@ const H_APP_LIMIT = 'x-app-limit-24hour-limit';
 const H_APP_REMAINING = 'x-app-limit-24hour-remaining';
 const H_APP_RESET = 'x-app-limit-24hour-reset';
 const H_RETRY_AFTER = 'retry-after';
+const H_API_VERSION = 'api-version';
 
 /** OAuth context a bucket is tracked under. The same endpoint has independent limits per
  * context (RATE-1). */
@@ -118,6 +124,12 @@ export interface RateLimitTracker {
   retryDelayMs(key: string): number | null;
   /** Snapshot of the whole table for the `x_rate_limit_status` tool (T-120). */
   status(): RateLimitStatus;
+  /**
+   * The `<major>.<minor>` of the most recent response that carried a well-formed
+   * `api-version` header, or `undefined` before the first one. A response without the header
+   * (or with a malformed one) keeps the earlier value.
+   */
+  apiVersion(): string | undefined;
 }
 
 /**
@@ -216,10 +228,12 @@ function blockedMessage(kind: WindowKind): string {
 
 export function createRateLimitTracker(clock: Clock): RateLimitTracker {
   const buckets = new Map<string, Bucket>();
+  let lastApiVersion: string | undefined;
 
   const record: RateLimitTracker['record'] = (key, headers, status) => {
     const get = toLookup(headers);
     const now = clock.now();
+    lastApiVersion = parseApiVersion(get(H_API_VERSION)) ?? lastApiVersion;
 
     let standard = parseWindow(get, H_LIMIT, H_REMAINING, H_RESET);
     const retryAfterSec = readInt(get, H_RETRY_AFTER);
@@ -314,5 +328,5 @@ export function createRateLimitTracker(clock: Clock): RateLimitTracker {
     return { buckets: bucketList };
   };
 
-  return { record, preflight, retryDelayMs, status };
+  return { record, preflight, retryDelayMs, status, apiVersion: () => lastApiVersion };
 }

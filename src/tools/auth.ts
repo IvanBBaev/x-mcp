@@ -10,12 +10,15 @@
 //
 // `x_auth_status` degrades under app-only auth (AUTH-15): no `me`, scopes may be empty, and
 // a `note` explains that user-context tools are unavailable — a defined shape, never a 403.
+// It also reports the X API version the last response named, and says so when that is newer
+// than the one this release was checked against (DRIFT-8).
 // `x_rate_limit_status` is pure-local: it dumps the in-process rate-limit table, no API call.
 
 import { z } from 'zod';
 import { defineTool } from '../core/tooldef.js';
 import type { AnyToolDef, ToolContext, ToolOutput } from '../core/tooldef.js';
 import type { RateLimitStatus, RateLimitTracker } from '../api/ratelimit.js';
+import { CHECKED_API_VERSION, isNewerApiVersion } from '../api/http.js';
 import { getMe } from '../api/endpoints/auth.js';
 
 // --- INT-6 dependency seam (wired by the composition root, T-130) ----------------------
@@ -89,17 +92,17 @@ export interface AuthSessionProvider {
 /**
  * Everything the auth tools need beyond the frozen `ToolContext`. The composition root
  * (T-130) builds this once and passes it to {@link createAuthTools}. Only the read side of
- * the rate-limit tracker is needed (`status()`), so a `Pick` keeps the seam minimal — the
- * tools never mutate rate-limit state.
+ * the rate-limit tracker is needed (`status()` and the last seen `apiVersion()`), so a `Pick`
+ * keeps the seam minimal — the tools never mutate rate-limit state.
  */
 export interface AuthToolDeps {
   readonly session: AuthSessionProvider;
-  readonly rateLimit: Pick<RateLimitTracker, 'status'>;
+  readonly rateLimit: Pick<RateLimitTracker, 'status' | 'apiVersion'>;
 }
 
 // --- Handler report shape --------------------------------------------------------------
 
-// Mutable builder for the agent-facing report: optional fields (`me`, `note`) are assigned
+// Mutable builder for the agent-facing report: optional fields (`me`, `api_version`, `note`) are assigned
 // only when present, so the emitted object satisfies exactOptionalPropertyTypes.
 interface AuthStatusReport {
   auth_mode: AuthSessionInfo['authMode'];
@@ -109,6 +112,7 @@ interface AuthStatusReport {
   policy: AuthSessionInfo['policy'];
   base_url_override?: string;
   me?: { id: string; handle?: string };
+  api_version?: string;
   note?: string;
 }
 
@@ -116,6 +120,14 @@ const APP_ONLY_NOTE =
   'Running under app-only authentication: there is no authenticated user, so user-context ' +
   'tools (posting, DMs, home timeline, and private reads such as bookmarks/blocks/mutes) are ' +
   'unavailable. Granted scopes reflect the app context and may be empty.';
+
+/** DRIFT-8: X served a newer minor version than the one this release was checked against. */
+function newerApiNote(seen: string): string {
+  return (
+    `Warning: X served API version ${seen}; this release was checked against ${CHECKED_API_VERSION}. ` +
+    'Responses may have changed; check for a newer x-mcp-ai release if results look wrong.'
+  );
+}
 
 // Both tools take no input; a single strict empty schema is shared.
 const EMPTY_INPUT = z.object({}).strict();
@@ -179,6 +191,15 @@ export function createAuthTools(deps: AuthToolDeps): AnyToolDef[] {
         }
       } else {
         report.note = APP_ONLY_NOTE; // AUTH-15 degraded shape.
+      }
+      // Read after resolveMe, whose own request may be the first to report a version.
+      const seen = deps.rateLimit.apiVersion();
+      if (seen !== undefined) {
+        report.api_version = seen;
+        if (isNewerApiVersion(seen)) {
+          const warning = newerApiNote(seen);
+          report.note = report.note === undefined ? warning : `${report.note} ${warning}`;
+        }
       }
       return { data: report, summary: authSummary(report) };
     },

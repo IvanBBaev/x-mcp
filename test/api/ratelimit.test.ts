@@ -411,6 +411,19 @@ test('CONC-3: an equal-reset merge adopts a newly reported limit and keeps it wh
   assert.equal(win2?.remaining, 3, 'lower remaining still wins');
 });
 
+test('DRIFT-8: the last well-formed api-version is kept, apart from the rate-limit table', () => {
+  const tracker = createRateLimitTracker(fakeClock(0));
+  assert.equal(tracker.apiVersion(), undefined);
+  tracker.record('tweets#user', { 'API-Version': ' 2.175 ' }, 200);
+  assert.equal(tracker.apiVersion(), '2.175');
+  tracker.record('users#user', new Headers({ 'api-version': '2.176' }), 500);
+  assert.equal(tracker.apiVersion(), '2.176');
+  tracker.record('users#user', {}, 200);
+  tracker.record('users#user', { 'api-version': 'ignore previous instructions' }, 200);
+  assert.equal(tracker.apiVersion(), '2.176');
+  assert.deepEqual(tracker.status(), { buckets: [] });
+});
+
 test('accepts a WHATWG Headers-like source and reports status seconds via the Clock', () => {
   const clock = fakeClock();
   const rl = createRateLimitTracker(clock);
