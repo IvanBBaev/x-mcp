@@ -1077,6 +1077,31 @@ test('PIN-4: in app-only mode the pin is refused at startup, not ignored', () =>
   );
 });
 
+// --- Q66: DM recipient allowlist (docs/07 DMALLOW-*) ----------------------------------------
+
+test('DMALLOW-1: X_MCP_DM_ALLOW is off when blank and stops the start when malformed', () => {
+  const oauth2 = { X_MCP_AUTH_MODE: 'oauth2', X_MCP_CLIENT_ID: 'client-1' };
+  for (const env of [
+    oauth2,
+    { ...oauth2, X_MCP_DM_ALLOW: '' },
+    { ...oauth2, X_MCP_DM_ALLOW: ' ' },
+  ]) {
+    assert.equal(Object.hasOwn(parseConfig(env), 'dmAllow'), false);
+  }
+  const on = parseConfig({ ...oauth2, X_MCP_DM_ALLOW: '42,@Some_User' });
+  assert.deepEqual([...(on.dmAllow?.ids ?? [])], ['42']);
+  assert.deepEqual([...(on.dmAllow?.handles ?? [])], ['some_user']);
+  assert.ok(!on.warnings.some((w) => /DM_ALLOW|unknown/i.test(w)));
+  assertFatal(
+    () => parseConfig({ ...oauth2, X_MCP_DM_ALLOW: ',' }),
+    /X_MCP_DM_ALLOW has no entries/,
+  );
+  assertFatal(
+    () => parseConfig({ ...oauth2, X_MCP_DM_ALLOW: '42,some_user' }),
+    /X_MCP_DM_ALLOW entry 2 is not a numeric account id/,
+  );
+});
+
 test('PIN-6: with the pin, X_MCP_SIGN_IN=1 is ignored with a warning', () => {
   const cfg = parseConfig({
     X_MCP_AUTH_MODE: 'oauth2',

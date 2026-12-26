@@ -573,6 +573,32 @@ the model passed — the post text, the DM, the ids:
   ([13 §7.2](13-compatibility.md)). Before relying on it, make one covered call (a DM to
   yourself, say) and check the dialog appears and that declining refuses the call.
 
+**Allowed DM recipients (opt-in).** `X_MCP_DM_ALLOW` lists who may get a DM. It narrows
+`write:dm` (§6.4) and does not grant it. Example: `42,@some_user,42-77,group:900`.
+
+| Entry | Covers a send that names |
+|---|---|
+| `42` | the account by numeric id |
+| `@some_user` (with the `@`) | the account by handle, in any case |
+| `42-77` | that 1:1 conversation, ids in either order |
+| `group:900` | that group conversation |
+
+- **Off unless set.** A blank value is unset. A value without entries, a malformed entry or more
+  than 1000 entries stops the server at startup; the message gives the entry's position.
+- **Nothing is looked up.** The check costs nothing, so it cannot know that `42` and `@some_user`
+  are one account. If the agent uses both forms, list both. The one exception is a handle that
+  an earlier call in the same process already resolved to a listed id.
+- **Prefer ids.** A handle is matched as text, and its owner can change it or lose it to another
+  account.
+- **1:1 conversation ids.** With `X_MCP_EXPECT_USER` set to a numeric id, a listed account also
+  covers its 1:1 conversation with yours. Without it the server does not know which of the two
+  ids is yours, so list the conversation id.
+- **Groups.** Only `group:<conversation id>` covers a group, even if every member is listed. The
+  list does not see who joins the group later.
+- **Refused early.** The call ends as a `policy` error with `check: "dm-allow"`, dry runs
+  included: nothing is sent, charged, counted or asked. The message says which form the list
+  lacks, but not this variable's name, for the reason given in §6.3. DM reads are not affected.
+
 ## 6. Env recipes
 
 The full variable table is in the [README](../README.md#environment-variables); docs/02 §4
@@ -665,7 +691,8 @@ name them:
 Adds the three DM event-lookup tools. `"read:dm,write:dm"` also enables `x_dm_send`
 (4 tools, total 49 callable when combined with `full`). DM tools are `user-only` — they
 need OAuth 2.0 user context, not a bearer token. DM content is private third-party data;
-read [12-privacy.md](12-privacy.md) before enabling this.
+read [12-privacy.md](12-privacy.md) before enabling this. With `write:dm`, limit who can get a
+DM with `X_MCP_DM_ALLOW` (§5).
 
 ### 6.5 Budget and hygiene
 

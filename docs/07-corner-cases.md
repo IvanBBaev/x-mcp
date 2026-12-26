@@ -1973,3 +1973,45 @@ list. No setting and no tool change (0 B `tools/list`).
 - **PAUSE-7 — When a command fails** `P1` `[Q68]`
   Exit 1, and the message says whether writes are paused. `pause` replaces a broken flag, `resume`
   removes it. Both work with an otherwise invalid configuration.
+
+---
+
+## 35. DMALLOW — DM recipient allowlist *(Q66, Phase 4)*
+
+`[Q66]` = the Q66 item. `X_MCP_DM_ALLOW` lists who may get a DM. It is a write check
+(`core/guards/dmallow`, id `dm-allow`) on every `write:dm` tool. It is local and looks nothing up,
+so a recipient passes only when the list proves it in the form the call used. No tool changes (0 B
+`tools/list`).
+
+- **DMALLOW-1 — The setting** `P1` `[Q66]`
+  Comma-separated numeric account ids, `@handles`, 1:1 conversation ids (`42-77`, either order) and
+  `group:<conversation id>`; repeats and empty places are accepted. Blank is unset. No entries, a
+  malformed entry or more than 1000 entries stop the start; the entry is named by position, not
+  repeated.
+
+- **DMALLOW-2 — Same form** `P1` `[Q66]`
+  An id is matched against ids, a handle against handles in any case, with or without `@` or as a
+  profile URL. An all-digit handle never matches the same number as an id.
+
+- **DMALLOW-3 — Handle and id of one account** `P1` `[Q66]`
+  A named handle passes by a listed id only if this process has already resolved it, and the send
+  goes to that id. A named id never passes by a listed handle.
+
+- **DMALLOW-4 — 1:1 conversation** `P1` `[Q66]`
+  Passes by its own id. A listed account covers it only when the account pin (PIN-4) says that the
+  other id is the signed-in account. Listing only the own account is not enough.
+
+- **DMALLOW-5 — Group** `P1` `[Q66]`
+  Passes only as `group:<id>`. The same number listed as an account id does not open it.
+
+- **DMALLOW-6 — Every DM tool** `P1` `[Q66]`
+  The check covers the `write:dm` cell, not a tool name. A tool that names no recipient is refused;
+  with several recipients all must be on the list.
+
+- **DMALLOW-7 — A refusal costs nothing** `P1` `[Q66]`
+  Zero requests, zero charge, no write-rate slot, no confirmation; the audit event is `refused` with
+  `check: "dm-allow"`. A dry run is refused too. The message text and the list are not repeated, and
+  the setting is not named (SEC-F10). A listed recipient is confirmed and sent to as before.
+
+- **DMALLOW-8 — Off, and what it leaves alone** `P1` `[Q66]`
+  Unset: same calls, same `tools/list`. Set: DM reads and `tools/list` do not change.

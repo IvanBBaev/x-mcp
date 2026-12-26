@@ -75,6 +75,7 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 | `X_MCP_WRITE_LIMITS entry "…" is not <scope>=<n>/h or <scope>=<n>/d` (or `scope "…" is not "total" or a write cell`, `must allow a positive whole number of calls`, `sets "…" per … more than once`) | Malformed write caps. | e.g. `total=20/h,write:dm=5/d`. |
 | `X_MCP_CONFIRM_WRITES entry "…" is not "all" or a write cell` (or `is "all" or a list of write cells, not both`) | A read cell, an unknown cell, or `all` mixed with cells. | `all`, or write cells only. |
 | `X_MCP_CONFIRM_FALLBACK: Invalid option: expected one of "refuse"\|"proceed", …` | Typo in the fallback. | `refuse` (default) or `proceed`. |
+| `X_MCP_DM_ALLOW entry <n> is not a numeric account id (42), an @handle with its @, …` (or `has no entries`, `has <n> entries; the most is 1000`) | Malformed list of DM recipients; `<n>` counts the non-empty entries. | e.g. `42,@some_user,42-77,group:900`. A handle needs its `@`, a group its `group:`. |
 | `X_MCP_TIMEOUT_MS must be a positive integer number of milliseconds` | Non-integer or `0`. | e.g. `30000`. |
 | `X_MCP_BASE_URL must use https://` / `host "…" is not *.x.com` | A custom base URL. | Unset it (default `https://api.x.com`), or set `X_MCP_ALLOW_INSECURE_BASE_URL=1` if you genuinely intend a test host. **The flag relaxes the host check only — `https://` stays mandatory no matter what it is set to**, so it will not get you a plain-`http://` endpoint. The name is broader than the behaviour; the behaviour is the conservative one. |
 | `authorize needs an OAuth2 token store` | `authorize` run in `app-only` mode, which has no user token to mint. | Run it with `X_MCP_AUTH_MODE=oauth2`. Either backend works — `authorize` writes to whichever store the same configuration makes the server read from. |
@@ -295,6 +296,12 @@ charged, and reads still work.
 before retrying; `unavailable` — the client does not support form elicitation (use one that
 does, or `X_MCP_CONFIRM_FALLBACK=proceed`); `failed` — the client failed the request.
 Nothing was sent or charged in any case.
+
+**A DM refused with `check: "dm-allow"`:** `X_MCP_DM_ALLOW` is set and does not cover the
+recipient in the form the call used. The server looks nothing up, so an account listed by id is
+refused when the call names its handle, and the other way round. The message says which form is
+missing: add it and restart the server, or have the call use a listed form. See
+[docs/10 §5](10-operator-guide.md).
 
 ## 8. Media upload refusals
 

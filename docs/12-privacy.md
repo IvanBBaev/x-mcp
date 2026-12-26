@@ -131,6 +131,9 @@ that as a deliberate decision with a legal basis, not a convenience toggle.
 | Uploaded media | **No.** Read from `X_MCP_MEDIA_DIR` and streamed to X. | Your files stay yours. |
 | Logs | **No file.** stderr only; the client decides whether to persist its MCP log. | Client-controlled. |
 
+The list of allowed DM recipients (`X_MCP_DM_ALLOW`) stays in the server's environment. It is not
+sent to X, shown to the model, or written to the audit file or the log.
+
 There is no cache, no analytics store and no crash dump. Deleting the token file — and, if
 you used them, the spend ledger, write audit, write counter and pause flag files — returns the
 machine to a clean state.

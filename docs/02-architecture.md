@@ -64,7 +64,8 @@ src/
     sanitize.ts       #   untrusted-content pipeline: zero-width/bidi strip, length caps
     resolve.ts        #   id / @handle / status-URL resolution + per-process cache
     guards/           #   local write checks: guard.ts (contract, runner), index.ts (the list) (Q64),
-                      #   pause.ts (kill switch, Q68)
+                      #   pause.ts (kill switch, Q68),
+                      #   dmallow.ts (X_MCP_DM_ALLOW, Q66)
     accountpin.ts     #   X_MCP_EXPECT_USER: compares the recorded account before a call (Q61)
     paginate.ts       #   pagination contract helper (opaque token round-trip, clamping)
     timebounds.ts     #   start_time/end_time normalization shared by the time-bounded reads
@@ -168,6 +169,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_WRITE_COUNTER_FILE` | resolved (`<config dir>/x-mcp/write-counter.jsonl`) | Path of the append-only write counter; setting it alone counts write calls without a cap |
 | `X_MCP_CONFIRM_WRITES` | — (off) | `all` or comma-separated write cells whose real calls the human confirms over MCP elicitation (form mode) before the charge and the first request; a read or unknown cell is fatal ([07 §24](07-corner-cases.md) CONFIRM-*) |
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | What a covered call does when the client did not declare form elicitation: `refuse` (typed `policy` refusal, fail closed) \| `proceed` (unconfirmed, one stderr warning per process); ignored with a warning when `X_MCP_CONFIRM_WRITES` is unset |
+| `X_MCP_DM_ALLOW` | — (off) | Who may get a DM: comma-separated numeric account ids, `@handles`, 1:1 conversation ids (`42-77`) and `group:<conversation id>`, at most 1000; a malformed value is fatal. A recipient the list does not cover in the form the call uses is a typed `policy` refusal before any request or charge; nothing is looked up ([07 §35](07-corner-cases.md) DMALLOW-*) |
 | `X_MCP_SIGN_IN` | `0` (off) | `1`: a call that needs the user token while none is stored shows X's authorization link over MCP elicitation (URL mode) and waits, before the write confirmation and the charge; ignored with a warning outside `oauth2` mode ([07 §27](07-corner-cases.md) SIGNIN-*) |
 | `X_MCP_EXPECT_USER` | — (off) | The one account this server may act as: a numeric account id or an `@handle`; anything else, or `app-only` mode, is refused at startup. A stored token of another account, or with none recorded, is a typed `auth` refusal before any request or charge; `X_MCP_SIGN_IN` is ignored with a warning ([07 §32](07-corner-cases.md) PIN-*) |
 | `X_MCP_AVAILABILITY` | conservative (none) | Which account-gated surface is reachable; gates only `pilot`/`premium-user`/`enterprise` tool registration (archive & `user_search` are `app+user`, budget-guarded), surfaced in `auth_status`. Value vocabulary is defined by [01](01-api-landscape.md) (WP-0.10) |

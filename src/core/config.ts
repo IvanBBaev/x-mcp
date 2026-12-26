@@ -38,6 +38,8 @@ import { CONFIRM_FALLBACKS, parseConfirmWrites } from './confirm.js';
 import type { ConfirmWritesConfig } from './confirm.js';
 import { CREDENTIAL_DOMAIN, isCredentialEgressHost } from './egress.js';
 import { validationError } from './errors.js';
+import { parseDmAllow } from './guards/dmallow.js';
+import type { DmAllowList } from './guards/dmallow.js';
 import { parseWriteLimits, writeLimitWarnings } from './writerate.js';
 import type { WriteLimit } from './writerate.js';
 import {
@@ -112,6 +114,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_WRITE_COUNTER_FILE',
   'X_MCP_CONFIRM_WRITES',
   'X_MCP_CONFIRM_FALLBACK',
+  'X_MCP_DM_ALLOW',
   'X_MCP_AVAILABILITY',
   'X_MCP_MEDIA_DIR',
   'X_MCP_PROFILES_FILE',
@@ -213,6 +216,8 @@ export interface Config {
    * set (CONFIRM-1). `fallback` is `X_MCP_CONFIRM_FALLBACK`, default `refuse`.
    */
   readonly confirmWrites?: ConfirmWritesConfig;
+  /** Who may get a DM (`X_MCP_DM_ALLOW`; Q66, docs/07 DMALLOW-*). Absent → no check. */
+  readonly dmAllow?: DmAllowList;
   readonly profile?: ProfileSelection;
   readonly baseUrl: string;
   readonly allowInsecureBaseUrl: boolean;
@@ -552,6 +557,14 @@ function expectUserField() {
   });
 }
 
+/** `X_MCP_DM_ALLOW` — allowed DM recipients (Q66, DMALLOW-1). */
+function dmAllowField() {
+  return z.string().superRefine((v, ctx) => {
+    const result = parseDmAllow(v);
+    if ('error' in result) ctx.addIssue({ code: 'custom', message: result.error });
+  });
+}
+
 /** `X_MCP_CONFIRM_WRITES` — `all` or write cells (Q18, CONFIRM-1); one legible reason. */
 function confirmWritesField() {
   return z.string().superRefine((v, ctx) => {
@@ -595,6 +608,7 @@ const EnvObject = z.object({
   X_MCP_WRITE_COUNTER_FILE: z.string().optional(),
   X_MCP_CONFIRM_WRITES: confirmWritesField().optional(),
   X_MCP_CONFIRM_FALLBACK: enumField(CONFIRM_FALLBACKS).optional(),
+  X_MCP_DM_ALLOW: dmAllowField().optional(),
   X_MCP_AVAILABILITY: availabilityField().optional(),
   X_MCP_MEDIA_DIR: z.string().optional(),
   X_MCP_PROFILES_FILE: z.string().optional(),
@@ -902,6 +916,7 @@ export function parseConfig(
     X_MCP_WRITE_COUNTER_FILE: norm(env.X_MCP_WRITE_COUNTER_FILE),
     X_MCP_CONFIRM_WRITES: normTrim(env.X_MCP_CONFIRM_WRITES),
     X_MCP_CONFIRM_FALLBACK: normTrim(env.X_MCP_CONFIRM_FALLBACK),
+    X_MCP_DM_ALLOW: normTrim(env.X_MCP_DM_ALLOW),
     X_MCP_AVAILABILITY: normTrim(env.X_MCP_AVAILABILITY),
     X_MCP_MEDIA_DIR: norm(env.X_MCP_MEDIA_DIR),
     X_MCP_PROFILES_FILE: norm(env.X_MCP_PROFILES_FILE),
@@ -1028,6 +1043,7 @@ export function parseConfig(
     parsedConfirm !== undefined && 'cells' in parsedConfirm
       ? { cells: parsedConfirm.cells, fallback: d.X_MCP_CONFIRM_FALLBACK ?? 'refuse' }
       : undefined;
+  const dmAllow = d.X_MCP_DM_ALLOW === undefined ? undefined : parseDmAllow(d.X_MCP_DM_ALLOW);
   const profile: ProfileSelection | undefined =
     d.X_MCP_PROFILES_FILE !== undefined && profileName !== undefined
       ? { file: expandTilde(d.X_MCP_PROFILES_FILE), name: profileName }
@@ -1138,6 +1154,7 @@ export function parseConfig(
     ...(signIn ? { signIn } : {}),
     ...(expectUser !== undefined ? { expectUser } : {}),
     ...(confirmWrites !== undefined ? { confirmWrites } : {}),
+    ...(dmAllow !== undefined && 'list' in dmAllow ? { dmAllow: dmAllow.list } : {}),
     ...(profile !== undefined ? { profile } : {}),
     baseUrl,
     allowInsecureBaseUrl,

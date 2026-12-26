@@ -10,6 +10,11 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- `X_MCP_DM_ALLOW` lists who may get a DM: numeric account ids, `@handles`, 1:1 conversation ids
+  (`42-77`) and `group:<conversation id>`. Any other recipient is refused before anything is sent,
+  charged or asked, also on a dry run. Nothing is looked up, so an account listed by id is refused
+  when the call names its handle, unless this process has already resolved it. Unset, nothing
+  changes. 0 B of `tools/list`.
 - `x-mcp-ai pause [--reason <text>]` stops every write, in servers that are already running too, and
   `x-mcp-ai resume` lifts it. Reads keep working. The refusal tells the model since when, the reason
   and which command lifts it, so keep the reason free of anything sensitive. A pause flag that is
