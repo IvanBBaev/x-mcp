@@ -27,6 +27,7 @@
   "media/status-succeeded.json": "GET /2/media/upload",
   "posts/article-draft.json": "POST /2/articles/draft",
   "posts/article-publish.json": "POST /2/articles/{article_id}/publish",
+  "posts/conversation.json": "GET /2/tweets",
   "posts/degraded-includes.json": "GET /2/tweets",
   "posts/long-note.json": "GET /2/tweets",
   "posts/partial-missing.json": "GET /2/tweets",

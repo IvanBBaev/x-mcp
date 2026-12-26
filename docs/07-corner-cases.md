@@ -719,6 +719,12 @@ credits, not tiers, for post-2026-02-06 developers.)*
   field X withholds is left out. A poll id without its expansion object, or a null
   `poll_ids`, gives a post without `extra.poll`, never an error (REND-5).
 
+- **REND-14 — The `conversation` group** `P3` `[Q57]`
+  `conversation_id` is the root post's id, so on the root it equals the post's own id.
+  `in_reply_to_user_id` is the author of the parent post the default request already expands;
+  the user expansion of that name returns a user, which X prices, and is never requested. A
+  parent X did not return (deleted, protected) leaves the key out (REND-5).
+
 ## 12. NET — Network & parser failures
 
 - **NET-1 — Non-JSON error bodies** `P1` `[QA-F10]`

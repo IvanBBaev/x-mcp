@@ -15,6 +15,10 @@ development chronology lives in `WORKLOG.md`.
   time. It is part of the same post read, so the price does not change; without `include` the
   request and the result are the same as before. `raw: true` returns the added fields too. It
   costs 358 B of `tools/list` (150 B of it model-visible).
+- `x_post_get` accepts `include: ["conversation"]`: `extra.conversation` holds `conversation_id`
+  (the id of the thread's root post) and, on a reply whose parent X returned,
+  `in_reply_to_user_id`. The price of the read does not change. +68 B of `tools/list`, all of it
+  model-visible.
 - MCP revision 2026-07-28 over stdio, next to 2025-11-25; the client's first message decides. On
   the new revision a write confirmation or a sign-in link is returned as an `input_required`
   result and the client calls again with the answer. An answer counts once, within 5 minutes and

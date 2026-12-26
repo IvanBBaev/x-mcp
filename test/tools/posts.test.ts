@@ -362,6 +362,35 @@ test('REND-12: raw: true with include returns the added fields uncompacted', asy
   await mock.close();
 });
 
+test('REND-14: include ["conversation"] adds one post field and renders extra.conversation', async () => {
+  const mock = mockHttp();
+  const query = {
+    ...queryFor('601,603,604'),
+    'tweet.fields': `${COMMON_QUERY['tweet.fields']},conversation_id`,
+  };
+  mock.pool
+    .intercept({ path: '/2/tweets', method: 'GET', query })
+    .reply(200, loadFixture<RawListResponse<RawTweet>>('posts/conversation.json'));
+
+  const input = { ids: ['601', '603', '604'], include: ['conversation'] };
+  const out = await xPostGet.handler(input, contextFor(mock));
+  const { items } = out.data as BatchResult<CompactPost>;
+
+  assert.deepEqual(
+    items.map((item) => item.extra),
+    [
+      { conversation: { conversation_id: '601' } },
+      { conversation: { conversation_id: '601', in_reply_to_user_id: '22' } },
+      { conversation: { conversation_id: '601' } }, // the parent is gone
+    ],
+  );
+  assert.equal(out.units, 3); // one resource per post: the group adds no charge
+  assert.deepEqual(reservation(xPostGet, input), ['r:post', 3]);
+
+  mock.assertDone();
+  await mock.close();
+});
+
 test('REND-12: an unknown include group is refused before any charge or request', async () => {
   const { reg, budgetChecks } = chargeCountingRegistry(xPostGet);
   const ctx = noHttpCtx();
