@@ -219,6 +219,7 @@ const COMPACT_USER: SchemaNode = {
     location: STR,
     url: STR,
     metrics: { $ref: '#/$defs/user_metrics' },
+    extra: { type: 'object' }, // loose, as on the compact post
   },
   required: ['id', 'handle'],
 };

@@ -49,5 +49,6 @@
   "users/handle-lookup-miss.json": "GET /2/users/by/username/{username}",
   "users/me.json": "GET /2/users/me",
   "users/missing-user.json": "GET /2/users",
+  "users/relationship.json": "GET /2/users",
   "users/two-by-id.json": "GET /2/users"
 }

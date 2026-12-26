@@ -749,8 +749,15 @@ export function renderPosts(
 }
 
 /** Compact a batch user lookup, surfacing unresolved ids in `missing[]`. */
-export function renderUsers(res: RawListResponse<RawUser>): BatchResult<CompactUser> {
-  const items = asArray(res.data).map((u) => renderUser(u));
+export function renderUsers(
+  res: RawListResponse<RawUser>,
+  include: readonly IncludeGroup<RawUser>[] = [],
+): BatchResult<CompactUser> {
+  const items = asArray(res.data).map((u): CompactUser => {
+    const user = renderUser(u);
+    const extra = renderExtra(include, u, res.includes);
+    return extra === undefined ? user : { ...user, extra };
+  });
   return withMissing(items, res.errors);
 }
 

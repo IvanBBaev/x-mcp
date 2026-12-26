@@ -735,6 +735,13 @@ credits, not tiers, for post-2026-02-06 developers.)*
   the user expansion of that name returns a user, which X prices, and is never requested. A
   parent X did not return (deleted, protected) leaves the key out (REND-5).
 
+- **REND-15 — The `relationship` group** `P3` `[Q59]`
+  X answers it for the account that signs the request, so under an app-only token the schema
+  refuses the group: no charge, no request. A lookup without the group still works there.
+  Values are passed on as X sent them and never interpreted: an unknown `connection_status` is
+  kept as sanitized text, an empty list stays empty, and an absent field is left out, not
+  reported as `false`.
+
 ## 12. NET — Network & parser failures
 
 - **NET-1 — Non-JSON error bodies** `P1` `[QA-F10]`

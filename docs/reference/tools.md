@@ -192,6 +192,7 @@ Takes no input fields.
 | Field | Type | Required | Description |
 |---|---|:--:|---|
 | `users` | string[] (1–100 items) | ✅ | user id, @handle, handle, or 'me' |
+| `include` | `relationship`[] |  | Adds under `extra`: relationship (follow, mute, block, DM; user token only). |
 | `raw` | boolean |  |  |
 
 ## `search`

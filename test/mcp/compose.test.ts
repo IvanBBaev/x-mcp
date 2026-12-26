@@ -15,12 +15,13 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 
 import { parseConfig } from '../../src/core/config.js';
 import type { TokenPair } from '../../src/core/ports.js';
-import { composeServer } from '../../src/mcp/compose.js';
+import { composeServer, type Composition } from '../../src/mcp/compose.js';
 import { TOKEN_ENDPOINT_PATH } from '../../src/api/oauth2/index.js';
 
 import {
   fakeClock,
   inMemoryTokenStore,
+  loadFixture,
   mockHttp,
   userContextEnv,
   userTokenStore,
@@ -212,5 +213,100 @@ test('AUTH-23: a policy widened after a narrow sign-in ends in the typed `scope`
   }
   mock.assertDone();
   await client.close();
+  await mock.close();
+});
+
+// --- REND-15: the credential mode reaches x_user_get through the composition root -----
+
+/** One x_user_get call through the composed server, over a real MCP client. */
+async function getUsers(
+  composition: Composition,
+  args: Record<string, unknown>,
+): Promise<{ readonly isError: boolean; readonly text: string }> {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'compose-test', version: '0.0.0' });
+  await Promise.all([
+    client.connect(clientTransport),
+    composition.createServer().connect(serverTransport),
+  ]);
+  const result = await client.callTool({ name: 'x_user_get', arguments: args });
+  await client.close();
+  const block = result.content[0];
+  assert.ok(block !== undefined && block.type === 'text');
+  return { isError: result.isError === true, text: block.text };
+}
+
+test('REND-15: with a user token the composed server serves include ["relationship"]', async () => {
+  const mock = mockHttp();
+  const clock = fakeClock();
+  mock.pool
+    .intercept({
+      path: '/2/users',
+      method: 'GET',
+      query: {
+        ids: '601,602',
+        'user.fields': `${USER_FIELDS},connection_status,receives_your_dm,subscribes_to_you`,
+      },
+      headers: { authorization: 'Bearer access-1' },
+    })
+    .reply(200, loadFixture<object>('users/relationship.json'));
+  const composition = composeServer(
+    parseConfig({ X_MCP_AUTH_MODE: 'oauth2', X_MCP_CLIENT_ID: 'client-1' }),
+    {
+      dispatcher: mock.dispatcher,
+      clock,
+      tokens: inMemoryTokenStore({
+        access_token: 'access-1',
+        refresh_token: 'refresh-1',
+        obtained_at: clock.now(),
+        expires_in: 7200,
+        version: 1,
+      }),
+    },
+  );
+
+  const { isError, text } = await getUsers(composition, {
+    users: ['601', '602'],
+    include: ['relationship'],
+  });
+  assert.equal(isError, false, text);
+  const { data } = JSON.parse(text) as {
+    data: { items: ReadonlyArray<{ readonly extra?: object }> };
+  };
+  assert.deepEqual(
+    data.items.map((user) => user.extra),
+    [
+      {
+        relationship: {
+          connection_status: ['followed_by', 'following', 'muting'],
+          receives_your_dm: true,
+          subscribes_to_you: false,
+        },
+      },
+      undefined,
+    ],
+  );
+
+  mock.assertDone();
+  await mock.close();
+});
+
+test('REND-15: under an app-only bearer the composed server refuses include ["relationship"] — no request, no charge', async () => {
+  // No interceptor is queued: a request would fail with a transport error, not this refusal.
+  const mock = mockHttp();
+  const composition = composeServer(
+    parseConfig({ X_MCP_AUTH_MODE: 'app-only', X_MCP_BEARER_TOKEN: 'AAAA' }),
+    { dispatcher: mock.dispatcher },
+  );
+
+  const { isError, text } = await getUsers(composition, {
+    users: ['601'],
+    include: ['relationship'],
+  });
+  assert.equal(isError, true);
+  assert.match(text, /needs a user-context token/);
+  assert.equal(composition.budget.total(), 0, 'nothing charged');
+
+  mock.assertDone();
   await mock.close();
 });

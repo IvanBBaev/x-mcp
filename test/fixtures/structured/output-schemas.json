@@ -773,6 +773,9 @@
             },
             "metrics": {
               "$ref": "#/$defs/user_metrics"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "handle"]
@@ -862,6 +865,9 @@
             },
             "metrics": {
               "$ref": "#/$defs/user_metrics"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "handle"]
@@ -1107,6 +1113,9 @@
             },
             "metrics": {
               "$ref": "#/$defs/user_metrics"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "handle"]
@@ -2997,6 +3006,9 @@
             },
             "metrics": {
               "$ref": "#/$defs/user_metrics"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "handle"]
@@ -3109,6 +3121,9 @@
             },
             "metrics": {
               "$ref": "#/$defs/user_metrics"
+            },
+            "extra": {
+              "type": "object"
             }
           },
           "required": ["id", "handle"]

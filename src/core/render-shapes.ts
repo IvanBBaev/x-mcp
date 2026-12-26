@@ -97,6 +97,8 @@ export interface CompactUser {
   readonly location?: string;
   readonly url?: string;
   readonly metrics?: UserMetrics;
+  /** Opt-in field groups by name (`include`, core/include); absent unless one was asked for. */
+  readonly extra?: Readonly<Record<string, object>>;
 }
 
 /** The compact direct-message event. */

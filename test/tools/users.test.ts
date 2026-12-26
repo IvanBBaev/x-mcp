@@ -13,7 +13,9 @@ import assert from 'node:assert/strict';
 import { mapHttpError } from '../../src/api/errors.js';
 import { createHttpClient } from '../../src/api/http.js';
 import { createHandleLookup } from '../../src/api/endpoints/users.js';
-import { xUserGet, usersTools } from '../../src/tools/users.js';
+import { createUsersTools, xUserGet, usersTools } from '../../src/tools/users.js';
+import { createRegistry } from '../../src/core/registry.js';
+import { XError, apiError } from '../../src/core/errors.js';
 import type { ToolContext, EndpointInvoker } from '../../src/core/tooldef.js';
 import { UNTRUSTED_CONTENT_NOTE } from '../../src/core/render.js';
 import type { RawListResponse, RawSingleResponse, RawUser } from '../../src/core/render.js';
@@ -260,6 +262,168 @@ test('x_user_get: a degraded me response (errors[], no data) lands in missing[],
   assert.equal(out.summary, '0 user(s), 1 missing');
   mock.assertDone();
   await mock.close();
+});
+
+// --- include (Q59, docs/07 REND-12 / REND-15) -------------------------------------
+
+const [userModeGet] = createUsersTools({ credentialMode: 'user' });
+const [appOnlyGet] = createUsersTools({ credentialMode: 'app-only' });
+const RELATIONSHIP_FIELDS = `${USER_FIELDS},connection_status,receives_your_dm,subscribes_to_you`;
+
+test('REND-15: include ["relationship"] widens all three lookups and renders under extra', async () => {
+  const mock = mockHttp();
+  const fields = { 'user.fields': RELATIONSHIP_FIELDS };
+  mock.pool
+    .intercept({ path: '/2/users', method: 'GET', query: { ids: '601,602', ...fields } })
+    .reply(200, loadFixture<RawListResponse<RawUser>>('users/relationship.json'));
+  mock.pool
+    .intercept({ path: '/2/users/by', method: 'GET', query: { usernames: 'jack', ...fields } })
+    .reply(200, { data: [{ id: '603', username: 'jack', connection_status: ['blocking'] }] });
+  mock.pool
+    .intercept({ path: '/2/users/me', method: 'GET', query: fields })
+    .reply(200, { data: { id: '604', username: 'self_bot', connection_status: [] } });
+
+  const out = await userModeGet.handler(
+    // A repeated group is requested once.
+    { users: ['601', '602', '@jack', 'me'], include: ['relationship', 'relationship'] },
+    ctxFor(mock),
+  );
+  const { items } = out.data as BatchResult<CompactUser>;
+
+  assert.deepEqual(
+    items.map((user) => user.extra),
+    [
+      {
+        relationship: {
+          connection_status: ['followed_by', 'following', 'muting'],
+          receives_your_dm: true,
+          subscribes_to_you: false,
+        },
+      },
+      undefined,
+      { relationship: { connection_status: ['blocking'] } },
+      { relationship: { connection_status: [] } },
+    ],
+  );
+  assert.ok(items[1] !== undefined && !('extra' in items[1]));
+  assert.equal(out.units, 4); // one resource per user: the group adds no charge
+  mock.assertDone();
+  await mock.close();
+});
+
+test('REND-12: without include the user request, result and price are unchanged', async () => {
+  // The response carries relationship fields nobody asked for, so a leak would show.
+  const expected = JSON.stringify({
+    data: {
+      items: [
+        { id: '601', handle: '@account_one', name: 'Account One' },
+        { id: '602', handle: '@account_two', name: 'Account Two' },
+      ],
+    },
+    summary: `2 user(s) ${UNTRUSTED_CONTENT_NOTE}`,
+    units: 2,
+  });
+  for (const tool of [userModeGet, appOnlyGet]) {
+    for (const extra of [{}, { include: [] }]) {
+      const mock = mockHttp();
+      mock.pool
+        .intercept({
+          path: '/2/users',
+          method: 'GET',
+          query: { ids: '601,602', 'user.fields': USER_FIELDS },
+        })
+        .reply(200, loadFixture<RawListResponse<RawUser>>('users/relationship.json'));
+      const out = await tool.handler({ users: ['601', '602'], ...extra }, ctxFor(mock));
+      assert.equal(JSON.stringify(out), expected);
+      mock.assertDone();
+      await mock.close();
+    }
+  }
+  const users = ['601', '@jack', 'me'];
+  assert.deepEqual(reservation(userModeGet, { users, include: ['relationship'] }), ['r:user', 3]);
+  assert.deepEqual(reservation(userModeGet, { users }), ['r:user', 3]);
+});
+
+test('REND-12: raw: true with include returns the relationship fields as X sent them', async () => {
+  const mock = mockHttp();
+  const fixture = loadFixture<RawListResponse<RawUser>>('users/relationship.json');
+  mock.pool
+    .intercept({
+      path: '/2/users',
+      method: 'GET',
+      query: { ids: '601,602', 'user.fields': RELATIONSHIP_FIELDS },
+    })
+    .reply(200, fixture);
+  const input = { users: ['601', '602'], include: ['relationship'], raw: true };
+  const out = await userModeGet.handler(input, ctxFor(mock));
+  assert.deepEqual((out.data as RawListResponse<RawUser>).data, fixture.data);
+  mock.assertDone();
+  await mock.close();
+});
+
+/** Calls through the registry; counts budget checks and requests, answers with no users. */
+async function callCounted(
+  tool: typeof xUserGet,
+  input: unknown,
+): Promise<{ error: unknown; charges: number; requests: number }> {
+  let charges = 0;
+  let requests = 0;
+  const registry = createRegistry([tool], {
+    policy: {
+      preset: 'publish',
+      hideDenied: false,
+      isAllowed: () => true,
+      denyError: () => apiError('unused'),
+    },
+    budget: {
+      check: () => {
+        charges += 1;
+      },
+      reserve: () => ({ cost_usd: 0, session_total_usd: 0 }),
+    },
+    rateLimit: { preflight: () => {} },
+  });
+  const http = {
+    send: () => {
+      requests += 1;
+      return Promise.resolve({ data: [] });
+    },
+  } as unknown as EndpointInvoker;
+  const error: unknown = await registry
+    .call('x_user_get', input, { ports: makePorts(), http })
+    .then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+  return { error, charges, requests };
+}
+
+test('REND-15: under app-only the group is refused with no charge and no request', async () => {
+  const input = { users: ['601', '@jack'], include: ['relationship'] };
+  // The unbound export refuses as well: it does not know what the process signs with.
+  for (const tool of [appOnlyGet, xUserGet]) {
+    const { error, charges, requests } = await callCounted(tool, input);
+    assert.ok(XError.is(error) && error.kind === 'validation');
+    assert.match(error.message, /"relationship" needs a user-context token/);
+    assert.deepEqual([charges, requests], [0, 0]);
+  }
+  // The counters do count: the same call goes through with a user token, and a plain profile
+  // lookup still works under app-only.
+  const allowed = await callCounted(userModeGet, input);
+  assert.deepEqual(allowed, { error: undefined, charges: 1, requests: 2 });
+  const plain = await callCounted(appOnlyGet, { users: ['601'] });
+  assert.deepEqual(plain, { error: undefined, charges: 1, requests: 1 });
+});
+
+test('REND-12: an unknown user include group is refused before any charge or request', async () => {
+  for (const include of [['relationships'], ['relationship', 'poll'], 'relationship']) {
+    const { error, charges, requests } = await callCounted(userModeGet, {
+      users: ['601'],
+      include,
+    });
+    assert.ok(XError.is(error) && error.kind === 'validation');
+    assert.deepEqual([charges, requests], [0, 0]);
+  }
 });
 
 test('createHandleLookup resolves a handle to an identity on a hit', async () => {

@@ -7,22 +7,26 @@ import assert from 'node:assert/strict';
 import { renderExtra, widenQuery } from '../../../src/core/include/group.js';
 import {
   POST_INCLUDE_GROUPS,
+  USER_INCLUDE_GROUPS,
   describeInclude,
   selectGroups,
 } from '../../../src/core/include/index.js';
 
 test('REND-12: every group has a unique name, a description and something to request', () => {
-  const names = POST_INCLUDE_GROUPS.map((group) => group.name);
-  assert.equal(new Set(names).size, names.length);
-  for (const group of POST_INCLUDE_GROUPS) {
-    assert.match(group.name, /^[a-z]+(_[a-z]+)*$/);
-    assert.ok(describeInclude(POST_INCLUDE_GROUPS).includes(`${group.name} (${group.adds})`));
-    assert.ok(Object.values(group.request).flat().length > 0, `${group.name} requests nothing`);
+  for (const groups of [POST_INCLUDE_GROUPS, USER_INCLUDE_GROUPS]) {
+    const names = groups.map((group) => group.name);
+    assert.equal(new Set(names).size, names.length);
+    for (const group of groups) {
+      assert.match(group.name, /^[a-z]+(_[a-z]+)*$/);
+      assert.ok(describeInclude(groups).includes(`${group.name} (${group.adds})`));
+      assert.ok(Object.values(group.request).flat().length > 0, `${group.name} requests nothing`);
+    }
   }
 });
 
-test('REND-12: every group leaves a post that has none of its fields untouched', () => {
+test('REND-12: every group leaves a resource that has none of its fields untouched', () => {
   assert.equal(renderExtra(POST_INCLUDE_GROUPS, { id: '1', text: 'hi' }, undefined), undefined);
+  assert.equal(renderExtra(USER_INCLUDE_GROUPS, { id: '1', name: 'A' }, undefined), undefined);
 });
 
 test('REND-12: widenQuery appends to a list, starts a missing one, and repeats nothing', () => {

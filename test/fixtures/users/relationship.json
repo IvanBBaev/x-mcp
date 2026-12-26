@@ -1,0 +1,14 @@
+{
+  "_provenance": "Authored 2026-12-26 from X's OpenAPI document 2.175 (GET /2/users, schemas User and UserConnectionStatus), not captured: no live capture exists yet, so H2 is to replace it. GET /2/users?ids=601,602 with user.fields including connection_status,receives_your_dm,subscribes_to_you: an account with every field, and one for which X returned none of them. Fictional accounts.",
+  "data": [
+    {
+      "id": "601",
+      "name": "Account One",
+      "username": "account_one",
+      "connection_status": ["followed_by", "following", "muting"],
+      "receives_your_dm": true,
+      "subscribes_to_you": false
+    },
+    { "id": "602", "name": "Account Two", "username": "account_two" }
+  ]
+}

@@ -23,7 +23,7 @@ import * as search from '../src/api/endpoints/search.js';
 import * as timelines from '../src/api/endpoints/timelines.js';
 import * as usage from '../src/api/endpoints/usage.js';
 import * as users from '../src/api/endpoints/users.js';
-import { POST_INCLUDE_GROUPS } from '../src/core/include/index.js';
+import { POST_INCLUDE_GROUPS, USER_INCLUDE_GROUPS } from '../src/core/include/index.js';
 import type { EndpointInvoker, XApiRequest } from '../src/core/tooldef.js';
 import { deviations, readExtract, readOperations } from './helpers/schema.js';
 import type { RequestDeclaration, Schema } from './helpers/schema.js';
@@ -304,9 +304,15 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
       }),
   ],
   'usage.getUsage': [(http) => usage.getUsage(http), (http) => usage.getUsage(http, { days: 30 })],
-  'users.getUsersByIds': [(http) => users.getUsersByIds(http, [USER, OTHER])],
-  'users.getUsersByUsernames': [(http) => users.getUsersByUsernames(http, ['XDevelopers', 'X'])],
-  'users.getMe': [(http) => users.getMe(http)],
+  'users.getUsersByIds': [
+    (http) => users.getUsersByIds(http, [USER, OTHER]),
+    (http) => users.getUsersByIds(http, [USER], USER_INCLUDE_GROUPS),
+  ],
+  'users.getUsersByUsernames': [
+    (http) => users.getUsersByUsernames(http, ['XDevelopers', 'X']),
+    (http) => users.getUsersByUsernames(http, ['X'], USER_INCLUDE_GROUPS),
+  ],
+  'users.getMe': [(http) => users.getMe(http), (http) => users.getMe(http, USER_INCLUDE_GROUPS)],
   'users.createHandleLookup': [(http) => users.createHandleLookup(http)('@XDevelopers')],
 };
 

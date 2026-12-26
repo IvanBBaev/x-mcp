@@ -15,7 +15,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/
 import { createRateLimitTracker } from '../../src/api/ratelimit.js';
 import { parseConfig } from '../../src/core/config.js';
 import { ZERO_RESULTS_NOTE } from '../../src/core/render-shapes.js';
-import { POST_INCLUDE_GROUPS } from '../../src/core/include/index.js';
+import { POST_INCLUDE_GROUPS, USER_INCLUDE_GROUPS } from '../../src/core/include/index.js';
 import {
   buildPage,
   renderDmPage,
@@ -313,6 +313,15 @@ test('REND-11: a real batch user render conforms to x_user_get', () => {
     renderUsers(loadFixture<RawListResponse<RawUser>>('users/two-by-id.json')),
     '2 user(s)',
   );
+});
+
+test('REND-11/REND-12: a user render with every include group conforms to x_user_get', () => {
+  const batch = renderUsers(
+    loadFixture<RawListResponse<RawUser>>('users/relationship.json'),
+    USER_INCLUDE_GROUPS,
+  );
+  assert.ok(batch.items[0]?.extra !== undefined, 'fixture must exercise extra');
+  assertConforms('x_user_get', batch, '2 user(s)');
 });
 
 test('REND-11/REND-5: real search pages (full and zero-result) conform to x_search_recent', () => {

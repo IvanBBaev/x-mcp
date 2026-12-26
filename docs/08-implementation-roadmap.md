@@ -230,6 +230,9 @@ on 2026-08-29; what remains for the gate is re-running them at the 1.0.0 tag). T
 >
 > `include` group `conversation` (2026-12-26, Q57): no new tool, +68 B (**76,297 B**);
 > model-visible +68 B (**41,535 B** of 44,000 B).
+>
+> `include` on `x_user_get` (2026-12-26, Q59): no new tool, +300 B (**76,597 B**);
+> model-visible +170 B (**41,705 B** of 44,000 B).
 
 ## Phase 4 — Exploratory *(post-1.0, demand-driven)*
 
@@ -487,6 +490,17 @@ search operator (<https://docs.x.com/x-api/posts/search/integrate/operators>,
 empty. The argument must be a post id or status URL, and only the numeric id reaches the prompt.
 Not run live. docs/07 MCP-10. +0 B `tools/list`.
 
+**`include` on `x_user_get` (queue Q59):** group `relationship`, in
+`src/core/include/relationship.ts`. Checked 2026-12-26 against X's OpenAPI document (2.175):
+`connection_status`, `receives_your_dm` and `subscribes_to_you` are declared `user.fields` values
+of `GET /2/users`, `/2/users/by` and `/2/users/me`. The pricing page has no row for them, so the
+read is billed per user as before; that is not confirmed on a live call. The group marks itself
+`credential: 'user'`, and the tool is built for the credential the process signs with
+(`createUsersTools`), so its schema refuses the group under app-only before the charge. The
+fixture `users/relationship.json` is hand-written from that document and waits for the H2
+capture. docs/07 REND-15. `tools/list` +300 B (**76,597 B**), model-visible +170 B
+(**41,705 B** of 44,000 B).
+
 **Bulk and folder bookmarks shipped 2026-12-26 (queue Q46):** `x_bookmark_set` takes
 `post_ids` (up to 25 posts, `add` only) next to `post`, and an optional `folder_id` (`add`
 only). Fact-checked 2026-12-26 against docs.x.com `create-bookmark`, the pricing page and
@@ -657,10 +671,10 @@ above; this is the single list to walk before tagging:
       added 429 B, Q21 253 B and Q39 128 B (77,840 B);
       the Q43 trims took off 2,604 B (75,236 B), Q46 added 480 B (75,716 B)
       and Q47 123 B: 75,839 B.
-      Q50 then added 32 B (75,871 B), Q48 358 B (76,229 B) and Q57 68 B:
-      **76,297 B** (4.6% headroom).
+      Q50 then added 32 B (75,871 B), Q48 358 B (76,229 B), Q57 68 B
+      (76,297 B) and Q59 300 B: **76,597 B** (4.3% headroom).
       From Q13 (2026-11-21) the same gate also caps the model-visible sub-measure at
-      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, 40,930 B after Q20, Q21 and Q39, 41,194 B after Q46, 41,317 B after Q47, 41,467 B after Q48, now **41,535 B / 44,000 B** after Q57; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
+      44,000 B (39,802 B at 49 tools, 40,105 B after Q14 and Q15, 40,120 B after the `x_user_search` cap, 40,930 B after Q20, Q21 and Q39, 41,194 B after Q46, 41,317 B after Q47, 41,467 B after Q48, 41,535 B after Q57, now **41,705 B / 44,000 B** after Q59; raised from 40,000 B by the owner on 2026-11-24) and pins the listed tool count to an exact
       baseline (49); see the Phase 4 note.*
 - [x] Security re-audit of the **implementation** against T1–T17 + kill-chains A–D.
       *T-320, 2026-08-07 — [reviews/07-implementation-audit.md](reviews/07-implementation-audit.md).

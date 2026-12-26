@@ -14,7 +14,8 @@
 //   - Third-party text goes through ./../sanitize before it lands in the result (REND-6).
 //   - Whatever X left out is left out of the result; `render` never throws (REND-5).
 //   - It requests only fields billed with the resource already being read. A field with a
-//     price or a credential requirement of its own needs a check in the tool's schema.
+//     price of its own needs a check in the tool's schema. A group that needs a user-context
+//     token declares `credential: 'user'`, and its tool's schema refuses it under app-only.
 
 import type { RawIncludes } from '../render.js';
 
@@ -28,6 +29,8 @@ export interface IncludeGroup<R> {
   /** What the group adds, for the parameter description. Model-visible: keep it short. */
   readonly adds: string;
   readonly request: IncludeRequest;
+  /** Set when X answers the group's fields only for a user-context token. */
+  readonly credential?: 'user';
   /** The value for `extra[name]`, or `undefined` when this resource has nothing to show. */
   readonly render: (raw: R, includes: RawIncludes) => object | undefined;
 }

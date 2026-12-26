@@ -6,6 +6,8 @@
 // mapping all live in the injected `EndpointInvoker` (api/http).
 
 import { XError } from '../../core/errors.js';
+import { widenQuery } from '../../core/include/group.js';
+import type { IncludeGroup } from '../../core/include/group.js';
 import type { EndpointInvoker, OAuthScope } from '../../core/tooldef.js';
 import type { RawListResponse, RawSingleResponse, RawUser } from '../../core/render.js';
 import type { HandleLookup, UserIdentity } from '../../core/resolve.js';
@@ -21,15 +23,19 @@ const USER_FIELDS =
 /** Every user read requires the `users.read` OAuth scope. */
 const USERS_READ_SCOPES: readonly OAuthScope[] = ['users.read'];
 
+/** Opt-in field groups (`include`) that widen `user.fields`; none by default. */
+type UserInclude = readonly IncludeGroup<RawUser>[];
+
 /** `GET /2/users?ids=...` — batch lookup by numeric id. */
 export async function getUsersByIds(
   http: EndpointInvoker,
   ids: readonly string[],
+  include: UserInclude = [],
 ): Promise<RawListResponse<RawUser>> {
   return http.send<RawListResponse<RawUser>>({
     method: 'GET',
     path: '/2/users',
-    query: { ids: ids.join(','), 'user.fields': USER_FIELDS },
+    query: widenQuery({ ids: ids.join(','), 'user.fields': USER_FIELDS }, include),
     scopes: USERS_READ_SCOPES,
   });
 }
@@ -38,11 +44,12 @@ export async function getUsersByIds(
 export async function getUsersByUsernames(
   http: EndpointInvoker,
   handles: readonly string[],
+  include: UserInclude = [],
 ): Promise<RawListResponse<RawUser>> {
   return http.send<RawListResponse<RawUser>>({
     method: 'GET',
     path: '/2/users/by',
-    query: { usernames: handles.join(','), 'user.fields': USER_FIELDS },
+    query: widenQuery({ usernames: handles.join(','), 'user.fields': USER_FIELDS }, include),
     scopes: USERS_READ_SCOPES,
   });
 }
@@ -52,11 +59,14 @@ export async function getUsersByUsernames(
  * bearer X returns 401, which the http/error layer maps to an `auth` XError — callers let it
  * propagate rather than swallow it.
  */
-export async function getMe(http: EndpointInvoker): Promise<RawSingleResponse<RawUser>> {
+export async function getMe(
+  http: EndpointInvoker,
+  include: UserInclude = [],
+): Promise<RawSingleResponse<RawUser>> {
   return http.send<RawSingleResponse<RawUser>>({
     method: 'GET',
     path: '/2/users/me',
-    query: { 'user.fields': USER_FIELDS },
+    query: widenQuery({ 'user.fields': USER_FIELDS }, include),
     scopes: USERS_READ_SCOPES,
   });
 }

@@ -70,7 +70,7 @@ import { postsTools } from '../tools/posts.js';
 import { searchTools } from '../tools/search.js';
 import { timelinesTools } from '../tools/timelines.js';
 import { createUsageTools } from '../tools/usage.js';
-import { usersTools } from '../tools/users.js';
+import { createUsersTools } from '../tools/users.js';
 import { createBudgetGate, createPolicyGate, createRateLimitGate } from './gates.js';
 import { createProgressBridge, mediaProgressListener } from './progress.js';
 import { createInputRounds } from './rounds.js';
@@ -516,7 +516,9 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
   const tools = [
     ...createAuthTools({ session, rateLimit: tracker }),
     ...postsTools,
-    ...usersTools,
+    ...createUsersTools({
+      credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
+    }),
     ...searchTools,
     ...engagementTools,
     ...timelinesTools,

@@ -123,8 +123,8 @@ Every catalogued tool is registered.
     credit-budget warning threshold, or 90% of a persisted daily/monthly cap (Q15).
 
   **Opt-in field groups** (Q48): a read tool with an `include` parameter accepts group names,
-  and each group's result sits under `extra.<group>` of the post. `extra` is absent when no
-  group was asked for, or when the post has nothing for it. A group adds fields to the same
+  and each group's result sits under `extra.<group>` of the post or user. `extra` is absent when
+  no group was asked for, or when the item has nothing for it. A group adds fields to the same
   request, never a second call or a charge; with `raw: true` the added fields are in X's
   envelope. An unknown group is refused by the schema, before any charge. The output schemas
   declare `extra` as an open object; its contents are listed here:
@@ -133,6 +133,10 @@ Every catalogued tool is registered.
   - `conversation` (`x_post_get`): `conversation_id` (the id of the thread's root post, usable in
     the `conversation_id:` search operator), `in_reply_to_user_id` (the author of the parent
     post; absent when the post is not a reply or X did not return the parent). REND-14.
+  - `relationship` (`x_user_get`, user-context token only): `connection_status` (a list of
+    `following`, `followed_by`, `follow_request_sent`, `follow_request_received`, `muting`,
+    `blocking`), `receives_your_dm`, `subscribes_to_you`. An absent field means X did not say,
+    not `false`. REND-15.
 
   Each tool's `outputSchema` declares `data` only; on a tool that takes `raw`, the second
   `anyOf` branch, a bare `{"type": "object"}`, is the raw envelope. `meta` and `summary` are
@@ -232,7 +236,7 @@ Every catalogued tool is registered.
 
 | Tool | Class | Availability | Cost | Phase | What it does |
 |---|---|---|---|---|---|
-| `x_user_get` | read:user | app+user | r:user | P1 | X (Twitter): batch user lookup — `users: string[]` (1–100), each an id, a handle, or a `@handle`; `"me"` resolves the authenticated user. Compact profile (handle, name, bio, metrics, created). Merged from `user_get`/`user_by_username`/`users_get` |
+| `x_user_get` | read:user | app+user | r:user | P1 | X (Twitter): batch user lookup — `users: string[]` (1–100), each an id, a handle, or a `@handle`; `"me"` resolves the authenticated user. Compact profile (handle, name, bio, metrics, created). `include: ["relationship"]` adds how the signed-in account and each user are connected. Merged from `user_get`/`user_by_username`/`users_get` |
 | `x_user_search` | read:user | user-only | r:user | P3 | X (Twitter): keyword search over profiles. `query` 1–50 characters (OpenAPI 2.175 `maxLength`; refused in the schema, before the charge — fact-check 2026-12-22). `max_results` 1–1000. User context only — `GET /2/users/search` takes no app bearer (fact-check 2026-11-15, [reviews/12](reviews/12-platform-fact-check-2026-11-15.md) F-1) |
 
 ## graph — follows, blocks, mutes
