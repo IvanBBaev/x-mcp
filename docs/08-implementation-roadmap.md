@@ -567,6 +567,14 @@ and the write-rate guard. Limits: a failed call carries no `meta`, and the state
 reported to this process, so another process on the same token is not counted. Cases: RATE-8,
 WRATE-11. `tools/list` +0 B.
 
+**DM recipient allowlist shipped 2026-12-26 (queue Q66):** `X_MCP_DM_ALLOW` lists who may get a DM
+(account ids, `@handles`, 1:1 conversation ids, `group:<id>`), as a write check on every `write:dm`
+tool (`src/core/guards/dmallow.ts`). It sends no request, so it cannot tell that an id and a handle
+are one account: a recipient passes only in a form the list covers, everything else is refused
+before the charge. Limit: a 1:1 conversation passes by the other account's id only under the
+account pin, because nothing else local says which of the two ids is the signed-in one. Cases:
+docs/07 §35 (DMALLOW-*). `tools/list` +0 B. Not run against the live API.
+
 ---
 
 **One cashtag per post: closed without code 2026-12-26 (queue Q56).** The plan was to refuse a
