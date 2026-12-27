@@ -261,9 +261,18 @@ function interceptPost(mock: MockHttp): void {
 }
 
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-/** Long enough for a call to cross the in-memory pair and reach its first real wait. */
-async function delivered(): Promise<void> {
-  for (let i = 0; i < 25; i += 1) await settle();
+// Wait for the gate to read the in-memory token store, then let its promise chain
+// settle before sending the next round. Transport delivery can take multiple turns.
+async function delivered(
+  store: ReturnType<typeof inMemoryTokenStore>,
+  before: number,
+): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (store.loadCount() === before) {
+    assert.ok(Date.now() < deadline, 'the sign-in gate did not read the token store');
+    await settle();
+  }
+  await settle();
 }
 
 // --- Serving both revisions --------------------------------------------------------------
@@ -612,10 +621,12 @@ test('MODERN-9: an accept waits for the redirect; other calls get the same link 
   interceptToken(h.mock);
   interceptPost(h.mock);
   interceptPost(h.mock);
+  const beforeRetry = h.store.loadCount();
   const retry = h.round('x_post_create', POST, signedIn(question(asked).state));
-  await delivered();
+  await delivered(h.store, beforeRetry);
+  const beforeJoin = h.store.loadCount();
   const joined = h.round('x_post_create', POST);
-  await delivered();
+  await delivered(h.store, beforeJoin);
   h.redirect(link);
   succeeded(await retry);
   succeeded(await joined);
