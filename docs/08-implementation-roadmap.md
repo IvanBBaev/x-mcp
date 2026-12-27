@@ -591,6 +591,27 @@ formats are the ones the log layer redacts, so there is one list. Lists, bookmar
 alt text now declare what they send. Not covered: the stored OAuth access and refresh tokens, since
 a check is synchronous and the token store is not. Cases: docs/07 §36 (SCAN-*). `tools/list` +0 B.
 
+**Claude Code plugin built 2026-12-27 (queue Q55), not submitted:** `plugin/` holds the manifest
+(`.claude-plugin/plugin.json`), the hook file (`hooks/hooks.json`) and a README. The server starts as
+`npx -y x-mcp-ai@<version>` with every setting of the Desktop bundle as a `userConfig` option,
+credentials `sensitive`. A `PreToolUse` hook answers `ask` for the 21 tools whose policy cell is not
+`read:*`, so Claude Code's own permission prompt comes before every write, also in auto mode
+(hooks reference). It is `echo` of a fixed decision, with no script file, so it reads the
+same in the POSIX shell and in PowerShell, and `onFailure: "block"` refuses the call when the hook
+cannot start. Both JSON files are derived from package.json, `manifest.json` and the registry;
+`scripts/plugin-guard.mjs` (in `npm run gates`, `--write` regenerates) fails on drift. Cases: docs/07
+§37 (PLUGIN-*). Sources, read 2026-12-27: the plugin reference
+(<https://code.claude.com/docs/en/plugins-reference>: `userConfig`, `sensitive`,
+`${user_config.KEY}`), the hooks reference (<https://code.claude.com/docs/en/hooks>: `ask`, the
+exact-name matcher, `mcp__plugin_<plugin>_<server>__<tool>`, `onFailure`, the shell on Windows) and
+the directory's pre-submission checklist
+(<https://claude.com/docs/plugins/pre-submission-checklist>: README of 40 words, licence, exact
+`npx` pin, credentials only through sensitive options). `claude plugin validate` (2.1.355) passes;
+the directory profile warns only that there is no icon. Open for the owner: submission at
+claude.ai/directory/manage (a publication), an icon, and whether the repository should carry a
+`marketplace.json` for `/plugin install`. The pin works once 0.9.0 is on npm. Not yet run in a real
+session (H3). `tools/list` +0 B, no new setting or dependency.
+
 **Surface growth past 49 tools — design proposed 2026-12-27 (queue Q52):**
 [decisions/0005](decisions/0005-surface-growth-past-49-tools.md). Proposed, awaiting owner. It
 measures three ways on: packages off by default (`X_MCP_PACKAGES`, 0 B on the default payload),
