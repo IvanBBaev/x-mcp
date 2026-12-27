@@ -508,7 +508,8 @@ test('INIT-9: with a terminal the client is asked for, by number or name', async
 
 test('INIT-10: doctor gets the entry settings, without references and placeholders', async (t) => {
   for (const client of INIT_CLIENTS) {
-    const r = await run(tempHome(t), ['--client', client, '--yes']);
+    const home = tempHome(t);
+    const r = await run(home, ['--client', client, '--yes'], [], { env: { APPDATA: home } });
     assert.deepEqual(r.doctor, [
       {
         X_MCP_AUTH_MODE: 'oauth2',
