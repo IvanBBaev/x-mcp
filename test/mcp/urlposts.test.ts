@@ -13,7 +13,7 @@ import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
 import type { WriteCountEntry } from '../../src/core/writerate.js';
 import { buildWriteGuards } from '../../src/core/guards/index.js';
-import { composeServer } from '../../src/mcp/compose.js';
+import { composeServer } from '../helpers/compose.js';
 import { loadFixture, mockHttp, userContextEnv, userTokenStore } from '../helpers/index.js';
 
 const HOST = 'secret-host.example';

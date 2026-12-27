@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { parseConfig } from '../src/core/config.js';
 import { isWriteCell } from '../src/core/writerate.js';
-import { composeServer } from '../src/mcp/compose.js';
+import { composeServer } from './helpers/compose.js';
 
 interface Option {
   type: string;
