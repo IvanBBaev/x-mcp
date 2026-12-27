@@ -72,7 +72,7 @@ async function run(
   const cli = createInitCli({
     env: {},
     home,
-    platform: 'linux',
+    platform: process.platform,
     version: VERSION,
     interactive: true,
     readLine: (prompt) => {
