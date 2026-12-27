@@ -2083,3 +2083,46 @@ so a recipient passes only when the list proves it in the form the call used. No
 Not covered: the stored OAuth access and refresh tokens; key formats of other vendors, unless their
 prefix is added as a pattern; a `Basic` or `Bearer` value under 20 characters or without a digit; text
 encoded, spaced out or split over several calls; the content and the name of a media file; reads.
+
+## 37. PLUGIN — Claude Code plugin *(Q55, Phase 4)*
+
+`[Q55]` = the Q55 item. The plugin in `plugin/` repeats the version, the settings surface and the
+list of write tools. `scripts/plugin-guard.mjs` (in `npm run gates`) derives both of its JSON files
+and fails on drift; `test/plugin-surface.test.ts` runs the same rules. Not a server change (0 B
+`tools/list`).
+
+- **PLUGIN-1 — Lockstep** `P1` `[Q55]`
+  `plugin.json` is derived: name, version and licence from package.json; display name,
+  description, author, keywords and every setting from the Desktop bundle manifest. A version bump
+  that leaves the plugin behind fails the gate.
+
+- **PLUGIN-2 — The hook names the write tools** `P1` `[Q55]`
+  The `PreToolUse` matcher lists every tool whose policy cell is not `read:*`, as Claude Code names
+  a plugin server's tools (`mcp__plugin_x-mcp-ai_x__<tool>`), and nothing else. Exact names only,
+  no regular expression. A new write tool, or a listed tool that is gone, fails the gate.
+
+- **PLUGIN-3 — Ask, and fail closed** `P1` `[Q55]`
+  The hook prints one fixed `ask` decision and reads nothing: `echo` of one single-quoted literal,
+  which the POSIX shell and PowerShell print alike. `onFailure: "block"`: a hook that cannot start
+  refuses the write.
+
+- **PLUGIN-4 — Credentials** `P1` `[Q55]`
+  Every server variable is one `${user_config.<key>}` reference. An option that feeds a credential
+  (head-noun rule of the manifest guards) is `sensitive`. A literal value fails the gate.
+
+- **PLUGIN-5 — Exact pin** `P1` `[Q55]`
+  The server starts as `npx -y x-mcp-ai@<package.json version>`. A range, `latest`, no version or
+  any other `npx` option fails the gate.
+
+- **PLUGIN-6 — No orphan settings** `P1` `[Q55]`
+  An option that no variable uses, or a reference to an option that is not declared, fails.
+
+- **PLUGIN-7 — Directory rules the repo can check** `P1` `[Q55]`
+  The README has at least 40 words outside code blocks; the folder holds only the three files, no
+  symbolic link, no `.npmrc`, no `.DS_Store`, nothing over 256 KiB; the name is lowercase
+  kebab-case.
+
+Not covered: a run in a real Claude Code session (H3); how Claude Code substitutes an option that
+was never filled in (the guard relies on `default: ""`, as the Desktop bundle does); an x-mcp-ai
+server the user configured outside the plugin, whose tools have other names; the directory's own
+review and security scan.

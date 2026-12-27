@@ -1,0 +1,253 @@
+{
+  "name": "x-mcp-ai",
+  "displayName": "x-mcp-ai (X API v2)",
+  "version": "0.9.0",
+  "description": "Safety-first X (Twitter) API v2 MCP server: 49 typed tools across 12 packages, policy-gated.",
+  "author": {
+    "name": "Ivan Baev",
+    "email": "ivanbbaev@gmail.com",
+    "url": "https://github.com/IvanBBaev"
+  },
+  "homepage": "https://github.com/IvanBBaev/x-mcp#readme",
+  "repository": "https://github.com/IvanBBaev/x-mcp",
+  "license": "MIT",
+  "keywords": ["x", "twitter", "x-api", "mcp", "social-media"],
+  "network": { "hosts": ["api.x.com"] },
+  "mcpServers": {
+    "x": {
+      "command": "npx",
+      "args": ["-y", "x-mcp-ai@0.9.0"],
+      "env": {
+        "X_MCP_AUTH_MODE": "${user_config.auth_mode}",
+        "X_MCP_CLIENT_ID": "${user_config.client_id}",
+        "X_MCP_CLIENT_SECRET": "${user_config.client_secret}",
+        "X_MCP_BEARER_TOKEN": "${user_config.bearer_token}",
+        "X_MCP_TOKEN_FILE": "${user_config.token_file}",
+        "X_MCP_TOKEN_KEYCHAIN": "${user_config.token_keychain}",
+        "X_MCP_POLICY": "${user_config.policy}",
+        "X_MCP_POLICY_ALLOW": "${user_config.policy_allow}",
+        "X_MCP_POLICY_DENY": "${user_config.policy_deny}",
+        "X_MCP_HIDE_DENIED": "${user_config.hide_denied}",
+        "X_MCP_MEDIA_DIR": "${user_config.media_dir}",
+        "X_MCP_AVAILABILITY": "${user_config.availability}",
+        "X_MCP_PROFILES_FILE": "${user_config.profiles_file}",
+        "X_MCP_PROFILE": "${user_config.profile}",
+        "X_MCP_TIMEOUT_MS": "${user_config.timeout_ms}",
+        "X_MCP_LOG_LEVEL": "${user_config.log_level}",
+        "X_MCP_CREDIT_BUDGET": "${user_config.credit_budget}",
+        "X_MCP_BUDGET_MODE": "${user_config.budget_mode}",
+        "X_MCP_DAILY_BUDGET": "${user_config.daily_budget}",
+        "X_MCP_MONTHLY_BUDGET": "${user_config.monthly_budget}",
+        "X_MCP_MAX_CALL_COST": "${user_config.max_call_cost}",
+        "X_MCP_SPEND_LEDGER_FILE": "${user_config.spend_ledger_file}",
+        "X_MCP_AUDIT_FILE": "${user_config.audit_file}",
+        "X_MCP_WRITE_LIMITS": "${user_config.write_limits}",
+        "X_MCP_WRITE_COUNTER_FILE": "${user_config.write_counter_file}",
+        "X_MCP_CONFIRM_WRITES": "${user_config.confirm_writes}",
+        "X_MCP_CONFIRM_FALLBACK": "${user_config.confirm_fallback}",
+        "X_MCP_DM_ALLOW": "${user_config.dm_allow}",
+        "X_MCP_SIGN_IN": "${user_config.sign_in}",
+        "X_MCP_EXPECT_USER": "${user_config.expect_user}",
+        "X_MCP_BLOCK_PATTERNS": "${user_config.block_patterns}",
+        "X_MCP_ALLOW_PROXY": "${user_config.allow_proxy}"
+      }
+    }
+  },
+  "userConfig": {
+    "auth_mode": {
+      "type": "string",
+      "title": "Authentication mode",
+      "description": "oauth2 (user context, the default) or app-only. Leave empty for the default.",
+      "default": ""
+    },
+    "client_id": {
+      "type": "string",
+      "title": "OAuth 2.0 client ID",
+      "description": "Client ID of your X app (oauth2 mode). Run `npx -y x-mcp-ai authorize` once with the same ID.",
+      "default": ""
+    },
+    "client_secret": {
+      "type": "string",
+      "title": "OAuth 2.0 client secret",
+      "description": "Confidential clients only; PKCE public clients leave it empty.",
+      "default": "",
+      "sensitive": true
+    },
+    "bearer_token": {
+      "type": "string",
+      "title": "App-only bearer token",
+      "description": "Application-only bearer token (app-only mode).",
+      "default": "",
+      "sensitive": true
+    },
+    "token_file": {
+      "type": "string",
+      "title": "Token file",
+      "description": "Path of the OAuth 2.0 token store. Leave empty for the OS default (~/.config/x-mcp/tokens.json, %APPDATA%\\x-mcp\\tokens.json on Windows).",
+      "default": ""
+    },
+    "token_keychain": {
+      "type": "string",
+      "title": "Use the OS keychain",
+      "description": "1 = keep OAuth 2.0 tokens in the OS keychain (macOS, Linux) instead of a token file. Leave empty or 0 for the file.",
+      "default": ""
+    },
+    "policy": {
+      "type": "string",
+      "title": "Policy preset",
+      "description": "read-only (the default), engage, publish, manage or full.",
+      "default": ""
+    },
+    "policy_allow": {
+      "type": "string",
+      "title": "Policy allow cells",
+      "description": "Comma-separated op:domain cells allowed on top of the preset, e.g. read:dm,write:dm.",
+      "default": ""
+    },
+    "policy_deny": {
+      "type": "string",
+      "title": "Policy deny cells",
+      "description": "Comma-separated op:domain cells to deny; deny beats allow beats preset.",
+      "default": ""
+    },
+    "hide_denied": {
+      "type": "string",
+      "title": "Hide denied tools",
+      "description": "1 = drop policy-denied tools entirely instead of listing them annotated as denied.",
+      "default": ""
+    },
+    "media_dir": {
+      "type": "directory",
+      "title": "Media directory",
+      "description": "Uploads must resolve inside this directory. Media upload stays disabled while it is empty.",
+      "default": ""
+    },
+    "availability": {
+      "type": "string",
+      "title": "Special access classes",
+      "description": "Comma-separated specially provisioned classes: pilot, premium-user, enterprise. Empty = the conservative default.",
+      "default": ""
+    },
+    "profiles_file": {
+      "type": "string",
+      "title": "Profiles file",
+      "description": "Path to a profiles file holding named configuration blocks (multi-account).",
+      "default": ""
+    },
+    "profile": {
+      "type": "string",
+      "title": "Profile",
+      "description": "Name of the profile to select from the profiles file.",
+      "default": ""
+    },
+    "timeout_ms": {
+      "type": "string",
+      "title": "HTTP timeout (ms)",
+      "description": "Per-request timeout in milliseconds. Empty = 30000.",
+      "default": ""
+    },
+    "log_level": {
+      "type": "string",
+      "title": "Log level",
+      "description": "Diagnostics on stderr: silent, error, info (the default) or debug.",
+      "default": ""
+    },
+    "credit_budget": {
+      "type": "string",
+      "title": "Session budget (USD)",
+      "description": "Session spend cap in USD, e.g. 5.00. Empty = no cap.",
+      "default": ""
+    },
+    "budget_mode": {
+      "type": "string",
+      "title": "Budget mode",
+      "description": "warn (the default) or hard (calls past the cap fail with a budget error).",
+      "default": ""
+    },
+    "daily_budget": {
+      "type": "string",
+      "title": "Daily budget (USD)",
+      "description": "Spend cap per UTC day, kept across restarts in the spend ledger. Empty = no cap.",
+      "default": ""
+    },
+    "monthly_budget": {
+      "type": "string",
+      "title": "Monthly budget (USD)",
+      "description": "Spend cap per UTC month, kept across restarts in the spend ledger. Empty = no cap.",
+      "default": ""
+    },
+    "max_call_cost": {
+      "type": "string",
+      "title": "Per-call cost ceiling (USD)",
+      "description": "Refuse any single call, read or write, that may cost more than this. Empty = no ceiling.",
+      "default": ""
+    },
+    "spend_ledger_file": {
+      "type": "string",
+      "title": "Spend ledger file",
+      "description": "Path of the persisted spend ledger. Empty = off unless a daily or monthly budget is set (then ~/.config/x-mcp/spend-ledger.jsonl).",
+      "default": ""
+    },
+    "audit_file": {
+      "type": "string",
+      "title": "Write audit file",
+      "description": "Path of the write audit log: one JSON line per write-tool call (outcome, cost, ids; never text). Empty = off.",
+      "default": ""
+    },
+    "write_limits": {
+      "type": "string",
+      "title": "Write limits",
+      "description": "Caps on write calls per UTC hour (/h) or day (/d), in total or per policy cell, e.g. total=20/h,total=100/d,write:dm=5/h. Empty = off.",
+      "default": ""
+    },
+    "write_counter_file": {
+      "type": "string",
+      "title": "Write counter file",
+      "description": "Path of the persisted write counter. Empty = off unless write limits are set (then ~/.config/x-mcp/write-counter.jsonl).",
+      "default": ""
+    },
+    "confirm_writes": {
+      "type": "string",
+      "title": "Confirm writes",
+      "description": "Write cells (or all) whose calls Claude must confirm with you before anything is sent or charged, e.g. write:dm,destructive:content. Empty = off.",
+      "default": ""
+    },
+    "confirm_fallback": {
+      "type": "string",
+      "title": "Confirmation fallback",
+      "description": "When the client cannot ask: refuse (fail closed) or proceed (unconfirmed, with a warning). Empty = refuse.",
+      "default": ""
+    },
+    "dm_allow": {
+      "type": "string",
+      "title": "Allowed DM recipients",
+      "description": "Who may get a DM: account ids, @handles, 1:1 conversation ids (42-77) or group:<conversation id>, comma-separated. Empty = no limit beyond the policy.",
+      "default": ""
+    },
+    "sign_in": {
+      "type": "string",
+      "title": "Sign in from the chat",
+      "description": "1 = when no X account is signed in, show the X sign-in link and wait instead of failing. Needs http://127.0.0.1:8371/callback on your X app and a browser on this computer.",
+      "default": ""
+    },
+    "expect_user": {
+      "type": "string",
+      "title": "Expected X account",
+      "description": "The one X account this server may act as: a numeric account id or an @handle. A sign-in of another account is refused. Empty = any account.",
+      "default": ""
+    },
+    "block_patterns": {
+      "type": "string",
+      "title": "Blocked text in writes",
+      "description": "Refuse a write whose text or URL contains one of these. Comma-separated: @builtin for private keys, token formats and this server's own secrets, and plain text of your own. Empty = no scan.",
+      "default": "",
+      "sensitive": true
+    },
+    "allow_proxy": {
+      "type": "string",
+      "title": "Trust the env proxy",
+      "description": "1 = trust a Node env-proxying HTTP(S) proxy and silence the startup warning.",
+      "default": ""
+    }
+  }
+}

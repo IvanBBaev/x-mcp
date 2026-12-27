@@ -10,6 +10,12 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- A Claude Code plugin in `plugin/`: it starts this server as `npx -y x-mcp-ai@<version>`, pinned
+  to the release, asks for the same settings as the Desktop bundle (credentials as sensitive
+  options), and adds a `PreToolUse` hook that asks you before each of the 21 write tools. The
+  list of write tools comes from the policy cells; `scripts/plugin-guard.mjs` in `npm run gates`
+  fails when the plugin, the version or the list drift. Built, not submitted to any directory.
+  Not yet tried in a real Claude Code session. 0 B of `tools/list`.
 - `X_MCP_DM_ALLOW` lists who may get a DM: numeric account ids, `@handles`, 1:1 conversation ids
   (`42-77`) and `group:<conversation id>`. Any other recipient is refused before anything is sent,
   charged or asked, also on a dry run. Nothing is looked up, so an account listed by id is refused
