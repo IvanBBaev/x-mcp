@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 
-import { writePauseFlag } from '../../src/api/pauseflag.js';
+import { pauseFlagReader, writePauseFlag } from '../../src/api/pauseflag.js';
 import { parseConfig } from '../../src/core/config.js';
 import { DEMO_IDS, DEMO_LISTS, DEMO_POSTS, DEMO_USERS } from '../../src/demo/data.js';
 import { composeServer } from '../helpers/compose.js';
@@ -44,6 +44,7 @@ async function harness(t: TestContext, env: Record<string, string> = {}) {
     return Promise.reject(new Error('demo mode used the global fetch'));
   };
   const composition = composeServer(config, {
+    readPause: pauseFlagReader(config.pauseFile),
     dispatcher: mock.dispatcher,
     tokens,
     ledgerStore: {
