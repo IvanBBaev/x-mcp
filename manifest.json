@@ -53,6 +53,7 @@
         "X_MCP_CONFIRM_FALLBACK": "${user_config.confirm_fallback}",
         "X_MCP_DM_ALLOW": "${user_config.dm_allow}",
         "X_MCP_URL_POSTS": "${user_config.url_posts}",
+        "X_MCP_DEMO": "${user_config.demo}",
         "X_MCP_SIGN_IN": "${user_config.sign_in}",
         "X_MCP_EXPECT_USER": "${user_config.expect_user}",
         "X_MCP_BLOCK_PATTERNS": "${user_config.block_patterns}",
@@ -246,6 +247,12 @@
       "type": "string",
       "title": "Posts with a URL",
       "description": "allow or refuse. refuse = a post, thread or Article draft whose text has a URL is refused before anything is sent or charged (X charges $0.20 for such a post). DMs are not covered. Empty = allow.",
+      "default": ""
+    },
+    "demo": {
+      "type": "string",
+      "title": "Demo mode",
+      "description": "1 = answer every tool with canned data. Nothing is sent to X and no token is needed; every result is marked [demo].",
       "default": ""
     },
     "sign_in": {

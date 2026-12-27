@@ -194,6 +194,12 @@
           "format": "string"
         },
         {
+          "name": "X_MCP_DEMO",
+          "description": "Set to 1 for demo mode: canned data instead of X, nothing sent, no token needed; every result is marked [demo].",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "X_MCP_SIGN_IN",
           "description": "Set to 1 to let a call that needs a missing X sign-in show the human X's sign-in link (URL-mode elicitation) and wait; oauth2 mode only.",
           "isRequired": false,

@@ -16,6 +16,11 @@ development chronology lives in `WORKLOG.md`.
   list of write tools comes from the policy cells; `scripts/plugin-guard.mjs` in `npm run gates`
   fails when the plugin, the version or the list drift. Built, not submitted to any directory.
   Not yet tried in a real Claude Code session. 0 B of `tools/list`.
+- Demo mode: `X_MCP_DEMO=1` answers every tool with canned, invented data, so the server can be
+  tried without an X account. Nothing is sent to X and no token is needed or read. Every result,
+  refusal and confirmation question starts with `[demo]`, and `x_auth_status`, `doctor` and the
+  startup log say it. Policy, budgets and write checks behave as they do for real; no ledger,
+  counter or audit file is written. One new setting, no tool change (0 B `tools/list`).
 - `X_MCP_DM_ALLOW` lists who may get a DM: numeric account ids, `@handles`, 1:1 conversation ids
   (`42-77`) and `group:<conversation id>`. Any other recipient is refused before anything is sent,
   charged or asked, also on a dry run. Nothing is looked up, so an account listed by id is refused

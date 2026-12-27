@@ -98,6 +98,11 @@ src/
     (no oauth1.ts)    #   OAuth 1.0a: NO-GO, never built — docs/decisions/0001-oauth1-go-no-go.md
                       #   (T-307); its mode + credential vars removed from config by T-309
     endpoints/        #   thin typed wrappers: posts.ts, users.ts, dm.ts, lists.ts, ...
+  demo/               # demo mode, X_MCP_DEMO=1 (Q73); imports no network, disk or token code
+    data.ts           #   the invented users, posts, lists, DMs, news and counts
+    transport.ts      #   EndpointInvoker that answers from data.ts instead of api/http
+    stores.ts         #   in-memory stand-ins for the spend ledger and the write counter
+    registry.ts       #   wrapper that marks every result, refusal and question
   cli/                # bin subcommands, compiled into build/ so they ship
     dispatch.ts       #   argv → subcommand router
     authorize.ts      #   PKCE authorize: CSRF state, one-shot 127.0.0.1 listener, --manual
@@ -174,6 +179,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | What a covered call does when the client did not declare form elicitation: `refuse` (typed `policy` refusal, fail closed) \| `proceed` (unconfirmed, one stderr warning per process); ignored with a warning when `X_MCP_CONFIRM_WRITES` is unset |
 | `X_MCP_DM_ALLOW` | — (off) | Who may get a DM: comma-separated numeric account ids, `@handles`, 1:1 conversation ids (`42-77`) and `group:<conversation id>`, at most 1000; a malformed value is fatal. A recipient the list does not cover in the form the call uses is a typed `policy` refusal before any request or charge; nothing is looked up ([07 §35](07-corner-cases.md) DMALLOW-*) |
 | `X_MCP_URL_POSTS` | `allow` | `refuse`: a post, a thread or an Article draft whose text carries a URL (COST-4 detection) is a typed `policy` refusal before anything is counted, asked or charged; DMs are not covered; any other value is fatal ([07 §38](07-corner-cases.md) URLP-*) |
+| `X_MCP_DEMO` | `0` | `1` = demo mode: canned data from `src/demo/`, no X transport, no token store, no ledger or audit file; every result is marked `[demo]`. Startup-only; printed at every log level and by `doctor` ([07 §39](07-corner-cases.md) DEMO-*) |
 | `X_MCP_SIGN_IN` | `0` (off) | `1`: a call that needs the user token while none is stored shows X's authorization link over MCP elicitation (URL mode) and waits, before the write confirmation and the charge; ignored with a warning outside `oauth2` mode ([07 §27](07-corner-cases.md) SIGNIN-*) |
 | `X_MCP_EXPECT_USER` | — (off) | The one account this server may act as: a numeric account id or an `@handle`; anything else, or `app-only` mode, is refused at startup. A stored token of another account, or with none recorded, is a typed `auth` refusal before any request or charge; `X_MCP_SIGN_IN` is ignored with a warning ([07 §32](07-corner-cases.md) PIN-*) |
 | `X_MCP_BLOCK_PATTERNS` | — (off) | Outgoing secret scan: comma-separated entries, `@builtin` for the built-in set, anything else a plain case-insensitive substring (`\,` `\\` `\@` escape; 2–200 characters, at most 50 entries). A malformed value is fatal and the message names the entry's number, never its text ([07 §36](07-corner-cases.md) SCAN-*) |
@@ -450,7 +456,7 @@ The shipped guards, in order:
   (docs/07 §35).
 - `url-posts` (Q65): with `X_MCP_URL_POSTS=refuse`, refuses a post, a thread or an Article draft
   whose text carries a URL. It reads `outbound.urls` and covers three tools by name
-  (docs/07 §37).
+  (docs/07 §39).
 - `secret-scan` (Q67): `X_MCP_BLOCK_PATTERNS`, off unless set.
 
 A guard is `{ id, applies(tool), check(tool, input, facts) }`; `check` returns an `XError` or

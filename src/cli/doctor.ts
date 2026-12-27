@@ -538,6 +538,7 @@ function checkAccountPin(expected: ExpectedUser, stored: StoredGrant | null, rep
 
 /** Credential presence for the summary block — values are NEVER printed, only masked state. */
 function credentialsLine(config: Config): string {
+  if (config.demo === true) return 'none — demo mode reads no token';
   switch (config.authMode) {
     case 'oauth2': {
       const id = config.oauth2.clientId !== undefined ? 'set' : 'not set';
@@ -676,10 +677,13 @@ export function createDoctorCli(deps: DoctorDeps): (rest: readonly string[]) => 
     }
 
     await checkPaths(deps, config, report);
-    await checkGrant(deps, config, report);
+    // DEMO-8 — in demo mode there is no token to look at and no request to make.
+    if (config.demo !== true) await checkGrant(deps, config, report);
     checkProxy(config, report);
 
-    if (connect) {
+    if (config.demo === true) {
+      report('note', 'connectivity', 'skipped — demo mode sends nothing to X');
+    } else if (connect) {
       await checkConnectivity(deps, config, report);
     } else {
       report('note', 'connectivity', 'skipped — pass --connect to probe the API with one GET');

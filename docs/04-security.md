@@ -545,6 +545,19 @@ path is treated as adversarial. Controls, in order:
   value, and X does not document a format to recognise them by. The refusal and the audit line name
   the rule class (`operator pattern 2`), the refusal also the field; neither holds the text or the
   pattern. Treat the setting itself as a secret: its entries describe what you want to hide.
+- Demo mode (`X_MCP_DEMO=1`, [07 §39](07-corner-cases.md) DEMO-*) guarantees that nothing reaches
+  X and that no credential is used:
+  - The HTTP client, the token store and the sign-in are never created. The object that answers
+    instead holds canned data and has no network code. The configuration drops tokens, client
+    credentials and their file paths, so nothing later can open them.
+  - It is read once, at startup, from the environment. No tool input, prompt or client message
+    turns it on or off.
+  - Every result, refusal and confirmation question starts with `[demo]`, the server prints one
+    line at startup at every log level, and `x_auth_status` and `doctor` say it.
+  - Policy, budgets, write checks and the pause flag stay in force, so a refusal seen in demo mode
+    is the one a real run gives. A pass proves less: X itself may still refuse
+    the call, and the secret scan cannot compare this server's own credentials, because demo mode
+    does not hold them.
 - Rotate (revoke + re-authorize) tokens after any suspected leak: `x-mcp-ai revoke` revokes
   the stored pair at X and deletes it locally (Q17), then `x-mcp-ai authorize` mints a new one. `x-mcp-ai doctor` shows the
   resolved token file location and its permissions; `x_auth_status` shows the credential

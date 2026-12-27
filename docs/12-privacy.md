@@ -38,6 +38,10 @@ There are no other network call sites. The runtime dependency set is two package
 `@opentelemetry/api`, which is an interface only: it records and sends nothing unless an
 OpenTelemetry provider is registered in the process, and this server never registers one.
 
+**In demo mode there are none.** With `X_MCP_DEMO=1` the server makes none of these connections and
+reads no token. Every answer is canned data that ships with the package, and what the model asks
+or writes stays on the machine.
+
 **Host-scoping.** The `Authorization` header is attached **only** when the request URL
 matches the configured API origin, and redirects are never followed on token-bearing
 requests, so a token can never chase a `Location` header to a foreign host. Proxy
@@ -130,6 +134,8 @@ that as a deliberate decision with a legal basis, not a convenience toggle.
 | Fetched posts / users / DMs | **No.** Rendered into the tool result and discarded. | None — no cache, no database. |
 | Uploaded media | **No.** Read from `X_MCP_MEDIA_DIR` and streamed to X. | Your files stay yours. |
 | Logs | **No file.** stderr only; the client decides whether to persist its MCP log. | Client-controlled. |
+
+In demo mode (`X_MCP_DEMO=1`) the server writes none of these files.
 
 The list of allowed DM recipients (`X_MCP_DM_ALLOW`) stays in the server's environment. It is not
 sent to X, shown to the model, or written to the audit file or the log.

@@ -102,6 +102,8 @@ export interface AuthToolDeps {
   readonly rateLimit: Pick<RateLimitTracker, 'status' | 'apiVersion'>;
   /** Q19 — the persisted write-rate guard's read side; absent when it is not configured. */
   readonly writeRate?: Pick<WriteRateGuard, 'snapshot'>;
+  /** Demo mode (Q73): `x_auth_status` says so instead of naming an account or a token store. */
+  readonly demo?: true;
 }
 
 // --- Handler report shape --------------------------------------------------------------
@@ -118,7 +120,7 @@ interface RateLimitReport extends RateLimitStatus {
 // only when present, so the emitted object satisfies exactOptionalPropertyTypes.
 interface AuthStatusReport {
   auth_mode: AuthSessionInfo['authMode'];
-  token_store: TokenStoreKind;
+  token_store?: TokenStoreKind;
   scopes: string[];
   availability: readonly string[];
   policy: AuthSessionInfo['policy'];
@@ -127,6 +129,10 @@ interface AuthStatusReport {
   api_version?: string;
   note?: string;
 }
+
+const DEMO_NOTE =
+  'Demo mode: no account is signed in and no token store is open. Answers are ' +
+  'canned data and nothing is sent to X.';
 
 const APP_ONLY_NOTE =
   'Running under app-only authentication: there is no authenticated user, so user-context ' +
@@ -186,11 +192,15 @@ export function createAuthTools(deps: AuthToolDeps): AnyToolDef[] {
       const snap = deps.session.snapshot();
       const report: AuthStatusReport = {
         auth_mode: snap.authMode,
-        token_store: snap.tokenStore,
+        ...(deps.demo === true ? {} : { token_store: snap.tokenStore }),
         scopes: [...snap.scopes].sort(),
         availability: snap.availability,
         policy: snap.policy,
       };
+      if (deps.demo === true) {
+        report.note = DEMO_NOTE;
+        return { data: report, summary: 'auth: demo (no account)' };
+      }
       // CFG-7: only when it is actually overridden — see AuthSessionInfo.baseUrlOverride.
       if (snap.baseUrlOverride !== undefined) report.base_url_override = snap.baseUrlOverride;
       if (snap.authMode === 'user') {

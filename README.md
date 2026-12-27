@@ -80,6 +80,8 @@ model picks the tool. Three representative asks:
   (`X_MCP_CONFIRM_WRITES`), a list of allowed DM recipients (`X_MCP_DM_ALLOW`), a scan of outgoing
   text for secrets (`X_MCP_BLOCK_PATTERNS`), a local write audit log (`X_MCP_AUDIT_FILE`), and `dry_run: true`
   on `x_post_create`, `x_thread_create` and `x_dm_send` to preview a request without sending it.
+- **Demo mode** — `X_MCP_DEMO=1` runs every tool on canned, invented data: no X account, no
+  token, nothing sent. Policy, budgets and confirmations behave as they do for real.
 - **Two auth modes** — OAuth 2.0 PKCE user context (primary, rotating refresh tokens,
   single-flight refresh) and app-only bearer for read-only deployments.
   Opt-in `X_MCP_SIGN_IN=1` offers X's sign-in link inside the MCP client when no account is
@@ -231,6 +233,7 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | | Client without form elicitation: `refuse` (fail closed) \| `proceed` (unconfirmed, one stderr warning). |
 | `X_MCP_DM_ALLOW` | | | Who may get a DM: comma-separated account ids, `@handles`, 1:1 conversation ids (`42-77`), `group:<conversation id>`. Anyone else is refused before any request or charge. Unset = no limit beyond the policy. |
 | `X_MCP_URL_POSTS` | `allow` | | `refuse` = a post, thread or Article draft whose text carries a URL ($0.20 instead of $0.015) is refused before anything is sent or charged. DMs are not covered. |
+| `X_MCP_DEMO` | `0` | | `1` = demo mode: canned, invented data instead of X. Nothing is sent, no token is needed or read, and every result starts with `[demo]`. |
 | `X_MCP_SIGN_IN` | off | | `1` = when no token is stored, a call that needs your account shows X's sign-in link (URL-mode elicitation) and waits. `oauth2` mode only; needs `http://127.0.0.1:8371/callback` on the app. |
 | `X_MCP_EXPECT_USER` | | | The one X account this server may act as: a numeric account id or an `@handle`. A stored token of another account is refused before any request or charge. `oauth2` mode only; run `authorize` once more if your token was stored by 0.9.0 or older. |
 | `X_MCP_BLOCK_PATTERNS` | | ✅ | Refuse a write whose text or URL contains a secret: `@builtin` turns on the built-in set (private-key blocks, token and key formats, this server's own configured secrets); every other comma-separated entry is a plain substring of your own, in any case. Unset = off. |

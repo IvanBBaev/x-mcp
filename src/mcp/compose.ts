@@ -62,6 +62,9 @@ import type { Registry } from '../core/registry.js';
 import { createResolveCache } from '../core/resolve.js';
 import type { HandleLookup, ResolveCache } from '../core/resolve.js';
 import type { EndpointInvoker } from '../core/tooldef.js';
+import { withDemoMark } from '../demo/registry.js';
+import { createDemoLedgerStore, createDemoWriteCountStore } from '../demo/stores.js';
+import { createDemoTransport } from '../demo/transport.js';
 import { archiveTools } from '../tools/archive.js';
 import { createAuthTools } from '../tools/auth.js';
 import { gateByAvailability } from '../tools/availability.js';
@@ -399,10 +402,17 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     clock,
     secrets: [config.bearerToken, config.oauth2.clientSecret],
   });
-  const oauth2 = composeOAuth2(config, overrides, clock, sleep, dispatcher, logger);
+  // Q73 — demo mode: no token store, no authorization and no HTTP client is ever created, and an
+  // injected one is ignored (DEMO-3).
+  const demo = config.demo === true ? createDemoTransport() : undefined;
+  const oauth2 =
+    demo !== undefined
+      ? undefined
+      : composeOAuth2(config, overrides, clock, sleep, dispatcher, logger);
   // The oauth2 facade and `ports.tokens` must share ONE store instance (single-flight
   // locking, AUTH-2); other modes keep the inert stub unless a test injected its own.
-  const tokens = oauth2?.store ?? overrides.tokens ?? stubTokenStore();
+  const tokens =
+    demo !== undefined ? stubTokenStore() : (oauth2?.store ?? overrides.tokens ?? stubTokenStore());
 
   const ports: Ports = {
     clock,
@@ -414,7 +424,8 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
 
   const tracker = createRateLimitTracker(clock);
   const authContext: 'app' | 'user' = config.authMode === 'app-only' ? 'app' : 'user';
-  const authorization = oauth2?.authorization ?? createAuthorizationProvider(config);
+  const authorization =
+    demo !== undefined ? undefined : (oauth2?.authorization ?? createAuthorizationProvider(config));
 
   const mapError: ErrorMapper = (status, headers, body) =>
     mapHttpError(status, headers, body, clock.now());
@@ -424,6 +435,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
   // A bucket key wires both rate-limit seams to the tracker: the observer records every
   // response under it, and the 429 delay query reads the same bucket back (RATE-5).
   function clientFor(key?: string): EndpointInvoker {
+    if (demo !== undefined) return demo;
     const client = createHttpClient({
       sleep,
       random,
@@ -480,7 +492,10 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     ledgerFile === undefined
       ? undefined
       : createSpendLedger({
-          store: overrides.ledgerStore ?? createFileLedgerStore(ledgerFile),
+          store:
+            demo !== undefined
+              ? createDemoLedgerStore()
+              : (overrides.ledgerStore ?? createFileLedgerStore(ledgerFile)),
           clock,
           mode: config.budget.mode,
           ...(config.budget.dailyUsd !== undefined ? { dailyUsd: config.budget.dailyUsd } : {}),
@@ -511,7 +526,10 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     writeLimits === undefined
       ? undefined
       : createWriteRateGuard({
-          store: overrides.writeCounterStore ?? createFileWriteCountStore(writeLimits.file),
+          store:
+            demo !== undefined
+              ? createDemoWriteCountStore()
+              : (overrides.writeCounterStore ?? createFileWriteCountStore(writeLimits.file)),
           clock,
           limits: writeLimits.limits,
         });
@@ -525,6 +543,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     ...createAuthTools({
       session,
       rateLimit: tracker,
+      ...(demo !== undefined ? { demo: true } : {}),
       ...(writeRate !== undefined ? { writeRate } : {}),
     }),
     ...postsTools,
@@ -611,12 +630,13 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
       : {}),
   });
   // Q61 — the account pin; without `X_MCP_EXPECT_USER` this is the pipeline itself (PIN-5).
-  const registry = withAccountPin(pipeline, {
+  const pinned = withAccountPin(pipeline, {
     expected: config.expectUser,
     tokens,
     reachesX: (tool) => TOOL_BUCKETS[tool.name] != null,
     audit,
   });
+  const registry = demo !== undefined ? withDemoMark(pinned) : pinned;
 
   const resolver = {
     cache: createResolveCache(),

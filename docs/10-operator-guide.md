@@ -806,6 +806,32 @@ requests the same way.
 { "X_MCP_MEDIA_DIR": "~/Pictures/x-uploads" }
 ```
 
+### 6.6 Try it without an X account (demo mode)
+
+```json
+{ "X_MCP_DEMO": "1", "X_MCP_POLICY": "publish" }
+```
+
+Every tool answers from a small set of invented accounts, posts, lists and messages. Nothing is
+sent to X, and no token is needed or read, even if one is configured. Each result starts with
+`[demo]`, and the server prints one `DEMO MODE` line when it starts.
+
+- **What is real:** the policy, the budgets, the write checks, `x-mcp-ai pause` and the
+  confirmation question. Use it to see what a policy or a cap refuses before you connect an
+  account.
+- **What is not:** the cost figures are demo figures and are not written to the spend ledger or
+  the audit file. Daily, monthly and write-rate caps start from zero with each server process.
+- **What it does not do:** a search ignores its query, and a post you "create" does not appear in
+  a later read. Real accounts and posts are not in the data; take ids from a demo search. The
+  account pin and the in-session sign-in are off. `x_media_upload` still reads the local file, and
+  sends it nowhere.
+- `x_usage_get` and `x_post_counts_archive` need `X_MCP_AUTH_MODE=app-only`, as with X; demo mode
+  asks for no bearer token there.
+- **Commands:** `doctor` says that demo mode is on. `authorize` and `revoke` stop with an error
+  while it is set; `spend` still reports your real ledger, but shows the audit log as off.
+
+To go live, remove `X_MCP_DEMO` and restart the server. A running server never switches.
+
 ## 7. Command-line interface
 
 | Command | What it does |

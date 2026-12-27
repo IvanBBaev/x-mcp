@@ -944,3 +944,15 @@ test('AUTH-25: without the pin an unreadable store only warns', async () => {
     '[warn] granted scopes: the token store could not be read — store is locked',
   ]);
 });
+
+test('DEMO-8: demo mode is reported, no token is read and --connect sends nothing', async () => {
+  const f = makeDeps({
+    env: { ...HEALTHY_ENV, X_MCP_DEMO: '1' },
+    loadGrant: () => assert.fail('doctor read the token store in demo mode'),
+  });
+  assert.equal(await createDoctorCli(f.deps)(['--connect']), 0);
+  assert.match(f.stdout(), /DEMO MODE \(X_MCP_DEMO=1\)/);
+  assert.match(f.stdout(), /none — demo mode reads no token/);
+  assert.match(f.stdout(), /skipped — demo mode sends nothing to X/);
+  assert.deepEqual(f.httpCalls, []);
+});

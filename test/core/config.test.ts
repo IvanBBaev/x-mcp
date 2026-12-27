@@ -12,6 +12,7 @@ import {
   envProxyInUse,
   noProxyExemptsCredentialHosts,
   DEFAULT_BASE_URL,
+  DEMO_NOTICE,
 } from '../../src/core/config.js';
 import { XError } from '../../src/core/errors.js';
 
@@ -1199,4 +1200,41 @@ test('PAUSE-1: the pause flag sits in the directory of the spend ledger, set or 
   const moved = { ...env, X_MCP_SPEND_LEDGER_FILE: '~/x/ledger.jsonl' };
   assert.equal(parseConfig(moved).pauseFile, path.join(os.homedir(), 'x/paused.json'));
   assert.equal(pauseFilePath(moved), parseConfig(moved).pauseFile, 'the CLI and the server agree');
+});
+
+test('DEMO-1: demo mode is on only for a true X_MCP_DEMO and announces itself', () => {
+  for (const env of [{}, { X_MCP_DEMO: ' ' }, { X_MCP_DEMO: '0' }]) {
+    const off = parseConfig(env);
+    assert.equal(Object.hasOwn(off, 'demo'), false);
+    assert.ok(!off.warnings.includes(DEMO_NOTICE));
+  }
+  const on = parseConfig({ X_MCP_DEMO: ' 1 ' });
+  assert.equal(on.demo, true);
+  assert.equal(on.securityWarnings.filter((w) => w === DEMO_NOTICE).length, 1);
+  assert.equal(on.warnings.filter((w) => w === DEMO_NOTICE).length, 1);
+  assertFatal(() => parseConfig({ X_MCP_DEMO: 'maybe' }), /X_MCP_DEMO/);
+});
+
+test('DEMO-2: a demo configuration carries no credential, whatever the environment sets', () => {
+  const secrets = {
+    X_MCP_CLIENT_ID: 'marker-client',
+    X_MCP_CLIENT_SECRET: 'marker-secret',
+    X_MCP_TOKEN_FILE: '/marker/token.json',
+    X_MCP_AUDIT_FILE: '/marker/audit.jsonl',
+    X_MCP_SIGN_IN: '1',
+    X_MCP_EXPECT_USER: '@marker_user',
+  };
+  const cfg = parseConfig({ ...secrets, X_MCP_AUTH_MODE: 'oauth2', X_MCP_DEMO: '1' });
+  assert.doesNotMatch(JSON.stringify(cfg), /marker/);
+  assert.equal(
+    parseConfig({ X_MCP_CLIENT_ID: 'c', X_MCP_TOKEN_KEYCHAIN: '1', X_MCP_DEMO: '1' }).tokenKeychain,
+    false,
+  );
+  assert.equal(Object.hasOwn(cfg, 'signIn'), false);
+  assert.equal(Object.hasOwn(cfg, 'expectUser'), false);
+
+  const appOnly = { X_MCP_AUTH_MODE: 'app-only', X_MCP_DEMO: '1' };
+  assert.equal(parseConfig(appOnly).demo, true, 'no bearer token is needed');
+  const bearer = parseConfig({ ...appOnly, X_MCP_BEARER_TOKEN: 'marker-bearer' });
+  assert.doesNotMatch(JSON.stringify(bearer), /marker/);
 });

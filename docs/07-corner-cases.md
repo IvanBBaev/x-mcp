@@ -2170,3 +2170,48 @@ review and security scan.
   A text without a URL, a DM with one (a URL does not change its price), a poll option with one (X
   prices the post text only), a list name or description, media alt text, a bookmark folder name, and
   `x_article_publish`, which sends only a draft id. A test pins the three covered tools.
+
+---
+
+## 39. DEMO — Demo mode *(Q73, Phase 4)*
+
+`[Q73]` = the Q73 item. `X_MCP_DEMO=1` answers every tool from canned data (`src/demo/`) so the
+server can be tried without an X account. Two mistakes must be impossible: a demo that reaches X,
+and a demo answer taken for a real one. No tool changes (0 B `tools/list`, on or off).
+
+- **DEMO-1 — Switched on at startup, and said aloud** `P1` `[Q73]`
+  Only the environment turns it on, and it is read once. The start prints one stderr line, also
+  under `X_MCP_LOG_LEVEL=silent`. Unset, blank or `0`: nothing changes.
+
+- **DEMO-2 — No credential in the configuration** `P1` `[Q73]`
+  With it on, the bearer token, the client id and secret, the token file, the keychain, the audit
+  file, the sign-in and the account pin are absent from the parsed configuration, even when the
+  environment sets them. `app-only` mode starts without a bearer token.
+
+- **DEMO-3 — Nothing reaches X** `P1` `[Q73]`
+  The HTTP client and the token store are not created, and injected ones are ignored. Calling
+  every tool makes zero requests and never loads or stores a token. The code in `src/demo/`
+  imports nothing outside itself but the error type. A cancelled call stays cancelled.
+
+- **DEMO-4 — Every answer is marked** `P1` `[Q73]`
+  The summary of a read starts with "[demo] Not from X", that of a write or a dry run with
+  "[demo] Nothing was sent to X"; both call the cost figures demo figures. A refusal and a
+  confirmation question start with `[demo]` too. `x_auth_status` says demo and names no account.
+  No result names the setting: the model is not told how to leave demo mode (docs/04 §3).
+
+- **DEMO-5 — The data is invented, and its limits are stated** `P1` `[Q73]`
+  Handles are longer than X allows and ids larger than X can assign, so none can name a real
+  account or post; there are no links and no media. Searches ignore the query and nothing written
+  is remembered. An id or handle outside the data is reported as missing; a request without a
+  canned answer is a typed, non-retryable "not available in demo mode".
+
+- **DEMO-6 — Policy, budgets, checks and confirmation are the real ones** `P1` `[Q73]`
+  The same refusals, before any charge, and the same `tools/list` for the same policy. A tool that
+  needs an app-only token is refused in `oauth2` mode as usual.
+
+- **DEMO-7 — No trace on the machine** `P1` `[Q73]`
+  The daily and monthly caps and the write-rate caps count from zero in memory. The spend ledger,
+  the write counter and the audit file are neither read nor written.
+
+- **DEMO-8 — `doctor`** `P1` `[Q73]`
+  Reports demo mode, reads no token, and makes no request even with `--connect`.

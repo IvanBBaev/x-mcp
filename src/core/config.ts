@@ -124,6 +124,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_CONFIRM_FALLBACK',
   'X_MCP_DM_ALLOW',
   'X_MCP_URL_POSTS',
+  'X_MCP_DEMO',
   'X_MCP_AVAILABILITY',
   'X_MCP_MEDIA_DIR',
   'X_MCP_PROFILES_FILE',
@@ -134,6 +135,11 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_TIMEOUT_MS',
   'X_MCP_LOG_LEVEL',
 ]);
+
+/** The one startup line of demo mode (DEMO-1); `doctor` prints it too. */
+export const DEMO_NOTICE =
+  'DEMO MODE (X_MCP_DEMO=1): every answer is canned data, nothing is sent to X and no token ' +
+  'is read. Unset X_MCP_DEMO to use X.';
 
 // --- Public Config shape ---------------------------------------------------------------
 
@@ -237,6 +243,13 @@ export interface Config {
   readonly dmAllow?: DmAllowList;
   /** Whether a post, thread or Article draft may carry a URL (Q65); default `allow`. */
   readonly urlPosts: UrlPostsMode;
+  /**
+   * Demo mode (`X_MCP_DEMO=1`; Q73, docs/07 DEMO): canned answers, no X transport. With it on
+   * the fields that name a credential, the token store, the audit file, the sign-in and the
+   * account pin are absent from this object whatever the environment says (DEMO-2), so nothing
+   * downstream can open them.
+   */
+  readonly demo?: true;
   readonly profile?: ProfileSelection;
   readonly baseUrl: string;
   readonly allowInsecureBaseUrl: boolean;
@@ -639,6 +652,7 @@ const EnvObject = z.object({
   X_MCP_CONFIRM_FALLBACK: enumField(CONFIRM_FALLBACKS).optional(),
   X_MCP_DM_ALLOW: dmAllowField().optional(),
   X_MCP_URL_POSTS: enumField(URL_POSTS_MODES).default('allow'),
+  X_MCP_DEMO: flag().default('0'),
   X_MCP_AVAILABILITY: availabilityField().optional(),
   X_MCP_MEDIA_DIR: z.string().optional(),
   X_MCP_PROFILES_FILE: z.string().optional(),
@@ -694,7 +708,7 @@ const EnvSchema = EnvObject.superRefine((d, ctx) => {
         'X_MCP_CLIENT_ID / X_MCP_CLIENT_SECRET require X_MCP_AUTH_MODE=oauth2',
       );
     }
-    if (mode === 'app-only' && !has(d.X_MCP_BEARER_TOKEN)) {
+    if (mode === 'app-only' && !has(d.X_MCP_BEARER_TOKEN) && d.X_MCP_DEMO !== '1') {
       add('X_MCP_BEARER_TOKEN', 'X_MCP_AUTH_MODE=app-only requires X_MCP_BEARER_TOKEN');
     }
   }
@@ -950,6 +964,7 @@ export function parseConfig(
     X_MCP_CONFIRM_FALLBACK: normTrim(env.X_MCP_CONFIRM_FALLBACK),
     X_MCP_DM_ALLOW: normTrim(env.X_MCP_DM_ALLOW),
     X_MCP_URL_POSTS: normTrim(env.X_MCP_URL_POSTS),
+    X_MCP_DEMO: normTrim(env.X_MCP_DEMO),
     X_MCP_AVAILABILITY: normTrim(env.X_MCP_AVAILABILITY),
     X_MCP_MEDIA_DIR: norm(env.X_MCP_MEDIA_DIR),
     X_MCP_PROFILES_FILE: norm(env.X_MCP_PROFILES_FILE),
@@ -968,6 +983,7 @@ export function parseConfig(
   }
   const d = parsed.data;
 
+  const demo = d.X_MCP_DEMO === '1';
   const tokenKeychain = d.X_MCP_TOKEN_KEYCHAIN === '1';
 
   // CFG-3/CFG-6 — validate and resolve the selected profile when the root supplied the
@@ -1152,6 +1168,8 @@ export function parseConfig(
   }
   // CFG-6 — unknown profile keys and env-over-profile overrides (never a secret value).
   warnings.push(...(resolved?.warnings ?? []));
+  // DEMO-1 — always printed: a demo server must never pass for a real one.
+  if (demo) securityWarnings.push(DEMO_NOTICE);
   // CFG-7 — a non-default base URL is loud (banner + auth_status upstream).
   if (baseUrl !== DEFAULT_BASE_URL) {
     securityWarnings.push(`Using non-default X API base URL: ${baseUrl}`);
@@ -1177,20 +1195,22 @@ export function parseConfig(
 
   const config: Config = {
     authMode,
-    oauth2,
-    ...(bearerToken !== undefined ? { bearerToken } : {}),
-    ...(tokenFile !== undefined ? { tokenFile } : {}),
-    tokenKeychain,
+    // DEMO-2 — demo mode carries no credential and no path to one.
+    oauth2: demo ? {} : oauth2,
+    ...(bearerToken !== undefined && !demo ? { bearerToken } : {}),
+    ...(tokenFile !== undefined && !demo ? { tokenFile } : {}),
+    tokenKeychain: tokenKeychain && !demo,
     policy,
     budget,
     availability: toAvailability(d.X_MCP_AVAILABILITY),
     ...(mediaDir !== undefined ? { mediaDir } : {}),
-    ...(auditFile !== undefined ? { auditFile } : {}),
+    ...(auditFile !== undefined && !demo ? { auditFile } : {}),
     pauseFile: pauseFilePath(env),
     ...(writeLimits !== undefined ? { writeLimits } : {}),
-    ...(signIn ? { signIn } : {}),
-    ...(expectUser !== undefined ? { expectUser } : {}),
+    ...(signIn && !demo ? { signIn } : {}),
+    ...(expectUser !== undefined && !demo ? { expectUser } : {}),
     ...(blockPatterns !== undefined && !('error' in blockPatterns) ? { blockPatterns } : {}),
+    ...(demo ? { demo } : {}),
     ...(confirmWrites !== undefined ? { confirmWrites } : {}),
     ...(dmAllow !== undefined && 'list' in dmAllow ? { dmAllow: dmAllow.list } : {}),
     urlPosts: d.X_MCP_URL_POSTS,
