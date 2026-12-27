@@ -36,17 +36,18 @@ export function cleanReason(text: string | undefined): string | undefined {
   return sanitizeOptional(text?.replace(/\s+/gu, ' ').trim(), PAUSE_REASON_MAX);
 }
 
+/** No unlock hint for the model: no command, setting or path (docs/04 §3). */
 function refusal(state: Pause | BrokenPause): XError {
   if ('broken' in state) {
     return policyError(
       `The pause flag is there but cannot be used (${state.broken}), so writes count as paused. ` +
-        'Only the operator can lift this, with `x-mcp-ai resume`.',
+        'Only the operator can lift the pause. Reads still work.',
     );
   }
   const reason = state.reason === undefined ? '' : ` Reason: "${state.reason}".`;
   return policyError(
-    `Writes are paused since ${state.since}.${reason} ` +
-      'Only the operator can lift this, with `x-mcp-ai resume`. Reads still work.',
+    `Writes are paused by the operator since ${state.since}.${reason} ` +
+      'Only the operator can lift the pause. Reads still work.',
   );
 }
 

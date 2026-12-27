@@ -1973,9 +1973,10 @@ sections of their own. No setting and no tool change (0 B `tools/list`).
   `0700`.
 
 - **PAUSE-2 — What a pause stops** `P1` `[Q68]`
-  Every tool outside `read:*`, dry runs included: `policy`, `check: "pause"`, with the start time,
-  the reason and `x-mcp-ai resume`. No request, no charge, no write counted; the audit records the
-  refusal. No local path in the result. Reads work.
+  Every tool outside `read:*`, dry runs included: `policy`, `check: "pause"`, with the start time
+  and the reason, and that only the operator can lift the pause. No unlock hint
+  ([04 §3](04-security.md)): no command, setting or local path in the result. No request, no charge,
+  no write counted; the audit records the refusal. Reads work.
 
 - **PAUSE-3 — A flag that cannot be used** `P1` `[Q68]`
   Empty, malformed or oversized content, a symlink, a directory, a FIFO, no permission: writes count

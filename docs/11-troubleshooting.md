@@ -289,8 +289,8 @@ that is by design, so the model cannot hand you an escalation recipe. Consult
 **Writes are refused: paused** — `kind: "policy"` with `check: "pause"`. Nothing was sent or
 charged, and reads still work.
 
-- *"Writes are paused since …"*: someone ran `x-mcp-ai pause`. `x-mcp-ai resume` lifts it; no
-  restart is needed.
+- *"Writes are paused by the operator since …"*: someone ran `x-mcp-ai pause`. `x-mcp-ai resume`
+  lifts it; no restart is needed. The refusal does not tell the model this command.
 - *"The pause flag is there but cannot be used (…)"*: the flag is damaged, is not a regular file
   or cannot be read (`EACCES`, `ELOOP`, …). Writes count as paused. `x-mcp-ai resume` removes it;
   if that fails, fix the permissions of the directory it names.

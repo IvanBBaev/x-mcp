@@ -89,6 +89,9 @@ function refused(result: Result): { kind: string; message: string; check?: strin
   return (JSON.parse(block.text) as { error: ReturnType<typeof refused> }).error;
 }
 
+/** docs/04 §3: nothing in the result tells the model how to lift the pause. */
+const UNLOCK_HINT = /x-mcp-ai|resume|X_MCP_|paused\.json/i;
+
 test('PAUSE-2: a pause stops a running server at its next write, and only its writes', async (t) => {
   const h = await harness(t);
   assert.ok(h.file.startsWith(h.dir), 'the test never looks at the real directory');
@@ -113,9 +116,10 @@ test('PAUSE-2: a pause stops a running server at its next write, and only its wr
     assert.equal(error.check, 'pause');
     assert.match(
       error.message,
-      /paused since 2026-12-26T10:00:00\.000Z\. Reason: "too many posts"/,
+      /paused by the operator since 2026-12-26T10:00:00\.000Z\. Reason: "too many posts"/,
     );
-    assert.match(error.message, /x-mcp-ai resume/);
+    assert.match(error.message, /Only the operator can lift the pause\./);
+    assert.doesNotMatch(JSON.stringify(result), UNLOCK_HINT);
     assert.ok(!JSON.stringify(result).includes(h.dir), 'no local path in the result');
     const event = h.audit.at(-1);
     assert.equal(event?.outcome, 'refused');
@@ -141,6 +145,7 @@ test('PAUSE-3: a damaged flag refuses writes without naming the file', async (t)
   assert.equal(error.check, 'pause');
   assert.match(error.message, /cannot be used \(malformed\), so writes count as paused/);
   assert.ok(!JSON.stringify(result).includes(h.dir));
+  assert.doesNotMatch(JSON.stringify(result), UNLOCK_HINT);
   assert.equal(h.composition.budget.total(), 0);
   assert.deepEqual(h.writes, []);
   h.mock.assertDone();

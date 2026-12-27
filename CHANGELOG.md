@@ -27,8 +27,8 @@ development chronology lives in `WORKLOG.md`.
   new setting, no tool change (0 B `tools/list`).
 - `x-mcp-ai pause [--reason <text>]` stops every write, in servers that are already running too, and
   `x-mcp-ai resume` lifts it. Reads keep working. The refusal tells the model since when, the reason
-  and which command lifts it, so keep the reason free of anything sensitive. A pause flag that is
-  damaged or cannot be read counts as paused. No new setting, 0 B of `tools/list`.
+  and that only the operator can lift the pause, so keep the reason free of anything sensitive. A
+  pause flag that is damaged or cannot be read counts as paused. No new setting, 0 B of `tools/list`.
 - A result of a call that reached X carries `meta.rate_limit`: `remaining` and `reset_at` of that
   call's rate-limit window, as X reported them. It is absent when nothing was sent or X reported no
   limit. No extra request, 0 B of `tools/list`.

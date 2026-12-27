@@ -27,23 +27,31 @@ function refuse(readPause: ReadPause) {
   );
 }
 
-test('PAUSE-2: the refusal says since when, why, and how the operator lifts it', () => {
+/** docs/04 §3: a refusal names no command, setting or file that would lift it. */
+const UNLOCK_HINT = /x-mcp|resume|X_MCP_|paused\.json|`/i;
+
+test('PAUSE-2: the refusal says since when, why, and that only the operator lifts it', () => {
   const plain = refuse(() => ({ since: SINCE }));
   assert.equal(plain?.id, 'pause');
   assert.equal(plain.error.kind, 'policy');
   assert.equal(plain.error.retryable, false);
-  assert.match(plain.error.message, /Writes are paused since 2026-12-26T10:00:00\.000Z\. Only/);
-  assert.match(plain.error.message, /`x-mcp-ai resume`/);
-  assert.ok(!plain.error.message.includes('Reason'));
+  assert.equal(
+    plain.error.message,
+    'Refused by the local write check "pause": ' +
+      'Writes are paused by the operator since 2026-12-26T10:00:00.000Z. ' +
+      'Only the operator can lift the pause. Reads still work. Nothing was sent or charged.',
+  );
   const why = refuse(() => ({ since: SINCE, reason: 'too many posts' }));
   assert.match(why?.error.message ?? '', /Reason: "too many posts"\./);
+  assert.doesNotMatch(why?.error.message ?? '', UNLOCK_HINT);
 });
 
 test('PAUSE-3: a flag that cannot be used refuses the write and says so', () => {
   const refusal = refuse(() => ({ broken: 'EACCES' }));
   assert.equal(refusal?.id, 'pause');
   assert.match(refusal.error.message, /cannot be used \(EACCES\), so writes count as paused/);
-  assert.match(refusal.error.message, /`x-mcp-ai resume`/);
+  assert.match(refusal.error.message, /Only the operator can lift the pause\./);
+  assert.doesNotMatch(refusal.error.message, UNLOCK_HINT);
 });
 
 test('PAUSE-5: the flag is read once for every call, never remembered', () => {
