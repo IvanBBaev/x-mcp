@@ -612,6 +612,22 @@ claude.ai/directory/manage (a publication), an icon, and whether the repository 
 `marketplace.json` for `/plugin install`. The pin works once 0.9.0 is on npm. Not yet run in a real
 session (H3). `tools/list` +0 B, no new setting or dependency.
 
+**Agent skills shipped 2026-12-29 (queue Q63):** `plugin/skills/` holds four skills, each one
+`SKILL.md`: `mention-triage`, `thread-writing`, `cost-aware-research` and `search-operators`. Each
+names the tools it uses, has a price step before the first paid call and a `## Prices` table, carries
+the untrusted-content sentence, and the two that can write carry the approval sentence.
+`scripts/plugin-guard.mjs` checks them in `npm run gates`: every named tool is registered and priced
+in the class the tool reference shows, every dollar amount is a price the build states, and the
+frontmatter stays within the MCP skills extension's limits. The SDK's `loadSkills` (strict) loads
+the folder without a warning, so Q75 can serve it as is. Cases: docs/07 §37 (PLUGIN-8..11). Sources,
+read 2026-12-29: the plugin reference (<https://code.claude.com/docs/en/plugins-reference>: the
+`skills/<name>/SKILL.md` layout, found without a manifest field), the skills page
+(<https://code.claude.com/docs/en/skills>: `/plugin:skill` names, under 500 lines) and X's search
+documentation (<https://docs.x.com/x-api/posts/search/integrate/build-a-query>,
+<https://docs.x.com/x-api/posts/search/integrate/operators>: operators, the 512 / 1,024-character
+limits, and the precedence change of 2026-12-04, under which `OR` binds before AND). Not yet tried
+in a real session (H3). `tools/list` +0 B, no new setting or dependency.
+
 **Surface growth past 49 tools — design proposed 2026-12-27 (queue Q52):**
 [decisions/0005](decisions/0005-surface-growth-past-49-tools.md). Proposed, awaiting owner. It
 measures three ways on: packages off by default (`X_MCP_PACKAGES`, 0 B on the default payload),
