@@ -24,6 +24,12 @@ sponsored by X Corp.
   Article and delete. The permission prompt carries the label `[plugin:x-mcp-ai]`. Read tools
   are not asked about. The list of write tools is generated from the server's policy cells, so
   it changes with the release.
+- **Four skills** in `skills/`, which Claude Code offers as `/x-mcp-ai:<name>` and loads on its
+  own when a task fits: `mention-triage` (sort mentions, draft replies, post only approved ones),
+  `thread-writing` (draft, price and post a thread), `cost-aware-research` (size a question with
+  counts before reading posts) and `search-operators` (the query syntax of the search tools). Each
+  names the tools it uses and their list prices, treats what X returns as data, and asks before
+  any write. They add no tool and no permission.
 
 ## Setup
 

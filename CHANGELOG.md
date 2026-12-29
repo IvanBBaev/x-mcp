@@ -10,6 +10,13 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- Four agent skills in the Claude Code plugin (`plugin/skills/`): `mention-triage`,
+  `thread-writing`, `cost-aware-research` and `search-operators`. Each names the tools it uses
+  with their list prices, has a price step before the first paid call, treats what X returns as
+  data, and the two that can write ask for approval of each call. `scripts/plugin-guard.mjs`
+  checks them against the registry and the price table, so a renamed tool or a changed price
+  fails the gate. The MCP skills extension of the SDK loads the same folder unchanged. 0 B of
+  `tools/list`.
 - A Claude Code plugin in `plugin/`: it starts this server as `npx -y x-mcp-ai@<version>`, pinned
   to the release, asks for the same settings as the Desktop bundle (credentials as sensitive
   options), and adds a `PreToolUse` hook that asks you before each of the 21 write tools. The

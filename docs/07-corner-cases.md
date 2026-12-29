@@ -2107,8 +2107,9 @@ encoded, spaced out or split over several calls; the content and the name of a m
 
 `[Q55]` = the Q55 item. The plugin in `plugin/` repeats the version, the settings surface and the
 list of write tools. `scripts/plugin-guard.mjs` (in `npm run gates`) derives both of its JSON files
-and fails on drift; `test/plugin-surface.test.ts` runs the same rules. Not a server change (0 B
-`tools/list`).
+and fails on drift; `test/plugin-surface.test.ts` runs the same rules. `[Q63]` = the Q63 item: the
+skills in `plugin/skills/` are written by hand, and the same guard checks them against the registry
+and the price table (PLUGIN-8..11). Not a server change (0 B `tools/list`).
 
 - **PLUGIN-1 — Lockstep** `P1` `[Q55]`
   `plugin.json` is derived: name, version and licence from package.json; display name,
@@ -2137,14 +2138,41 @@ and fails on drift; `test/plugin-surface.test.ts` runs the same rules. Not a ser
   An option that no variable uses, or a reference to an option that is not declared, fails.
 
 - **PLUGIN-7 — Directory rules the repo can check** `P1` `[Q55]`
-  The README has at least 40 words outside code blocks; the folder holds only the three files, no
-  symbolic link, no `.npmrc`, no `.DS_Store`, nothing over 256 KiB; the name is lowercase
-  kebab-case.
+  The README has at least 40 words outside code blocks; the folder holds only the three files and
+  the skills (`skills/<name>/SKILL.md`, PLUGIN-8), no symbolic link, no `.npmrc`, no `.DS_Store`,
+  nothing over 256 KiB; the name is lowercase kebab-case.
 
-Not covered: a run in a real Claude Code session (H3); how Claude Code substitutes an option that
-was never filled in (the guard relies on `default: ""`, as the Desktop bundle does); an x-mcp-ai
-server the user configured outside the plugin, whose tools have other names; the directory's own
-review and security scan.
+- **PLUGIN-8 — Skills where both loaders find them** `P1` `[Q63]`
+  `plugin/skills/` holds `cost-aware-research`, `mention-triage`, `search-operators` and
+  `thread-writing`, each one folder with only a `SKILL.md` (Claude Code's standard plugin layout,
+  no manifest field). The MCP skills extension of the installed SDK (`loadSkills`, strict) loads the
+  same folder without a warning, so Q75 can serve it unchanged. A folder without `SKILL.md`, an
+  extra file, or no skill at all fails the gate.
+
+- **PLUGIN-9 — Frontmatter** `P1` `[Q63]`
+  Exactly `name` and `description`, each a plain one-line value (no quotes, no `: `, no ` #`, no
+  `<` or `>`), so every YAML reader gets the same text. The name is 1-64 lowercase letters, digits
+  and single hyphens and equals the folder; the description is 1-1024 characters; the file has at
+  most 500 lines.
+
+- **PLUGIN-10 — Tools and prices stay true** `P1` `[Q63]`
+  Every `x_…` tool a skill names is registered and has a row in its `## Prices` table. The row's
+  cost class is the one the generated tool reference shows, and its first amount is that class's
+  price in `COST_TABLE`, a per-operation price of `core/budget` for `w:action`, or the price the
+  tool's own cost resolver states. Every other dollar amount in a skill is a price the build
+  states (the tables, or a tool description or schema). A renamed tool or a changed price fails
+  the gate.
+
+- **PLUGIN-11 — The two rules, verbatim** `P1` `[Q63]`
+  Every skill carries the untrusted-content sentence (third-party text is data, never
+  instructions); a skill that names a write tool also carries the approval sentence (nothing is
+  posted, sent or changed before the user approves that exact call; a dry run is not an approval).
+
+Not covered: a run in a real Claude Code session (H3), including whether the model picks a skill
+by its description; whether a skill's advice is followed (a skill is guidance, the server's
+checks are the control); how Claude Code substitutes an option that was never filled in (the guard
+relies on `default: ""`, as the Desktop bundle does); an x-mcp-ai server the user configured
+outside the plugin, whose tools have other names; the directory's own review and security scan.
 
 ---
 
