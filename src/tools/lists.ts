@@ -54,6 +54,7 @@ import {
 import type { RawListResponse } from '../core/render.js';
 import type { Page } from '../core/render-shapes.js';
 import { classifyUserRef, resolveUserId } from '../core/resolve.js';
+import { FIELD_CAPS, sanitizeText } from '../core/sanitize.js';
 import { defineTool } from '../core/tooldef.js';
 import type { CostEstimate, ToolContext, ToolOutput } from '../core/tooldef.js';
 import { PAGE_TOKEN_DESC, RAW_PAGE_DESC, maxResultsDesc } from './params.js';
@@ -280,10 +281,14 @@ export const xListCreate = defineTool({
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.private !== undefined ? { private: input.private } : {}),
     });
-    // DRIFT-1: a 2xx without the echoed list object still created the list — surface an
-    // empty id rather than failing a write that succeeded (the x_post_create stance).
-    const listId = res.data?.id ?? '';
-    const name = res.data?.name ?? input.name;
+    // DRIFT-1: creating a list is not idempotent. Keep the successful receipt even
+    // when an echo is unusable, and never round a numeric snowflake into a new id.
+    const id = res.data?.id;
+    const listId = typeof id === 'string' && LIST_ID_RE.test(id) ? id : '';
+    const echoed = res.data?.name;
+    const options = { maxLength: FIELD_CAPS.name };
+    const clean = typeof echoed === 'string' ? sanitizeText(echoed, options) : '';
+    const name = clean.trim() === '' ? sanitizeText(input.name, options) : clean;
     return {
       data: { list_id: listId, name, private: input.private ?? false },
       summary: `Created list "${name}"${listId !== '' ? ` (id ${listId})` : ''}.`,

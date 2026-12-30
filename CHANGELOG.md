@@ -193,6 +193,9 @@ development chronology lives in `WORKLOG.md`.
   hints. A confirmed media ID remains available, and invalid delays no longer appear in polling advice.
 - `x_dm_send` still reports a successful send when a receipt includes a blank or non-string
   conversation or event ID. The result keeps any usable ID and omits the malformed one.
+- `x_list_create` keeps a successful creation receipt when X returns a malformed ID or name.
+  An unusable ID becomes an empty string. A missing or blank name falls back to the requested
+  name. Both name sources use the same text cleanup as list reads.
 
 ## [0.9.0] - 2026-12-25
 

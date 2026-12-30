@@ -15,6 +15,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 
 import { mapHttpError } from '../../src/api/errors.js';
 import { createHttpClient } from '../../src/api/http.js';
@@ -31,6 +32,7 @@ import type {
   RawUser,
 } from '../../src/core/render.js';
 import type { AnyToolDef, ToolContext } from '../../src/core/tooldef.js';
+import { renderStructuredResult, toolOutputSchema } from '../../src/mcp/structured.js';
 import {
   listsTools,
   xListCreate,
@@ -324,6 +326,36 @@ test('DRIFT-1: create with an empty 2xx envelope still succeeds with an empty id
   assert.equal(out.summary, 'Created list "Bare".');
   mock.assertDone();
   await mock.close();
+});
+
+test('DRIFT-1: create keeps usable fields of a malformed list receipt', async () => {
+  const schema: Record<string, unknown> | undefined = toolOutputSchema('x_list_create');
+  assert.ok(schema);
+  const validate = new AjvJsonSchemaValidator().getValidator(schema);
+  const mock = mockHttp();
+  try {
+    for (const { data, listId, name } of [
+      { data: { id: LIST_ID, name: { toString: false } }, listId: LIST_ID, name: 'Local' },
+      { data: { id: 123, name: 'Re\u202emote' }, listId: '', name: 'Remote' },
+      { data: { id: { toString: false }, name: '   ' }, listId: '', name: 'Local' },
+      { data: { id: 'not-an-id', name: '\u200b' }, listId: '', name: 'Local' },
+    ]) {
+      const input = { name: 'Lo\u200bcal', private: true };
+      mock.pool
+        .intercept({ path: '/2/lists', method: 'POST', body: JSON.stringify(input) })
+        .reply(201, { data });
+      const out = await xListCreate.handler(input, contextFor(mock));
+      assert.deepEqual(out.data, { list_id: listId, name, private: true });
+      const suffix = listId === '' ? '' : ` (id ${listId})`;
+      assert.equal(out.summary, `Created list "${name}"${suffix}.`);
+      const meta = { cost_usd: 0, session_total_usd: 0 };
+      const verdict = validate(renderStructuredResult({ ...out, meta }).structuredContent);
+      assert.ok(verdict.valid, verdict.errorMessage);
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
 });
 
 // --- x_list_update ---------------------------------------------------------------
