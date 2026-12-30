@@ -46,8 +46,9 @@ independently of any client.
 |---|---|---|
 | Transport | stdio only. One JSON-RPC frame per line on stdout; nothing else ever reaches stdout. | `protocol-verified` — [`test/mcp/spawn.test.ts:111`](../test/mcp/spawn.test.ts) |
 | Protocol version | Echoes the client's request when it is one of `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, `2024-10-07`. An unrecognised version falls back to `2025-11-25`. | `protocol-verified` — [`test/mcp/protocol.test.ts`](../test/mcp/protocol.test.ts) |
-| Capabilities | Exactly `{"tools":{},"prompts":{}}`. No `listChanged`, no resources, logging, completions, sampling, elicitation or roots. With `X_MCP_CONFIRM_WRITES` set the server *sends* `elicitation/create` (form mode) to a client that declared the `elicitation` capability — a request, not a server capability (Q18, §6). With `X_MCP_SIGN_IN=1` it does the same in URL mode, and sends `notifications/elicitation/complete`, to a client that declared `elicitation.url` (Q23, §6). | `protocol-verified` — [`src/mcp/server.ts`](../src/mcp/server.ts), [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
+| Capabilities | Exactly `{"tools":{},"prompts":{},"resources":{}}`. No `listChanged`, no resource `subscribe`, no logging, completions, sampling, elicitation or roots. With `X_MCP_CONFIRM_WRITES` set the server *sends* `elicitation/create` (form mode) to a client that declared the `elicitation` capability — a request, not a server capability (Q18, §6). With `X_MCP_SIGN_IN=1` it does the same in URL mode, and sends `notifications/elicitation/complete`, to a client that declared `elicitation.url` (Q23, §6). | `protocol-verified` — [`src/mcp/server.ts`](../src/mcp/server.ts), [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
 | Prompts | `prompts/list` returns up to 5 workflow templates over the existing tools (`x_mentions_triage`, `x_thread_draft`, `x_topic_digest`, `x_conversation_summary`, `x_account_overview`); a prompt whose required tools are denied by the policy is not listed. `prompts/get` returns one `user` message; an unknown or hidden prompt, a missing required argument, an unknown argument, an over-long value or a malformed `post` reference is `-32602 Invalid params`. Not part of `tools/list` — no context-budget bytes. | `protocol-verified` — [`test/mcp/prompts.test.ts`](../test/mcp/prompts.test.ts) |
+| Resources | `resources/list` returns up to 5 local resources: `x-mcp://policy`, `x-mcp://spend`, `x-mcp://rate-limits` and `x-mcp://pricing` (JSON) and `x-mcp://guide/search-operators` (Markdown), each with `audience` and `priority` annotations. A resource whose reporting tool the policy denies is not listed. `resources/read` sends nothing to X and charges nothing; an unknown or hidden URI is `-32602 Invalid params` with `data.uri`. `resources/templates/list` is empty. On 2026-07-28 a read carries `ttlMs: 0`, `cacheScope: "private"`. Not part of `tools/list` — no context-budget bytes. | `protocol-verified` — [`test/mcp/resources.test.ts`](../test/mcp/resources.test.ts) |
 | `instructions` | 944 characters returned on `initialize`. | `protocol-verified` — [`test/mcp/server.test.ts:179`](../test/mcp/server.test.ts) |
 | `tools/list` | 49 tools, delivered in one response (~77 KB, 76,597 B), `nextCursor` absent. Every tool carries `inputSchema`, `outputSchema` and `annotations`. | `protocol-verified` — [`test/mcp/spawn.test.ts:129`](../test/mcp/spawn.test.ts) (count), [`test/mcp/server.test.ts:134`](../test/mcp/server.test.ts) (schemas), [`test/mcp/structured.test.ts:174`](../test/mcp/structured.test.ts) (output-schema coverage) |
 | `tools/call` success | `content[0]` is a JSON text block **and** `structuredContent` is the same object. | `protocol-verified` — [`test/mcp/structured.test.ts:134`](../test/mcp/structured.test.ts) |
@@ -62,9 +63,9 @@ independently of any client.
 **What this means for a client.** A client needs nothing beyond stdio spawn, `env`
 injection, `initialize`, `tools/list` and `tools/call`. Any client that cannot do those
 five things cannot use this server; any client that can needs no other feature — prompts
-are optional convenience templates, and a client that ignores them loses no tool. There is
-no tool- or prompt-list-changed notification, so a client that caches either list across a
-session sees a stable list — which is correct here, since the policy is fixed at startup.
+are optional convenience templates and resources optional context, and a client that ignores
+them loses no tool. There is no tool-, prompt- or resource-list-changed notification, so a
+client that caches a list across a session sees a stable list — which is correct here, since the policy is fixed at startup.
 
 ## 3. The matrix
 

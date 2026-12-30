@@ -651,6 +651,17 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
       rounds,
       resolveCache: resolver.cache,
       progress,
+      // Q74 — the resources read the same state as the auth and usage tools, never X.
+      resources: {
+        registry,
+        session,
+        budget,
+        spend,
+        rateLimit: tracker,
+        ...(ledger !== undefined ? { ledger } : {}),
+        ...(writeRate !== undefined ? { writeRate } : {}),
+        ...(demo !== undefined ? { demo: true } : {}),
+      },
     });
 
   return { createServer, registry, tracker, budget, logger, resolver };

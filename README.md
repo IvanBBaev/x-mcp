@@ -437,10 +437,20 @@ which x-mcp reports as a `forbidden` error that names this rule.
 
 ## Resources
 
-Not part of 1.0, and not a committed roadmap item. The server's declared capabilities are
-exactly `{"tools":{}}` — no `resources` (see [`docs/13-compatibility.md`](docs/13-compatibility.md)
-§2). Exposing read-only state (e.g. auth context, rate-limit table) as addressable resources
-is at most a post-1.0 exploratory idea, evaluated only if a real use case emerges.
+The server lists five read-only resources (`resources/list`) that you can attach to a
+conversation, or a client can read, without a tool call. Reading one sends nothing to X and
+costs nothing, and no `tools/list` bytes are added. A resource whose tool the policy denies is
+not listed, and the tool lists inside follow `tools/list`.
+
+| URI | Type | Content |
+|---|---|---|
+| `x-mcp://policy` | JSON | The policy preset, the twelve cells, and the cell of every listed tool. |
+| `x-mcp://spend` | JSON | The session's local spend estimate by tool, its limit and mode, and the daily and monthly totals when the spend ledger is on. |
+| `x-mcp://rate-limits` | JSON | The rate-limit windows X reported per endpoint bucket, and the write caps when they are set. |
+| `x-mcp://pricing` | JSON | The list prices the budget charges from, per cost class and per operation, and the class of every allowed tool. |
+| `x-mcp://guide/search-operators` | Markdown | The query syntax of the search and count tools (the text of the `search-operators` plugin skill). |
+
+In Claude Code, type `@` to pick one. Details: [`docs/13-compatibility.md`](docs/13-compatibility.md) §2.
 
 ## Prompts
 
@@ -477,7 +487,7 @@ src/
 │                       #   pauseflag, jsonltail, oauth2/, endpoints/
 ├── tools/              # one module per package (posts, search, graph, …)
 ├── mcp/                # compose, server, rounds, schema, structured, gates, session, prompts,
-│                       #   progress
+│                       #   resources, guides, progress
 └── cli/                # dispatch, authorize, doctor, revoke, spend, call, pause
 ```
 

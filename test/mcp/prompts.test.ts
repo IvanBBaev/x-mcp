@@ -96,7 +96,7 @@ async function rejectsInvalid(
 
 test('prompts: the server advertises the prompts capability without listChanged', async () => {
   const { client } = await connect();
-  assert.deepEqual(client.getServerCapabilities(), { tools: {}, prompts: {} });
+  assert.deepEqual(client.getServerCapabilities(), { tools: {}, prompts: {}, resources: {} });
   await client.close();
 });
 

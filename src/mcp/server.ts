@@ -14,7 +14,10 @@ import type {
   GetPromptResult,
   InputRequiredResult,
   ListPromptsResult,
+  ListResourceTemplatesResult,
+  ListResourcesResult,
   ListToolsResult,
+  ReadResourceResult,
 } from '@modelcontextprotocol/server';
 
 import { CONFIRM_TIMEOUT_MS } from '../core/confirm.js';
@@ -29,6 +32,8 @@ import type { EndpointInvoker } from '../core/tooldef.js';
 import type { ResolveCache } from '../core/resolve.js';
 import type { ProgressBridge } from './progress.js';
 import { promptListing, renderPrompt } from './prompts.js';
+import { readResource, resourceListing } from './resources.js';
+import type { ResourceDeps } from './resources.js';
 import { requestCapabilities } from './rounds.js';
 import type { InputRounds } from './rounds.js';
 import { toolInputSchema } from './schema.js';
@@ -71,6 +76,11 @@ export interface McpServerDeps {
    * ever emits progress.
    */
   readonly progress?: ProgressBridge;
+  /**
+   * What the resources report from (Q74); the registry in it is the one above. Absent → no
+   * `resources` capability and no resource handler (a bare adapter in a test).
+   */
+  readonly resources?: ResourceDeps;
 }
 
 /**
@@ -176,7 +186,11 @@ export function buildMcpServer(deps: McpServerDeps): Server {
   const server = new Server(
     { name: SERVER_NAME, version: SERVER_VERSION },
     {
-      capabilities: { tools: {}, prompts: {} },
+      capabilities: {
+        tools: {},
+        prompts: {},
+        ...(deps.resources === undefined ? {} : { resources: {} }),
+      },
       instructions: INSTRUCTIONS,
       requestState: { verify: deps.rounds.verify },
       // A 2025-11-25 client is asked by a request of its own, exactly as before (MODERN-12).
@@ -300,6 +314,22 @@ export function buildMcpServer(deps: McpServerDeps): Server {
   server.setRequestHandler('prompts/get', (request): GetPromptResult =>
     renderPrompt(deps.registry, request.params.name, request.params.arguments),
   );
+
+  // resources/list + resources/read (queue Q74) — local state and reference text, filtered by
+  // the same policy view. No `subscribe`, no `listChanged`: the list is fixed for the session,
+  // and the contents are read fresh on every request. No templates, so an empty template list.
+  const resources = deps.resources;
+  if (resources !== undefined) {
+    server.setRequestHandler('resources/list', (): ListResourcesResult => ({
+      resources: resourceListing(resources.registry),
+    }));
+    server.setRequestHandler('resources/templates/list', (): ListResourceTemplatesResult => ({
+      resourceTemplates: [],
+    }));
+    server.setRequestHandler('resources/read', (request): ReadResourceResult =>
+      readResource(resources, request.params.uri),
+    );
+  }
 
   return server;
 }

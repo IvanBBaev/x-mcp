@@ -2243,3 +2243,58 @@ and a demo answer taken for a real one. No tool changes (0 B `tools/list`, on or
 
 - **DEMO-8 — `doctor`** `P1` `[Q73]`
   Reports demo mode, reads no token, and makes no request even with `--connect`.
+
+---
+
+## 40. RES — Resources *(Q74, Phase 4)*
+
+`[Q74]` = the Q74 item. The server declares `resources` and lists five fixed URIs
+(`src/mcp/resources.ts`): `x-mcp://policy`, `x-mcp://spend`, `x-mcp://rate-limits`,
+`x-mcp://pricing` and `x-mcp://guide/search-operators`. A user can attach them, or a client read
+them, without a tool call. No tool changes (0 B `tools/list`). Spec read 2026-12-30: resources in
+revisions 2025-11-25 and 2026-07-28 (`modelcontextprotocol.io/specification/<revision>/server/resources`).
+
+- **RES-1 — Declared without `subscribe` or `listChanged`** `P2` `[Q74]`
+  The capability is `resources: {}`. Each listed resource has a name, title, description, MIME
+  type and the `audience` and `priority` annotations. There are no templates:
+  `resources/templates/list` answers with an empty list.
+
+- **RES-2 — Local only** `P1` `[Q74]`
+  Reading any resource sends nothing to X, charges nothing to the session estimate or the spend
+  ledger, takes no rate-limit slot and counts no write, in both budget modes.
+
+- **RES-3 — Policy-aware** `P1` `[Q74]`
+  A resource is listed only while a tool that reports the same state is listed and allowed:
+  `policy` with `x_auth_status`, `spend` with `x_usage_get`, `rate-limits` with
+  `x_rate_limit_status`, the guide with one of the search and count tools. `pricing` is always
+  listed. The tool lists inside `policy` and `pricing` follow `tools/list`: a tool that
+  `X_MCP_HIDE_DENIED` hides is not named, and `pricing` names only allowed tools. A hidden
+  resource reads as unknown (RES-4).
+
+- **RES-4 — An unknown URI is `-32602`** `P2` `[Q74]`
+  An unknown or hidden URI is a JSON-RPC `-32602` error whose `data` is `{uri}` (the 2026-07-28
+  rule; the SDK sends the same code on 2025-11-25), never an empty `contents`. Matching is exact:
+  no case folding, no trailing slash, no other scheme.
+
+- **RES-5 — The same state the tools report** `P1` `[Q74]`
+  `policy` carries the preset and cells `x_auth_status` reports, `rate-limits` the buckets and
+  write caps of `x_rate_limit_status`, `spend` the session estimate by tool and, when the ledger
+  is on, the day and month totals of `x_usage_get`. `pricing` is the class table the budget
+  charges from, the per-operation prices and the URL-post price `x_post_create` quotes.
+
+- **RES-6 — The guide is the skill** `P2` `[Q74]`
+  The text of `x-mcp://guide/search-operators` equals the body of
+  `plugin/skills/search-operators/SKILL.md`, so the plugin guard's price check (PLUGIN-10) covers
+  it too. The npm package does not ship `plugin/`, so the text is compiled in.
+
+- **RES-7 — Demo mode is marked** `P1` `[Q74]`
+  Under `X_MCP_DEMO=1` every JSON resource opens with a `demo` note saying the figures come from
+  canned answers; none names the setting (DEMO-4).
+
+- **RES-8 — Revision 2026-07-28** `P2` `[Q74]`
+  A 2026-07-28 client lists and reads the same resources. A read answers `ttlMs: 0` and
+  `cacheScope: "private"`, because the contents change with every call.
+
+Not covered: a real client attaching a resource (H3); update notifications for `spend` and
+`rate-limits` (`subscriptions/listen` on 2026-07-28), which are not built; resources per post or
+user (templates), which would be paid reads.

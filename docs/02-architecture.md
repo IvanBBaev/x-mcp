@@ -123,6 +123,8 @@ src/
     session.ts        #   config-derived auth session snapshot for the auth tools
     progress.ts       #   media progress events → notifications/progress
     prompts.ts        #   prompts/list + prompts/get workflow templates, policy-filtered (Phase 4)
+    resources.ts      #   resources/list + resources/read: local state and the price table, policy-filtered (Q74)
+    guides.ts         #   the search-operators guide text behind one resource (Q74)
   tools/              # one file per tool package; each exports ToolDef[]
     auth.ts  usage.ts  posts.ts  search.ts  archive.ts  timelines.ts  engagement.ts
     users.ts  graph.ts  lists.ts  media.ts  dm.ts

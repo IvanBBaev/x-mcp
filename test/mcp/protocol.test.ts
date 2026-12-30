@@ -54,11 +54,11 @@ const DOCUMENTED_VERSIONS = [
 ] as const;
 
 /** Methods the server does not advertise a capability for — every one must be `-32601`. */
+// The resources themselves are advertised since Q74 (test/mcp/resources.test.ts); subscribing
+// to one is not.
 const UNADVERTISED_METHODS = [
-  'resources/list',
-  'resources/templates/list',
-  'resources/read',
   'resources/subscribe',
+  'resources/unsubscribe',
   'logging/setLevel',
   'completion/complete',
   'no/such/method',
@@ -154,7 +154,7 @@ for (const version of DOCUMENTED_VERSIONS) {
       // The echo is the whole contract: a client that asked for an older version must be
       // told it got that version, not the newest one the server happens to know.
       assert.equal(result.protocolVersion, version);
-      assert.deepEqual(result.capabilities, { tools: {}, prompts: {} });
+      assert.deepEqual(result.capabilities, { tools: {}, prompts: {}, resources: {} });
       assert.deepEqual(result.serverInfo, { name: SERVER_NAME, version: SERVER_VERSION });
       assert.equal(typeof result.instructions, 'string');
 
@@ -193,7 +193,7 @@ test('MCP-9: an unrecognised protocol version is answered with the newest one, n
       assert.equal(handshake.error, undefined, `${requested} must not be refused`);
       const result = handshake.result as InitializeResult;
       assert.equal(result.protocolVersion, LATEST_PROTOCOL_VERSION, requested);
-      assert.deepEqual(result.capabilities, { tools: {}, prompts: {} });
+      assert.deepEqual(result.capabilities, { tools: {}, prompts: {}, resources: {} });
     } finally {
       await peer.close();
       await mock.close();
@@ -251,8 +251,8 @@ test('MCP-9: every method behind an unadvertised capability is -32601, ping answ
     await peer.response(1);
     await peer.send(notification('notifications/initialized'));
 
-    // Each one is a JSON-RPC ERROR, not an empty result: a client that probes for
-    // resources must learn there are none, not an empty list it would poll.
+    // Each one is a JSON-RPC ERROR, not an empty result: a client that probes for a feature
+    // must learn there is none, not an empty answer it would poll.
     let id = 10;
     for (const method of UNADVERTISED_METHODS) {
       id += 1;

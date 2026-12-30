@@ -10,6 +10,12 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- MCP resources: `x-mcp://policy`, `x-mcp://spend`, `x-mcp://rate-limits`, `x-mcp://pricing` and
+  `x-mcp://guide/search-operators`. They carry the policy matrix, the local spend estimate, the
+  rate-limit table, the price table and the search query syntax, so a user can attach them
+  without a tool call. Reading one sends nothing to X and charges nothing. A resource whose tool
+  the policy denies is not listed, and an unknown URI is an `Invalid params` error. The server
+  now declares the `resources` capability. 0 B of `tools/list`.
 - Four agent skills in the Claude Code plugin (`plugin/skills/`): `mention-triage`,
   `thread-writing`, `cost-aware-research` and `search-operators`. Each names the tools it uses
   with their list prices, has a price step before the first paid call, treats what X returns as
