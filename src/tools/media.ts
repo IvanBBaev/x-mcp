@@ -624,8 +624,16 @@ function mediaReceipt(
   return data;
 }
 
-function failureDetail(value: unknown): string | undefined {
+function receiptText(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+// Optional platform hints may drift. Keep the confirmed media ID and omit
+// unusable values from both the structured result and the polling advice.
+function receiptNumber(value: unknown, maximum = Infinity): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= maximum
+    ? value
+    : undefined;
 }
 
 function processingStateFor(data: RawMediaUpload, mediaId: string): string {
@@ -650,8 +658,8 @@ function processingStateFor(data: RawMediaUpload, mediaId: string): string {
   // renders as a typed `api` error carrying the platform's own reason, and says plainly
   // that this media_id can never be attached — polling again would only waste calls.
   if (state === 'failed') {
-    const title = failureDetail(info.error?.name);
-    const detail = failureDetail(info.error?.message);
+    const title = receiptText(info.error?.name);
+    const detail = receiptText(info.error?.message);
     throw apiError(
       `Media ${mediaId} failed processing on X and is unusable: do not attach it to a post ` +
         `and do not poll it again — re-upload the file with x_media_upload. Reason: ` +
@@ -780,6 +788,8 @@ function buildUploadTool(deps: MediaToolDeps) {
         const fin = await finalizeUpload(ctx.http, { mediaId });
         const data = mediaReceipt(fin?.data, mediaId, 'FINALIZE');
         const processingState = processingStateFor(data, mediaId);
+        const mediaKey = receiptText(data.media_key);
+        const expires = receiptNumber(data.expires_after_secs);
 
         // Alt text is best-effort AFTER a successful upload: a metadata failure must not
         // discard the media_id the segments were already spent on.
@@ -802,15 +812,13 @@ function buildUploadTool(deps: MediaToolDeps) {
         return {
           data: {
             media_id: mediaId,
-            ...(data.media_key !== undefined ? { media_key: data.media_key } : {}),
+            ...(mediaKey !== undefined ? { media_key: mediaKey } : {}),
             processing_state: processingState,
             media_type: file.mediaType,
             media_category: category,
             size_bytes: file.size,
             segments,
-            ...(data.expires_after_secs !== undefined
-              ? { expires_after_secs: data.expires_after_secs }
-              : {}),
+            ...(expires !== undefined ? { expires_after_secs: expires } : {}),
             ...(altTextSet !== undefined ? { alt_text_set: altTextSet } : {}),
             ...(note !== undefined ? { note } : {}),
           },
@@ -871,22 +879,20 @@ export const xMediaStatus = defineTool({
     const data = mediaReceipt(res?.data, mediaId, 'STATUS');
     const info = data.processing_info;
     const state = processingStateFor(data, mediaId);
+    const progress = receiptNumber(info?.progress_percent, 100);
+    const delay = receiptNumber(info?.check_after_secs);
     return {
       data: {
         media_id: mediaId,
         processing_state: state,
-        ...(info?.progress_percent !== undefined
-          ? { progress_percent: info.progress_percent }
-          : {}),
-        ...(info?.check_after_secs !== undefined
-          ? { check_after_secs: info.check_after_secs }
-          : {}),
+        ...(progress !== undefined ? { progress_percent: progress } : {}),
+        ...(delay !== undefined ? { check_after_secs: delay } : {}),
       },
       summary:
         state === 'succeeded'
           ? `Media ${mediaId} is ready to attach.`
-          : info?.check_after_secs !== undefined
-            ? `Media ${mediaId} processing state: ${state}; poll again in ~${info.check_after_secs}s.`
+          : delay !== undefined
+            ? `Media ${mediaId} processing state: ${state}; poll again in ~${delay}s.`
             : `Media ${mediaId} processing state: ${state}.`,
     };
   },

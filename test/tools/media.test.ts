@@ -32,6 +32,8 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, parse, sep } from 'node:path';
 
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
+
 import {
   MEDIA_CATEGORIES,
   MEDIA_SEGMENT_BYTES,
@@ -44,7 +46,12 @@ import type { SessionBudget } from '../../src/core/budget.js';
 import { XError, apiError, networkError } from '../../src/core/errors.js';
 import { createRegistry, withCallSignal } from '../../src/core/registry.js';
 import type { CallContext, Registry } from '../../src/core/registry.js';
-import type { EndpointInvoker, ToolContext, XApiRequest } from '../../src/core/tooldef.js';
+import type {
+  EndpointInvoker,
+  ToolContext,
+  ToolOutput,
+  XApiRequest,
+} from '../../src/core/tooldef.js';
 import {
   createMediaTools,
   mediaTools,
@@ -55,6 +62,7 @@ import {
   xMediaUpload,
 } from '../../src/tools/media.js';
 import { createBudgetGate } from '../../src/mcp/gates.js';
+import { renderStructuredResult, toolOutputSchema } from '../../src/mcp/structured.js';
 import type { MediaUploadProgress } from '../../src/tools/media.js';
 
 import { loadFixture, makePorts, mockHttp } from '../helpers/index.js';
@@ -2313,6 +2321,72 @@ test('MEDIA-3: FINALIZE and STATUS require a receipt for the initialized media',
     for (const id of ['unrelated', '7101', null, 7100, '', '7100 ']) {
       await rejectMediaReceipt(phase, { data: { id } }, /different media id/);
     }
+  }
+});
+
+test('MEDIA-3: malformed optional hints cannot invalidate a confirmed media receipt', async () => {
+  const validator = new AjvJsonSchemaValidator();
+  function checkResult(name: string, result: ToolOutput): void {
+    const schema: Record<string, unknown> | undefined = toolOutputSchema(name);
+    assert.ok(schema);
+    const meta = { cost_usd: 0, session_total_usd: 0 };
+    const { structuredContent } = renderStructuredResult({ ...result, meta });
+    const verdict = validator.getValidator(schema)(structuredContent);
+    assert.ok(verdict.valid, verdict.errorMessage);
+  }
+
+  const mock = mockHttp();
+  try {
+    mock.pool
+      .intercept({ path: '/2/media/upload/initialize', method: 'POST' })
+      .reply(200, { data: { id: '7100' } });
+    mock.pool.intercept({ path: '/2/media/upload/7100/append', method: 'POST' }).reply(204);
+    mock.pool
+      .intercept({ path: '/2/media/upload/7100/finalize', method: 'POST' })
+      .reply(200, { data: { id: '7100', media_key: 42, expires_after_secs: null } });
+    const path = tempFile('optional.png', mediaBytes('png', 12));
+    const ctx = contextFor(mock);
+    const receipt = await upload.handler({ path }, ctx);
+    checkResult('x_media_upload', receipt);
+    assert.deepEqual(receipt.data, {
+      media_id: '7100',
+      processing_state: 'succeeded',
+      media_type: 'image/png',
+      media_category: 'tweet_image',
+      size_bytes: 12,
+      segments: 1,
+    });
+
+    const poll = async (hints: Record<string, unknown>) => {
+      mock.pool
+        .intercept({
+          path: '/2/media/upload',
+          method: 'GET',
+          query: { command: 'STATUS', media_id: '7100' },
+        })
+        .reply(200, { data: { id: '7100', processing_info: { state: 'in_progress', ...hints } } });
+      const result = await xMediaStatus.handler({ media_id: '7100' }, ctx);
+      checkResult('x_media_status', result);
+      return result;
+    };
+    const base = { media_id: '7100', processing_state: 'in_progress' };
+    const invalid = await poll({ progress_percent: null, check_after_secs: '5' });
+    assert.deepEqual(invalid.data, base);
+    assert.doesNotMatch(invalid.summary ?? '', /poll again/);
+    const mixed = await poll({ progress_percent: 45, check_after_secs: -5 });
+    assert.deepEqual(mixed.data, { ...base, progress_percent: 45 });
+    assert.doesNotMatch(mixed.summary ?? '', /poll again/);
+    const excessive = await poll({ progress_percent: 101, check_after_secs: 300 });
+    assert.deepEqual(excessive.data, { ...base, check_after_secs: 300 });
+    assert.match(excessive.summary ?? '', /poll again in ~300s/);
+    const complete = await poll({ progress_percent: 100 });
+    assert.deepEqual(complete.data, { ...base, progress_percent: 100 });
+    const zero = await poll({ progress_percent: 0, check_after_secs: 0 });
+    assert.deepEqual(zero.data, { ...base, progress_percent: 0, check_after_secs: 0 });
+    assert.match(zero.summary ?? '', /poll again in ~0s/);
+    mock.assertDone();
+  } finally {
+    await mock.close();
   }
 });
 

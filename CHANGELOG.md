@@ -179,6 +179,8 @@ development chronology lives in `WORKLOG.md`.
 - A failed processing result on FINALIZE now explains the failure immediately,
   before writing alt text. An unreadable processing state no longer means ready.
 - A rejected upload progress notification no longer creates an unhandled rejection.
+- Upload and status results now omit malformed optional media keys, expiry times and progress
+  hints. A confirmed media ID remains available, and invalid delays no longer appear in polling advice.
 
 ## [0.9.0] - 2026-12-25
 
