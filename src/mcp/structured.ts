@@ -772,6 +772,20 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, OutputSchema>> = deepF
     COMMUNITY_DEFS,
   ),
   x_community_get: envelope(compactOrRaw({ $ref: '#/$defs/compact_community' }), COMMUNITY_DEFS),
+  // Opt-in dm-extras package (Q89): the group-create receipt (ids only when X echoes them,
+  // DRIFT-1) or its dry run, and the delete answer.
+  x_dm_group_create: envelope(
+    resultOrDryRun({
+      type: 'object',
+      properties: { created: BOOL, conversation_id: STR, event_id: STR },
+      required: ['created'],
+    }),
+  ),
+  x_dm_event_delete: envelope({
+    type: 'object',
+    properties: { event_id: STR, deleted: BOOL },
+    required: ['event_id', 'deleted'],
+  }),
 });
 
 /** The static `outputSchema` for one tool, or `undefined` for an unknown name. */

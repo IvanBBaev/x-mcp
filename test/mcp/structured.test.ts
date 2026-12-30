@@ -235,7 +235,7 @@ test('REND-11/T-310: every tool the real composition registers has an outputSche
   const names = composeServer(parseConfig({ ...base, X_MCP_PACKAGES: 'all' }))
     .registry.listForMcp()
     .map((tool) => tool.name);
-  assert.equal(names.length, 51, 'every package, opt-in ones included, registers 51 tools');
+  assert.equal(names.length, 53, 'every package, opt-in ones included, registers 53 tools');
   assertOutputSchemaCoverage(names); // must not throw
   for (const name of names) {
     const schema = toolOutputSchema(name);
@@ -806,6 +806,31 @@ test('REND-11/Q88: community pages, single communities and their raw envelopes c
   assertConforms('x_community_get', loadFixture<object>('communities/get.json'));
 });
 
+// --- Q89: dm-extras (docs/07 §45 DMX) -----------------------------------------------
+
+test('REND-11/Q89: group-create receipts, their dry runs and delete answers conform', () => {
+  const group = loadFixture<{ data: { dm_conversation_id: string; dm_event_id: string } }>(
+    'dm/group-created.json',
+  );
+  assertConforms('x_dm_group_create', {
+    created: true,
+    conversation_id: group.data.dm_conversation_id,
+    event_id: group.data.dm_event_id,
+  });
+  // DRIFT-1: a 2xx without the ids still reports the create.
+  assertConforms('x_dm_group_create', { created: true });
+  assertConforms('x_dm_group_create', {
+    dry_run: true,
+    requests: [
+      { method: 'POST', path: '/2/dm_conversations', body: { conversation_type: 'Group' } },
+    ],
+    cost_usd: 0.015,
+    session_total_usd: 0.015,
+  });
+  assertConforms('x_dm_event_delete', { event_id: '1900000000000000104', deleted: true });
+  assertConforms('x_dm_event_delete', { event_id: '1900000000000000104', deleted: false });
+});
+
 // --- Q12: articles (docs/07 §19 ART) -------------------------------------------------
 
 test('REND-11/Q12: article draft and publish results conform', () => {
@@ -830,7 +855,7 @@ test('REND-11/Q12: article draft and publish results conform', () => {
 // serves must have gone through `assertConforms` above at least once.
 
 test('Q09/REND-11: real structuredContent with meta conforms to EVERY served outputSchema', () => {
-  assert.equal(SERVED.size, 51);
+  assert.equal(SERVED.size, 53);
   const unchecked = [...SERVED.keys()].filter((name) => !VALIDATED_WITH_META.has(name)).sort();
   assert.deepEqual(unchecked, [], 'tools with no real-render conformance check');
 });

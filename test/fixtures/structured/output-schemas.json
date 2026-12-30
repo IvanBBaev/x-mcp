@@ -594,6 +594,24 @@
         }
       }
     },
+    "x_dm_event_delete": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "event_id": {
+              "type": "string"
+            },
+            "deleted": {
+              "type": "boolean"
+            }
+          },
+          "required": ["event_id", "deleted"]
+        }
+      },
+      "required": ["data"]
+    },
     "x_dm_events_list": {
       "type": "object",
       "properties": {
@@ -665,6 +683,70 @@
           "required": ["type"]
         }
       }
+    },
+    "x_dm_group_create": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "created": {
+                  "type": "boolean"
+                },
+                "conversation_id": {
+                  "type": "string"
+                },
+                "event_id": {
+                  "type": "string"
+                }
+              },
+              "required": ["created"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "dry_run": {
+                  "const": true
+                },
+                "requests": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "type": "object"
+                      }
+                    },
+                    "required": ["method", "path"]
+                  }
+                },
+                "cost_usd": {
+                  "type": "number"
+                },
+                "session_total_usd": {
+                  "type": "number"
+                },
+                "budget_warning": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": ["dry_run", "requests", "cost_usd", "session_total_usd"]
+            }
+          ]
+        }
+      },
+      "required": ["data"]
     },
     "x_dm_participant_events_list": {
       "type": "object",

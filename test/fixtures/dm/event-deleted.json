@@ -1,0 +1,6 @@
+{
+  "_provenance": "Synthetic: hand-written to the OpenAPI 2.175 200 response schema for DELETE /2/dm_events/{event_id} (deleteDirectMessagesEvents, DeleteDirectMessagesEventsResponse; fetched 2026-12-30), as in the docs.x.com manage quickstart example. NOT a live capture (pending the H2 live fixture capture); DM fixtures are always synthetic (docs/05 §5). Authored 2026-12-30. Exercises: x_dm_event_delete.",
+  "data": {
+    "deleted": true
+  }
+}

@@ -17,8 +17,9 @@
 // fails the gate (the rules are `checkSkills` in the same library). `--write` leaves them alone.
 //
 // The write tools are read out of the live registry the way scripts/docs-gen.mjs does it: the
-// server is composed with an app-only credential, the `full` preset, every availability class
-// and the DM cells, so every registered tool is present.
+// server is composed with an app-only credential, the `full` preset, every availability class,
+// the DM cells and every opt-in package (`X_MCP_PACKAGES=all`, Q89: an opt-in package can carry
+// write tools), so every tool that can be registered is present.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,6 +51,7 @@ const BASE_ENV = {
   X_MCP_AVAILABILITY: 'pilot,premium-user,enterprise',
   X_MCP_POLICY: 'full',
   X_MCP_POLICY_ALLOW: 'read:dm,write:dm',
+  X_MCP_PACKAGES: 'all',
 };
 
 function readJson(file) {

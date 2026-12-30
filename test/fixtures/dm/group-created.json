@@ -1,0 +1,7 @@
+{
+  "_provenance": "Synthetic: hand-written to the OpenAPI 2.175 201 response schema for POST /2/dm_conversations (createDirectMessagesConversation, CreateDirectMessagesConversationResponse; fetched 2026-12-30), ids in the shape of the docs.x.com manage quickstart example. Fictional conversation, NOT a live capture (pending the H2 live fixture capture); DM fixtures are always synthetic (docs/05 §5). Authored 2026-12-30. Exercises: x_dm_group_create.",
+  "data": {
+    "dm_conversation_id": "1900000000000000100",
+    "dm_event_id": "1900000000000000104"
+  }
+}

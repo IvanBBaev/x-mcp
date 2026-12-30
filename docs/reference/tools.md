@@ -4,7 +4,7 @@
 
 # Tool reference (generated)
 
-**51 tools in 13 packages.** Every field on this page is read out of the registered
+**53 tools in 14 packages.** Every field on this page is read out of the registered
 `ToolDef` values, so this is the surface the server actually exposes — not the surface it
 was designed to have. The designed catalog, including tools that are not implemented yet,
 is [`../03-tool-catalog.md`](../03-tool-catalog.md).
@@ -29,6 +29,7 @@ names it ([`../10-operator-guide.md`](../10-operator-guide.md) §6.7).
 | `archive` | standard | 2 | `x_search_archive`, `x_post_counts_archive` |
 | `usage` | standard | 1 | `x_usage_get` |
 | `communities` | opt-in | 2 | `x_community_search`, `x_community_get` |
+| `dm-extras` | opt-in | 2 | `x_dm_group_create`, `x_dm_event_delete` |
 
 ## Policy presets
 
@@ -821,3 +822,32 @@ Takes no input fields.
 |---|---|:--:|---|
 | `community` | string | ✅ | Community id or https://x.com/i/communities/<id> URL. |
 | `raw` | boolean |  |  |
+
+## `dm-extras`
+
+### `x_dm_group_create`
+
+**Create a group DM** — Create a group direct-message conversation with 2-49 other accounts by numeric id, sending its first message (text and/or one media_id).
+
+| Package | Cell | Availability | Cost | Phase | MCP hints | OAuth scopes |
+|---|---|---|---|---|---|---|
+| `dm-extras` | `write:dm` | `user-only` | `w:dm` | 3 | — | `dm.write`, `tweet.read`, `users.read` |
+
+| Field | Type | Required | Description |
+|---|---|:--:|---|
+| `participant_ids` | string[] (2–49 items) | ✅ | Numeric ids of the other members (2-49), without your own. |
+| `text` | string (1–10000 chars) |  | First message (1-10,000 characters); optional with media_id. |
+| `media_id` | string |  | One media id from x_media_upload (dm_* category). |
+| `dry_run` | boolean |  | Preview the request and price; send and charge nothing. |
+
+### `x_dm_event_delete`
+
+**Delete a DM** — Delete a direct message you sent, by its event id from the DM reads.
+
+| Package | Cell | Availability | Cost | Phase | MCP hints | OAuth scopes |
+|---|---|---|---|---|---|---|
+| `dm-extras` | `write:dm` | `user-only` | `w:action` | 3 | — | `dm.read`, `dm.write` |
+
+| Field | Type | Required | Description |
+|---|---|:--:|---|
+| `event_id` | string | ✅ | Id of a DM event you sent, as the DM reads list it. |

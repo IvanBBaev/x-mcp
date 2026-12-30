@@ -68,6 +68,7 @@ import { createDemoTransport } from '../demo/transport.js';
 import { archiveTools } from '../tools/archive.js';
 import { createAuthTools } from '../tools/auth.js';
 import { communitiesTools } from '../tools/communities.js';
+import { dmExtrasTools } from '../tools/dm-extras.js';
 import { gateByAvailability } from '../tools/availability.js';
 import { gateByPackage } from '../core/packages.js';
 import type { ToolPackage } from '../core/packages.js';
@@ -176,6 +177,11 @@ const TOOL_BUCKETS: Readonly<Record<string, string | null>> = {
   // (300 / 15 min per app and per user each, docs.x.com rate-limits page, 2026-12-30).
   x_community_search: 'communities-search',
   x_community_get: 'communities-lookup',
+  // Q89 dm-extras (opt-in package): the group create and the event delete are their own X
+  // rate-limit rows (15 / 15 min and 300 / 15 min per user, docs.x.com rate-limits page,
+  // 2026-12-30), apart from the two send routes of x_dm_send.
+  x_dm_group_create: 'dm-conversations-create',
+  x_dm_event_delete: 'dm-events-delete',
 };
 
 /** Test seams: override any port; production passes nothing and gets the real adapters. */
@@ -606,6 +612,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     },
     // Opt-in packages (registered only when X_MCP_PACKAGES names them).
     { name: 'communities', tools: communitiesTools },
+    { name: 'dm-extras', tools: dmExtrasTools },
   ];
   const tools = packages.flatMap((pkg) => pkg.tools);
   for (const tool of tools) {

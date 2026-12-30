@@ -344,7 +344,7 @@ export const xDmParticipantEventsList = defineTool({
 
 // A v2 media id (OpenAPI `CreateDirectMessagesBy*Attachments.media_id`: `^[0-9]{1,19}$`).
 // Checked in the refinement, not with `.regex()`, so the pattern costs no context bytes.
-const MEDIA_ID_RE = /^\d{1,19}$/;
+export const MEDIA_ID_RE = /^\d{1,19}$/;
 
 const sendInput = z
   .object({
@@ -493,12 +493,13 @@ const UNDELIVERED_KINDS: ReadonlySet<XError['kind']> = new Set(['forbidden', 'no
  * DM-6: X does not document how `/2/dm_*` answers a send into an encrypted chat, so every
  * refusal that could be one says what these tools cannot reach. Only a 4xx is a refusal: a
  * 5xx or a transport failure may have been delivered and keeps its NET-4 text unchanged.
+ * `note` lets the opt-in `dm-extras` group create (Q89) say what applies to a group.
  */
-function withXChatNote(err: unknown): unknown {
+export function withXChatNote(err: unknown, note: string = DM_XCHAT_NOTE): unknown {
   if (!XError.is(err) || !UNDELIVERED_KINDS.has(err.kind)) return err;
   const status = err.data.http_status ?? 0;
   if (status < 400 || status >= 500) return err;
-  const noted = new XError(err.kind, `${err.message} ${DM_XCHAT_NOTE}`, {
+  const noted = new XError(err.kind, `${err.message} ${note}`, {
     retryable: err.retryable,
     fix: err.fix,
     data: err.data,
@@ -521,7 +522,7 @@ async function deliver(
 
 // A successful send can lack either ID. The response contract gives us
 // opaque strings, so never coerce a number or an object into an identifier.
-function receiptId(value: unknown): string | undefined {
+export function receiptId(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }
 

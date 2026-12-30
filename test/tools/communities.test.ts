@@ -445,10 +445,13 @@ test('COMM-1: the composed server lists the package only when X_MCP_PACKAGES nam
   assert.equal(offError?.kind, 'policy');
   assert.match(offError?.message ?? '', /`communities` package, which is not enabled/);
 
-  for (const value of ['communities', 'all']) {
+  for (const [value, count] of [
+    ['communities', 51],
+    ['all', 53],
+  ] as const) {
     const on = await run({ X_MCP_PACKAGES: value });
-    assert.equal(on.names.length, 51);
-    assert.deepEqual(on.names.slice(-2), ['x_community_search', 'x_community_get']);
+    assert.equal(on.names.length, count);
+    assert.deepEqual(on.names.slice(49, 51), ['x_community_search', 'x_community_get']);
     const onError = (on.call.body as { error?: { kind?: string } }).error;
     assert.equal(on.call.isError, true);
     assert.equal(onError?.kind, 'auth');

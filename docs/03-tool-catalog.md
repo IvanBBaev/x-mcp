@@ -1,11 +1,11 @@
 # 03 — Tool catalog
 
-**51 tools in 13 packages** (the frozen tool-name contract other tasks build against): 49 in the
-twelve standard packages, which are always registered, and 2 in the opt-in `communities` package,
-registered only when `X_MCP_PACKAGES` names it ([ADR 0005](decisions/0005-surface-growth-past-49-tools.md),
+**53 tools in 14 packages** (the frozen tool-name contract other tasks build against): 49 in the
+twelve standard packages, which are always registered, and 2 each in the opt-in `communities` and
+`dm-extras` packages, registered only when `X_MCP_PACKAGES` names them ([ADR 0005](decisions/0005-surface-growth-past-49-tools.md),
 docs/10 §6.7).
 
-- **All 51 are unconditional** — always registered once their phase has shipped (an opt-in
+- **All 53 are unconditional** — always registered once their phase has shipped (an opt-in
   package's tools once the operator turns the package on). The one
   conditional entry, `x_usage_get`, was resolved **GO on 2026-07-31** (WP-3.11 / T-317)
   on the T-010 fact-check in docs/01 §3.5; it now ships as a normal Phase-3 tool.
@@ -17,10 +17,11 @@ docs/10 §6.7).
 > Count reconciliation (T-019, closed 2026-08-09 by [decisions/0002](decisions/0002-remaining-catalogued-tools.md)):
 > the reviews and roadmap once quoted "~46 full / ~28 typical" against a 50-row design
 > catalogue. That catalogue was a *design* surface; the shipped surface is
-> **51 / 51 / ~14** (rows / unconditional / registered at Phase 1+2; 49 of the rows are standard). The three bookmark-folder
+> **53 / 53 / ~14** (rows / unconditional / registered at Phase 1+2; 49 of the rows are standard). The three bookmark-folder
 > tools (Q10, 2026-11-20) are the first post-catalogue additions; the two news reads (Q11,
 > 2026-11-20) the second; the two Article writes (Q12, 2026-11-20) the third; the two
-> Communities reads (Q88, 2026-12-30), the first opt-in package, the fourth. The nine rows
+> Communities reads (Q88, 2026-12-30), the first opt-in package, the fourth; the two DM extras
+> (Q89, 2026-12-30), the second opt-in package, the fifth. The nine rows
 > that never became tools were cut, not deferred — see
 > [Deliberate omissions](#deliberate-omissions).
 > **Availability note:** full-archive search/counts are `app+user` and profile search is
@@ -36,7 +37,7 @@ docs/10 §6.7).
 
 ### Registered surface
 
-**51 of the 51 catalogued tools are registered today**, in 13 registry packages
+**53 of the 53 catalogued tools are registered today**, in 14 registry packages
 (`src/tools/<package>.ts`). Per-tool detail — titles, input fields, scopes, MCP hints — is
 in the generated [`reference/tools.md`](reference/tools.md).
 
@@ -55,6 +56,7 @@ in the generated [`reference/tools.md`](reference/tools.md).
 | `archive` | 2 | `x_search_archive`, `x_post_counts_archive` |
 | `usage` | 1 | `x_usage_get` |
 | `communities` *(opt-in)* | 2 | `x_community_search`, `x_community_get` |
+| `dm-extras` *(opt-in)* | 2 | `x_dm_group_create`, `x_dm_event_delete` |
 
 An *(opt-in)* package is registered only when `X_MCP_PACKAGES` names it; the standard set is
 49 tools in 12 packages.
@@ -315,6 +317,20 @@ $0.005 per community returned, the same rate as a list read, so their cost class
 |---|---|---|---|---|---|
 | `x_community_search` | read:content | user-only | r:list | P3 | X (Twitter): search Communities by keyword — `{query}` (1–4096 characters), `max_results` 10–100 (X's default 10), `page_token`. Compact `{id, url, name, description, member_count, access, join_policy, created_at}` items; text sanitized and marked untrusted. X's spec lists only user-token security for this endpoint, so under an app-only bearer the call is refused locally before any charge (COMM-5) |
 | `x_community_get` | read:content | app+user | r:list | P3 | X (Twitter): one Community by `community` — an id (1–19 digits) or an `x.com/i/communities/<id>` URL, refused at validation otherwise (COMM-2). Same compact shape, plus `is_private` when X sends it (COMM-6); a data-less `200` is a typed `not-found` (COMM-3). Billed as one community |
+
+## dm-extras — DM extras *(opt-in package)*
+
+Off unless `X_MCP_PACKAGES` names `dm-extras` (or says `all`); off, the tools are not listed and a
+call is refused as not enabled (docs/07 PKG-3). Both tools are `write:dm`, the cell no preset grants,
+so the operator also needs `X_MCP_POLICY_ALLOW="write:dm"`, as for `x_dm_send`. Contract: X's
+OpenAPI 2.175 and the docs.x.com direct-messages/manage pages, read 2026-12-30 (docs/07 §45 DMX).
+Not in the package (docs/07 §45): DM media download (raw bytes and an undefined `resource_id`),
+DM block/unblock, and reading one DM event.
+
+| Tool | Class | Availability | Cost | Phase | What it does |
+|---|---|---|---|---|---|
+| `x_dm_group_create` | write:dm | user-only | w:dm | P3 | X (Twitter): create a group conversation (`POST /2/dm_conversations`, `conversation_type: "Group"`) with `participant_ids`, 2–49 numeric ids of the other members, and its first message: `text` and/or one `media_id`, as `x_dm_send`. A handle, a duplicate, a count out of range or a message with neither part is refused at validation, before any charge (DMX-3). Returns `{created, conversation_id, event_id}`; `conversation_id` is a target for `x_dm_send`. Billed as "DM Interaction: Create", $0.015 (DMX-2). Under `X_MCP_DM_ALLOW` each member must be on the list by numeric id (DMX-5). A refused create adds what X does not say about groups and X Chat (DMX-6). `dry_run: true` returns the exact request |
+| `x_dm_event_delete` | write:dm | user-only | w:action | P3 | X (Twitter): delete a DM the signed-in account sent (`DELETE /2/dm_events/{event_id}`) by its `event_id` from the DM reads (1–19 digits, refused at validation otherwise). Returns `{event_id, deleted}`; X describes the delete as "for yourself" and does not say whether the other members still see the message. A `404` or `403` stays a typed error (DMX-4). No pricing row names it: priced at "Interaction: Delete", $0.010. Refused while `X_MCP_DM_ALLOW` is set, because it names no recipient the list could clear (DMX-5) |
 
 ## Deliberate omissions
 

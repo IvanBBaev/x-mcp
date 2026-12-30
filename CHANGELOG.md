@@ -10,6 +10,15 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- A second opt-in tool package, `dm-extras` (`X_MCP_PACKAGES=dm-extras` or `all`):
+  `x_dm_group_create` creates a group conversation with 2-49 other accounts by numeric id and
+  sends its first message (text and/or one `media_id`, `dry_run` supported), billed $0.015;
+  `x_dm_event_delete` deletes a DM the signed-in account sent, billed $0.010. Both are `write:dm`,
+  which no preset grants. Under `X_MCP_DM_ALLOW` every member of a new group must be on the list,
+  and a delete is refused because it names no recipient. Media download, DM block/unblock and
+  reading one event are not included. `tools/list` +0 B on the standard set; +2,481 B wire and
+  +1,529 B model-visible with `all` (53 tools).
+
 - The first opt-in tool package, `communities` (`X_MCP_PACKAGES=communities` or `all`):
   `x_community_search` searches Communities by keyword, with paging; `x_community_get` reads one
   Community by id or `x.com/i/communities/<id>` URL. Both return a compact, sanitized

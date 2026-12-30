@@ -2119,7 +2119,9 @@ and the price table (PLUGIN-8..11). Not a server change (0 B `tools/list`).
 - **PLUGIN-2 — The hook names the write tools** `P1` `[Q55]`
   The `PreToolUse` matcher lists every tool whose policy cell is not `read:*`, as Claude Code names
   a plugin server's tools (`mcp__plugin_x-mcp-ai_x__<tool>`), and nothing else. Exact names only,
-  no regular expression. A new write tool, or a listed tool that is gone, fails the gate.
+  no regular expression. A new write tool, or a listed tool that is gone, fails the gate. The
+  list is taken with every opt-in package on (`X_MCP_PACKAGES=all`, Q89), so a write tool of an
+  opt-in package is asked about once the operator turns its package on.
 
 - **PLUGIN-3 — Ask, and fail closed** `P1` `[Q55]`
   The hook prints one fixed `ask` decision and reads nothing: `echo` of one single-quoted literal,
@@ -2477,3 +2479,66 @@ Not covered: real responses (H2), the cursor parameter (`next_token` is sent; th
 lists `pagination_token`), demo mode (it has no canned communities, so a call there is the demo's
 "not available in demo mode" refusal), and posting into a community (`community_id` on
 `x_post_create`, catalogue X4).
+
+## 45. DMX — DM extras *(Q89, Phase 4, opt-in package)*
+
+`[Q89]` = the Q89 item. The second opt-in package (§43, ADR 0005): `x_dm_group_create` and
+`x_dm_event_delete` (`src/tools/dm-extras.ts`, builders in `src/api/endpoints/dm.ts`). Contract:
+X's OpenAPI 2.175 (`createDirectMessagesConversation`, `deleteDirectMessagesEvents`), the
+docs.x.com direct-messages/manage introduction, integration guide and quickstart, the pricing page
+and the rate-limits page, all read 2026-12-30. No live call was made; both fixtures are
+hand-written, pending the H2 live capture. `tools/list` +0 B on the standard set; with
+`X_MCP_PACKAGES=all` +2,481 B wire and +1,529 B model-visible, 53 tools.
+
+- **DMX-1 — Off unless named, and double-locked** `P1` `[Q89]`
+  With `X_MCP_PACKAGES` unset the server lists the 49 standard tools and a call to either tool is
+  the PKG-3 `policy` refusal naming the package. With `dm-extras` or `all` both are listed after the
+  standard ones (and after `communities`). Both are `write:dm`, which no preset grants (POL-3): with
+  the package on and `X_MCP_POLICY=full`, a call is still the POL-7 denial until
+  `X_MCP_POLICY_ALLOW` names `write:dm`. A DM delete is not `destructive:content`, so the `manage`
+  preset does not reach it.
+
+- **DMX-2 — Group create sends the documented body** `P2` `[Q89]`
+  `POST /2/dm_conversations` with `{conversation_type: "Group", participant_ids, message}`, where
+  the message is `text` and/or one `attachments: [{media_id}]`, as `x_dm_send` (DM-5). The result
+  is `{created: true, conversation_id, event_id}`; an id X does not echo as a non-blank string is
+  omitted (DRIFT-1). Billed as one `w:dm`, "DM Interaction: Create" $0.015. `dry_run: true` returns
+  the exact request: every member is a numeric id, so there is no placeholder.
+
+- **DMX-3 — Locally-invalid input is refused before any charge** `P3` `[Q89]`
+  Fewer than 2 or more than 49 `participant_ids` (the spec's bounds; the quickstart says without
+  yourself), an id that is not 1-19 digits (a handle included: X takes ids only), the same id twice,
+  a message with neither `text` nor `media_id`, empty or over-10,000-character text, a non-numeric
+  `media_id`, an `event_id` that is not 1-19 digits, and an unknown key fail in the zod schema: the
+  budget is never checked and no request is sent.
+
+- **DMX-4 — Delete removes your own event, and claims no more** `P3` `[Q89]`
+  `DELETE /2/dm_events/{event_id}` answers `{deleted}`. `deleted: false` is reported as not
+  deleted; a 2xx without the field counts as a delete (DRIFT-1). The summary says X describes this
+  as deleting the message for you and does not say whether the other members still see it. A `404`
+  or `403` (not found, or another member's event) stays a typed error: unlike POST-5 nothing is
+  reported as "already deleted", because X does not document that answer. No pricing row names a
+  DM delete; it is priced at "Interaction: Delete", $0.010 (`w:action`, never under-count).
+
+- **DMX-5 — The DM allowlist** `P2` `[Q89]`
+  Under `X_MCP_DM_ALLOW` (DMALLOW-*) a group create is checked member by member: each id must be on
+  the list as a numeric id, and one member missing refuses the whole create before any request,
+  confirmation or charge. A delete names no recipient, so the list cannot clear it and the check
+  refuses it ("does not say who would get the message"): fail-closed, pending an owner decision on
+  exempting deletes. Without the list a delete runs.
+
+- **DMX-6 — X Chat and groups** `P3` `[Q89]`
+  X documents the 2027-01-01 X Chat upgrade for 1:1 chats only (DM-6). A refused group create
+  (`4xx`) keeps its class and data and gains a note saying X does not document how a new group whose
+  members have X Chat keys is treated and that the DM tools cannot reach encrypted messages. A `5xx`
+  may have created the group and keeps its NET-4 text. A delete takes a legacy DM event id, as the
+  DM reads list them.
+
+Not covered: real responses (H2), whether `participant_ids` may include the signed-in account,
+what X answers for an already-deleted event, and the behaviour of new legacy groups after
+2027-01-01. Not built: `GET /2/dm_conversations/media/{dm_id}/{media_id}/{resource_id}` (catalogue
+X14, attachment download) answers `application/octet-stream`, which the JSON-only http client
+(`src/api/http.ts`, `XApiRequest`) cannot carry, and X does not say what `resource_id` is (the
+reference shows only an example value); it needs a binary-response seam in the http and pipeline
+layers and a probe answer. DM block/unblock (`POST /2/users/{id}/dm/block`, `/dm/unblock`) and
+`GET /2/dm_events/{event_id}` were not part of the item. Demo mode has no canned DM extras.

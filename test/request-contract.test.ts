@@ -49,6 +49,7 @@ const MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
 const BUILT_AND_SENT_BY: Readonly<Record<string, string>> = {
   'dm.dmToConversationRequest': 'dm.sendDmToConversation',
   'dm.dmToParticipantRequest': 'dm.sendDmToParticipant',
+  'dm.dmGroupCreateRequest': 'dm.createDmGroup',
   'posts.createPostRequest': 'posts.createPost',
 };
 
@@ -118,6 +119,11 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
     (http) => dm.sendDmToParticipant(http, { participantId: OTHER, text: 'hi' }),
     (http) => dm.sendDmToParticipant(http, { participantId: OTHER, mediaId: MEDIA }),
   ],
+  'dm.createDmGroup': [
+    (http) => dm.createDmGroup(http, { participantIds: [OTHER, USER], text: 'hi' }),
+    (http) => dm.createDmGroup(http, { participantIds: [OTHER, USER], mediaId: MEDIA }),
+  ],
+  'dm.deleteDmEvent': [(http) => dm.deleteDmEvent(http, POST)],
   'engagement.createLike': [(http) => engagement.createLike(http, { userId: USER, postId: POST })],
   'engagement.deleteLike': [(http) => engagement.deleteLike(http, { userId: USER, postId: POST })],
   'engagement.createRepost': [

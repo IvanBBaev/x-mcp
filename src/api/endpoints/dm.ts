@@ -1,6 +1,7 @@
 // Typed X API v2 direct-message endpoint wrappers (docs/03 dm package: `x_dm_events_list`,
 // `x_dm_conversation_events_list`, `x_dm_participant_events_list`, `x_dm_send`). Owned by
-// the T-305 dm slice.
+// the T-305 dm slice. The builders at the end serve the opt-in `dm-extras` package (Q89:
+// `x_dm_group_create`, `x_dm_event_delete`).
 //
 // v2 has NO list-conversations endpoint, so this module exposes exactly the three DM-EVENT
 // lookups — all events / by conversation / with participant — plus the two send routes
@@ -187,4 +188,67 @@ export function dmToParticipantRequest(
     body: dmBody(params),
     scopes: DM_WRITE_SCOPES,
   };
+}
+
+// --- Opt-in `dm-extras` package (Q89): group conversation create, own event delete ---------
+//
+// Contract: X's OpenAPI 2.175 (`createDirectMessagesConversation`, `deleteDirectMessagesEvents`,
+// fetched 2026-12-30) and docs.x.com direct-messages/manage (read 2026-12-30).
+
+/** The confirmation of a group create: both ids are required by the spec, read defensively. */
+export interface RawDmGroupCreateResult {
+  readonly dm_conversation_id?: string;
+  readonly dm_event_id?: string;
+}
+
+/** Parameters for {@link createDmGroup}: the other members and the first message. */
+export interface DmGroupParams extends DmMessage {
+  /** Numeric ids of the other members, without the signed-in account (2-49 in the spec). */
+  readonly participantIds: readonly string[];
+}
+
+/**
+ * The exact request {@link createDmGroup} sends — shared with the dry run. The body is the
+ * spec's `CreateDirectMessagesConversationRequest`: `conversation_type` is `Group` (the only
+ * value), and the first message carries text and/or one attachment like a send.
+ */
+export function dmGroupCreateRequest(params: DmGroupParams): XApiRequest {
+  return {
+    method: 'POST',
+    path: '/2/dm_conversations',
+    body: {
+      conversation_type: 'Group',
+      participant_ids: [...params.participantIds],
+      message: dmBody(params),
+    },
+    scopes: DM_WRITE_SCOPES,
+  };
+}
+
+/** `POST /2/dm_conversations` — create a group conversation with its first message. */
+export async function createDmGroup(
+  http: EndpointInvoker,
+  params: DmGroupParams,
+): Promise<RawSingleResponse<RawDmGroupCreateResult>> {
+  return http.send<RawSingleResponse<RawDmGroupCreateResult>>(dmGroupCreateRequest(params));
+}
+
+/** The answer of a delete: `deleted` is required by the spec, read defensively. */
+export interface RawDmDeleteResult {
+  readonly deleted?: boolean;
+}
+
+/**
+ * `DELETE /2/dm_events/{event_id}` — delete a DM event the signed-in account sent. The spec
+ * lists `dm.read` and `dm.write` as the scopes of this route.
+ */
+export async function deleteDmEvent(
+  http: EndpointInvoker,
+  eventId: string,
+): Promise<RawSingleResponse<RawDmDeleteResult>> {
+  return http.send<RawSingleResponse<RawDmDeleteResult>>({
+    method: 'DELETE',
+    path: `/2/dm_events/${encodeURIComponent(eventId)}`,
+    scopes: ['dm.read', 'dm.write'],
+  });
 }

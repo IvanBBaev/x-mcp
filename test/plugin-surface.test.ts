@@ -131,6 +131,8 @@ const { registry } = composeServer(
     X_MCP_AVAILABILITY: 'pilot,premium-user,enterprise',
     X_MCP_POLICY: 'full',
     X_MCP_POLICY_ALLOW: 'read:dm,write:dm',
+    // Every opt-in package too, as scripts/plugin-guard.mjs: their write tools are asked about.
+    X_MCP_PACKAGES: 'all',
   }),
 );
 const defs = registry.all();

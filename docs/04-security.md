@@ -77,7 +77,9 @@ catalog classifications match the taxonomy so they cannot drift (POL-1/5).
 Classifications the presets below depend on (must match
 [03-tool-catalog.md](03-tool-catalog.md)): `block_create`/`block_delete` are
 `destructive:social-graph`; `list_delete` is `destructive:content`; `post_delete` is
-`destructive:content`; `dm_send` is `write:dm`; DM reads are `read:dm`.
+`destructive:content`; `dm_send` is `write:dm`; DM reads are `read:dm`. The opt-in `dm-extras`
+package's `dm_group_create` and `dm_event_delete` are `write:dm` too: deleting a DM is not
+`destructive:content`, so no preset reaches it (Q89, docs/07 DMX-1).
 
 ### 3.1 Presets (`X_MCP_POLICY`)
 

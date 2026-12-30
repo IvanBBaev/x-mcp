@@ -9,6 +9,8 @@
   "dm.dmParticipantEvents": "GET /2/dm_conversations/with/{participant_id}/dm_events",
   "dm.sendDmToConversation": "POST /2/dm_conversations/{dm_conversation_id}/messages",
   "dm.sendDmToParticipant": "POST /2/dm_conversations/with/{participant_id}/messages",
+  "dm.createDmGroup": "POST /2/dm_conversations",
+  "dm.deleteDmEvent": "DELETE /2/dm_events/{event_id}",
   "engagement.createLike": "POST /2/users/{id}/likes",
   "engagement.deleteLike": "DELETE /2/users/{id}/likes/{tweet_id}",
   "engagement.createRepost": "POST /2/users/{id}/retweets",
