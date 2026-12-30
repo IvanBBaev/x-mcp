@@ -676,6 +676,19 @@ that view). `X_MCP_REQUIRE_APPROVAL=all` adds about 51 B per listed write tool (
 `full` with the DM cells), which is outside the gate's default worst case. Not yet tried in a real
 Claude Code session (H3).
 
+**Communities, the first opt-in package, shipped 2026-12-30 (queue Q88):** `x_community_search`
+and `x_community_get` in the `communities` package, off unless `X_MCP_PACKAGES` names it. Fact-check
+2026-12-30: X's OpenAPI 2.175 (`searchCommunities`, `getCommunitiesById`), the docs.x.com
+Communities introductions, pricing ("Community: Read" $0.005 per resource, billed as `r:list`) and
+rate limits (300 / 15 min per app and per user, each endpoint its own bucket). Search lists only
+user-token security in the spec, so it is `user-only`; lookup also takes a bearer (`app+user`).
+Built from the documented contract without a live call; open for H2: whether search accepts an
+app-only bearer (the docs' example sends one), the real `access` / `join_policy` values, and the
+`is_private` field the docs list but the spec does not. docs:gen now derives its module list from
+`src/core/packages.ts` and counts presets over the standard set. Cases: docs/07 §44 (COMM-1..6).
+`tools/list` +0 B on the standard set; `all` +2,453 B wire, +1,210 B model-visible (79,503 B /
+42,915 B, 51 tools).
+
 **Opt-in tool packages shipped 2026-12-30 (queue Q84):** the owner accepted
 [decisions/0005](decisions/0005-surface-growth-past-49-tools.md) option (a) on 2026-12-30.
 `src/core/packages.ts` splits the surface into the twelve standard packages, always registered,
