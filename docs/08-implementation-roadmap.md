@@ -676,6 +676,24 @@ that view). `X_MCP_REQUIRE_APPROVAL=all` adds about 51 B per listed write tool (
 `full` with the DM cells), which is outside the gate's default worst case. Not yet tried in a real
 Claude Code session (H3).
 
+**DM extras, the second opt-in package, shipped 2026-12-30 (queue Q89):** `x_dm_group_create`
+(`POST /2/dm_conversations`) and `x_dm_event_delete` (`DELETE /2/dm_events/{event_id}`) in the
+`dm-extras` package, off unless `X_MCP_PACKAGES` names it, and `write:dm` like `x_dm_send`.
+Fact-check 2026-12-30: X's OpenAPI 2.175 (`createDirectMessagesConversation`,
+`deleteDirectMessagesEvents`, `dmConversationsMediaDownload`), the docs.x.com direct-messages/manage
+introduction, integration guide and quickstart, pricing ("DM Interaction: Create" $0.015; no row for
+a DM delete, priced at "Interaction: Delete" $0.010) and rate limits (group create 15 / 15 min per
+user, delete 300 / 15 min per user, each its own bucket). Built from the documented contract
+without a live call. Not built: the DM media download, because it answers with raw bytes the
+JSON-only http client cannot carry and X does not define its `resource_id` path segment; DM
+block/unblock and get-one-event were not in the item. Under `X_MCP_DM_ALLOW` a delete is refused,
+since it names no recipient (owner decision whether to exempt it). Open for H2: whether
+`participant_ids` may include the signed-in account, what deleting an already-deleted or another
+member's event returns, whether a delete hides the message from the other members, and how a new
+legacy group behaves after the 2027-01-01 X Chat upgrade. Cases: docs/07 §45 (DMX-1..6).
+`tools/list` +0 B on the standard set; `all` +2,481 B wire, +1,529 B model-visible (81,984 B /
+44,444 B, 53 tools).
+
 **Communities, the first opt-in package, shipped 2026-12-30 (queue Q88):** `x_community_search`
 and `x_community_get` in the `communities` package, off unless `X_MCP_PACKAGES` names it. Fact-check
 2026-12-30: X's OpenAPI 2.175 (`searchCommunities`, `getCommunitiesById`), the docs.x.com
