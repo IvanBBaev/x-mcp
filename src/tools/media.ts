@@ -622,6 +622,49 @@ function mediaReceipt(
   return data;
 }
 
+function failureDetail(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+function processingStateFor(data: RawMediaUpload, mediaId: string): string {
+  const info = data.processing_info;
+  // Images normally omit processing_info. A partial response cannot establish readiness.
+  if (info === undefined) return 'succeeded';
+  if (
+    !info ||
+    typeof info !== 'object' ||
+    Array.isArray(info) ||
+    typeof info.state !== 'string' ||
+    info.state.trim() === '' ||
+    info.state !== info.state.trim()
+  ) {
+    throw apiError(
+      `Media ${mediaId} returned an unreadable processing state. ` +
+        'Check this media_id with x_media_status before attaching it to a post.',
+    );
+  }
+  const state = info.state;
+  // MEDIA-4: `failed` is a terminal platform outcome, not a state to keep polling. It
+  // renders as a typed `api` error carrying the platform's own reason, and says plainly
+  // that this media_id can never be attached — polling again would only waste calls.
+  if (state === 'failed') {
+    const title = failureDetail(info.error?.name);
+    const detail = failureDetail(info.error?.message);
+    throw apiError(
+      `Media ${mediaId} failed processing on X and is unusable: do not attach it to a post ` +
+        `and do not poll it again — re-upload the file with x_media_upload. Reason: ` +
+        `${detail ?? title ?? 'the platform reported no failure detail'}.`,
+      {
+        data: {
+          ...(title !== undefined ? { platform_title: title } : {}),
+          ...(detail !== undefined ? { platform_detail: detail } : {}),
+        },
+      },
+    );
+  }
+  return state;
+}
+
 // --- x_media_upload --------------------------------------------------------------
 
 const uploadInput = z
@@ -734,8 +777,7 @@ function buildUploadTool(deps: MediaToolDeps) {
         throwIfCancelled(ctx.signal, partialUploadDetail(mediaId, segments, segments));
         const fin = await finalizeUpload(ctx.http, { mediaId });
         const data = mediaReceipt(fin?.data, mediaId, 'FINALIZE');
-        // No `processing_info` on FINALIZE means the media is ready as-is (images).
-        const processingState = data.processing_info?.state ?? 'succeeded';
+        const processingState = processingStateFor(data, mediaId);
 
         // Alt text is best-effort AFTER a successful upload: a metadata failure must not
         // discard the media_id the segments were already spent on.
@@ -826,26 +868,7 @@ export const xMediaStatus = defineTool({
     const mediaId = input.media_id;
     const data = mediaReceipt(res?.data, mediaId, 'STATUS');
     const info = data.processing_info;
-    // No `processing_info` means processing is complete (images never carry one).
-    const state = info?.state ?? 'succeeded';
-    // MEDIA-4: `failed` is a terminal platform outcome, not a state to keep polling. It
-    // renders as a typed `api` error carrying the platform's own reason, and says plainly
-    // that this media_id can never be attached — polling again would only waste calls.
-    if (state === 'failed') {
-      const reason = info?.error;
-      const detail = reason?.message ?? reason?.name;
-      throw apiError(
-        `Media ${mediaId} failed processing on X and is unusable: do not attach it to a post ` +
-          `and do not poll it again — re-upload the file with x_media_upload. Reason: ` +
-          `${detail ?? 'the platform reported no failure detail'}.`,
-        {
-          data: {
-            ...(reason?.name !== undefined ? { platform_title: reason.name } : {}),
-            ...(reason?.message !== undefined ? { platform_detail: reason.message } : {}),
-          },
-        },
-      );
-    }
+    const state = processingStateFor(data, mediaId);
     return {
       data: {
         media_id: mediaId,

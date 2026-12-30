@@ -170,6 +170,8 @@ development chronology lives in `WORKLOG.md`.
 - A missing upload receipt or a reply for a different media ID no longer
   reports a ready attachment. Check the original ID with `x_media_status`.
   Unusable initialization IDs stop the upload before its first segment.
+- A failed processing result on FINALIZE now explains the failure immediately,
+  before writing alt text. An unreadable processing state no longer means ready.
 
 ## [0.9.0] - 2026-12-25
 

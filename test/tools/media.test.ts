@@ -2289,3 +2289,39 @@ test('MEDIA-3: FINALIZE and STATUS require a receipt for the initialized media',
     }
   }
 });
+
+test('MEDIA-4: terminal failures stop processing before metadata and report the reason', async () => {
+  for (const phase of ['FINALIZE', 'STATUS'] as const) {
+    for (const [error, expected] of [
+      [{ name: 'InvalidMedia', message: 'Conversion stopped' }, /Conversion stopped/],
+      [{ name: 'InvalidMedia', message: '  ' }, /InvalidMedia/],
+      [{ name: 7, message: { detail: 'unrelated' } }, /no failure detail/],
+    ] as const) {
+      await rejectMediaReceipt(
+        phase,
+        { data: { id: '7100', processing_info: { state: 'failed', error } } },
+        expected,
+      );
+    }
+  }
+});
+
+test('MEDIA-4: partial processing information cannot establish readiness', async () => {
+  for (const phase of ['FINALIZE', 'STATUS'] as const) {
+    for (const processing_info of [
+      null,
+      [],
+      {},
+      'bad',
+      { state: 1 },
+      { state: ' ' },
+      { state: 'succeeded ' },
+    ]) {
+      await rejectMediaReceipt(
+        phase,
+        { data: { id: '7100', processing_info } },
+        /unreadable processing state/,
+      );
+    }
+  }
+});
