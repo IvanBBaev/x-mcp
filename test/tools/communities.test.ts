@@ -447,7 +447,7 @@ test('COMM-1: the composed server lists the package only when X_MCP_PACKAGES nam
 
   for (const [value, count] of [
     ['communities', 51],
-    ['all', 53],
+    ['all', 54],
   ] as const) {
     const on = await run({ X_MCP_PACKAGES: value });
     assert.equal(on.names.length, count);

@@ -193,6 +193,10 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
     (http) => lists.listMembers(http, LIST),
     (http) => lists.listMembers(http, LIST, PAGE),
   ],
+  'lists.listFollowers': [
+    (http) => lists.listFollowers(http, LIST),
+    (http) => lists.listFollowers(http, LIST, PAGE),
+  ],
   'lists.listTimeline': [
     (http) => lists.listTimeline(http, LIST),
     (http) => lists.listTimeline(http, LIST, PAGE),

@@ -2542,3 +2542,45 @@ X14, attachment download) answers `application/octet-stream`, which the JSON-onl
 reference shows only an example value); it needs a binary-response seam in the http and pipeline
 layers and a probe answer. DM block/unblock (`POST /2/users/{id}/dm/block`, `/dm/unblock`) and
 `GET /2/dm_events/{event_id}` were not part of the item. Demo mode has no canned DM extras.
+
+## 46. LFOL — List followers *(Q90, Phase 4, opt-in package)*
+
+`[Q90]` = the Q90 item. The third opt-in package (§43, ADR 0005): `x_list_followers`
+(`src/tools/lists-extras.ts`, `listFollowers` in `src/api/endpoints/lists.ts`). Contract: X's
+OpenAPI 2.175 (`getListsFollowers`), the docs.x.com "Get List Followers" reference and the
+rate-limits page, read 2026-12-31. No live call was made; the fixture is hand-written, pending the
+H2 live capture. `tools/list` +0 B on the standard set; with `X_MCP_PACKAGES=all` +1,670 B wire and
++732 B model-visible, 54 tools.
+
+- **LFOL-1 — Off unless named; the members read's axes** `P1` `[Q90]`
+  With `X_MCP_PACKAGES` unset the server lists the 49 standard tools and a call to
+  `x_list_followers` is the PKG-3 `policy` refusal naming the package, with no request. With
+  `lists-extras` or `all` it is listed last. It is `read:content`, `app+user` (the spec lists a
+  user token with `users.read`, `tweet.read`, `list.read` and an app-only bearer), with the scopes
+  of `x_list_members`, so it reads under `app-only` and `read-only` allows it.
+
+- **LFOL-2 — The members read's input and page** `P2` `[Q90]`
+  The input schema is `x_list_members`'s object: `list_id`, `max_results`, `page_token`, `raw`.
+  `max_results` is clamped into 1-100 with a note (PAGE-3); `page_token` goes out as
+  `pagination_token` and `meta.next_token` comes back as `next_token` (PAGE-1); `raw: true` returns
+  the exact envelope at the raw size (REND-10). Profiles render as the compact, sanitized user
+  page and carry the untrusted-content note (REND-6). One request per call (PAGE-5).
+
+- **LFOL-3 — Billed per follower at the user-read rate** `P3` `[Q90]`
+  Each follower is a user resource ("User: Read", $0.010): the call reserves `r:user` for the page
+  size asked for (default 100, X's default), as a member page does, and bills the users returned;
+  an empty page is free.
+
+- **LFOL-4 — Locally-invalid input is refused before any charge** `P3` `[Q90]`
+  A `list_id` that is not a numeric id or an `x.com/i/lists/<id>` URL (a handle, a profile URL,
+  blank), a non-integer `max_results` and an unknown key fail in the zod schema: the budget is
+  never checked and no request is sent.
+
+- **LFOL-5 — A list out of reach is typed** `P3` `[Q90]`
+  A `403` (a private list the account cannot see) stays a typed `forbidden` error, and a `404` a
+  `not-found`, as for the members read.
+
+Not covered: real responses (H2), X's rate limit for the route (the rate-limits page has no row
+for it, so `lists-followers` is a bucket of its own that learns from the response headers), and
+demo mode (it has no canned list followers, so a call there is the demo's "not available in demo
+mode" refusal).

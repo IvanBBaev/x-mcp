@@ -18,6 +18,7 @@
   "graph/followers-empty.json": "GET /2/users/{id}/followers",
   "graph/followers-page.json": "GET /2/users/{id}/followers",
   "graph/user-search-page.json": "GET /2/users/search",
+  "lists/followers-page.json": "GET /2/lists/{id}/followers",
   "lists/members-page.json": "GET /2/lists/{id}/members",
   "lists/not-found.json": "GET /2/lists/{id}",
   "lists/owned-empty.json": "GET /2/users/{id}/owned_lists",

@@ -37,7 +37,11 @@ export const STANDARD_PACKAGES: readonly string[] = Object.freeze([
 ]);
 
 /** The opt-in packages, in registration order. Off unless `X_MCP_PACKAGES` names them. */
-export const OPT_IN_PACKAGES: readonly string[] = Object.freeze(['communities', 'dm-extras']);
+export const OPT_IN_PACKAGES: readonly string[] = Object.freeze([
+  'communities',
+  'dm-extras',
+  'lists-extras',
+]);
 
 /** The keyword that turns every opt-in package on. */
 export const ALL_PACKAGES = 'all';

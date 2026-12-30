@@ -1179,6 +1179,98 @@
       },
       "required": ["data"]
     },
+    "x_list_followers": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/compact_user"
+                  }
+                },
+                "result_count": {
+                  "type": "number"
+                },
+                "next_token": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": ["items", "result_count"]
+            },
+            {
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": ["data"],
+      "$defs": {
+        "compact_user": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "handle": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "verified": {
+              "type": "boolean"
+            },
+            "protected": {
+              "type": "boolean"
+            },
+            "created_at": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "metrics": {
+              "$ref": "#/$defs/user_metrics"
+            },
+            "extra": {
+              "type": "object"
+            }
+          },
+          "required": ["id", "handle"]
+        },
+        "user_metrics": {
+          "type": "object",
+          "properties": {
+            "followers": {
+              "type": "number"
+            },
+            "following": {
+              "type": "number"
+            },
+            "posts": {
+              "type": "number"
+            },
+            "listed": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
     "x_list_get": {
       "type": "object",
       "properties": {

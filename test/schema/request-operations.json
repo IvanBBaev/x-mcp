@@ -37,6 +37,7 @@
   "lists.getList": "GET /2/lists/{id}",
   "lists.ownedLists": "GET /2/users/{id}/owned_lists",
   "lists.listMembers": "GET /2/lists/{id}/members",
+  "lists.listFollowers": "GET /2/lists/{id}/followers",
   "lists.listTimeline": "GET /2/lists/{id}/tweets",
   "lists.addListMember": "POST /2/lists/{id}/members",
   "lists.removeListMember": "DELETE /2/lists/{id}/members/{user_id}",

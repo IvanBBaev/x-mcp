@@ -891,6 +891,7 @@ ship in **opt-in packages**, which are off until you name them
   |---|---|---|
   | `communities` | `x_community_search` (search Communities by keyword), `x_community_get` (one Community by id or URL) | Search needs `oauth2` user context; under `app-only` it is refused before any charge. Both bill $0.005 per community returned. |
   | `dm-extras` | `x_dm_group_create` (create a group DM with 2-49 other accounts and its first message), `x_dm_event_delete` (delete a DM you sent) | `oauth2` user context, and `write:dm` in `X_MCP_POLICY_ALLOW`: no preset grants it. With `X_MCP_DM_ALLOW` set, every member of a new group must be on the list by numeric id, and a delete is refused (it names no recipient the list could clear). A group create bills $0.015, a delete $0.010. |
+  | `lists-extras` | `x_list_followers` (the users who follow a list, by id or `x.com/i/lists/<id>` URL) | Works under `oauth2` user context and `app-only`, like `x_list_members`. Bills $0.010 per user returned. |
 
 - **It only adds.** A standard package name does not narrow the surface: it stops the start, as
   an unknown name, an empty list or `all` mixed with names do. To shrink what the model sees,

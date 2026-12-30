@@ -1,8 +1,8 @@
 // PKG-* — tool packages off by default (queue Q84, ADR 0005, docs/07 §43). The parser and the
 // partition are pure; the refusal is the registry's; the composed server proves the standard
 // surface does not move. The parser and partition cases inject a catalog; the shipped one
-// holds `communities` (Q88, test/tools/communities.test.ts) and `dm-extras` (Q89,
-// test/tools/dm-extras.test.ts).
+// holds `communities` (Q88, test/tools/communities.test.ts), `dm-extras` (Q89,
+// test/tools/dm-extras.test.ts) and `lists-extras` (Q90, test/tools/lists-extras.test.ts).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -78,11 +78,13 @@ test('PKG-1: the parser takes all or opt-in names and refuses standard and unkno
     error: 'X_MCP_PACKAGES entry "trends" is not "all" or an opt-in package (communities, spaces)',
   });
   // The shipped catalog, and the error lists it.
-  assert.deepEqual(OPT_IN_PACKAGES, ['communities', 'dm-extras']);
-  assert.deepEqual(parsePackages('all'), { packages: ['communities', 'dm-extras'] });
+  assert.deepEqual(OPT_IN_PACKAGES, ['communities', 'dm-extras', 'lists-extras']);
+  assert.deepEqual(parsePackages('all'), {
+    packages: ['communities', 'dm-extras', 'lists-extras'],
+  });
   assert.match(
     (parsePackages('spaces') as { error: string }).error,
-    /not "all" or an opt-in package \(communities, dm-extras\)/,
+    /not "all" or an opt-in package \(communities, dm-extras, lists-extras\)/,
   );
 });
 
@@ -91,10 +93,11 @@ test('PKG-1: X_MCP_PACKAGES is off when blank, takes all, and a bad value stops 
     assert.equal(Object.hasOwn(parseConfig(env), 'packages'), false);
   }
   const all = parseConfig({ X_MCP_PACKAGES: ' all ' });
-  assert.deepEqual(all.packages, ['communities', 'dm-extras']);
+  assert.deepEqual(all.packages, ['communities', 'dm-extras', 'lists-extras']);
   assert.deepEqual(all.warnings, []);
   assert.deepEqual(parseConfig({ X_MCP_PACKAGES: 'communities' }).packages, ['communities']);
   assert.deepEqual(parseConfig({ X_MCP_PACKAGES: 'dm-extras' }).packages, ['dm-extras']);
+  assert.deepEqual(parseConfig({ X_MCP_PACKAGES: 'lists-extras' }).packages, ['lists-extras']);
   assertFatal(() => parseConfig({ X_MCP_PACKAGES: ',' }), /X_MCP_PACKAGES has no entries/);
   // It only adds: a standard package is not a way to narrow the surface (ADR 0005 Q-2).
   for (const name of STANDARD_PACKAGES) {
@@ -202,5 +205,6 @@ test('PKG-4: the composed server registers the standard packages, and all adds o
     'x_community_get',
     'x_dm_group_create',
     'x_dm_event_delete',
+    'x_list_followers',
   ]);
 });

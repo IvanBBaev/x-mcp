@@ -78,7 +78,7 @@ function preview(value: string): string {
  * Extract the canonical numeric list id from a bare id or a list URL. Throws a typed
  * `validation` error for anything else, BEFORE any HTTP — malformed input spends nothing.
  */
-function parseListId(input: string): string {
+export function parseListId(input: string): string {
   const value = input.trim();
   if (value === '') throw validationError('Empty list reference.');
   if (LIST_ID_RE.test(value)) return value;
@@ -159,7 +159,7 @@ interface PreparedPage {
 }
 
 /** Every list read pages alike; X documents 100 as the default size. */
-const LIST_PAGE: PageSpec = {
+export const LIST_PAGE: PageSpec = {
   bounds: PAGE_BOUNDS.engagementList,
   fallback: PAGE_DEFAULTS.list,
 };
@@ -170,7 +170,7 @@ const LIST_PAGE: PageSpec = {
  * `page_token` to the v2 `pagination_token` cursor verbatim (PAGE-1). Throws typed
  * `validation` errors; runs before any HTTP so bad input spends nothing.
  */
-function preparePage(input: SharedPageInput): PreparedPage {
+export function preparePage(input: SharedPageInput): PreparedPage {
   const clamp =
     input.max_results !== undefined
       ? clampMaxResults(input.max_results, PAGE_BOUNDS.engagementList)
@@ -196,7 +196,7 @@ function preparePage(input: SharedPageInput): PreparedPage {
  * `raw: true` output: the exact API JSON, size-capped upstream (REND-10). Billed per
  * resource the page returned, not per call (COST-3).
  */
-function rawOutput<T>(res: RawListResponse<T>): ToolOutput {
+export function rawOutput<T>(res: RawListResponse<T>): ToolOutput {
   return {
     data: res,
     summary: rawSummary(`${res.data?.length ?? 0} raw result(s).`),
@@ -209,7 +209,7 @@ function rawOutput<T>(res: RawListResponse<T>): ToolOutput {
  * the billable count, which the caller takes from the RAW envelope rather than from the
  * rendered page: what X charges for is what it sent, whatever rendering then drops (COST-3).
  */
-function pageOutput<T>(page: Page<T>, notes: readonly string[], units: number): ToolOutput {
+export function pageOutput<T>(page: Page<T>, notes: readonly string[], units: number): ToolOutput {
   let shaped = page;
   if (notes.length > 0) {
     const prefix = notes.join(' ');
@@ -544,7 +544,8 @@ export const xListMemberSet = defineTool({
 
 // --- x_list_members --------------------------------------------------------------
 
-const membersInput = z
+/** One list's user page: shared with `x_list_followers` (tools/lists-extras, Q90). */
+export const membersInput = z
   .object({
     list_id: listIdField,
     max_results: maxResultsField,

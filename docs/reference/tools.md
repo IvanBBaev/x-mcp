@@ -4,7 +4,7 @@
 
 # Tool reference (generated)
 
-**53 tools in 14 packages.** Every field on this page is read out of the registered
+**54 tools in 15 packages.** Every field on this page is read out of the registered
 `ToolDef` values, so this is the surface the server actually exposes — not the surface it
 was designed to have. The designed catalog, including tools that are not implemented yet,
 is [`../03-tool-catalog.md`](../03-tool-catalog.md).
@@ -30,6 +30,7 @@ names it ([`../10-operator-guide.md`](../10-operator-guide.md) §6.7).
 | `usage` | standard | 1 | `x_usage_get` |
 | `communities` | opt-in | 2 | `x_community_search`, `x_community_get` |
 | `dm-extras` | opt-in | 2 | `x_dm_group_create`, `x_dm_event_delete` |
+| `lists-extras` | opt-in | 1 | `x_list_followers` |
 
 ## Policy presets
 
@@ -851,3 +852,20 @@ Takes no input fields.
 | Field | Type | Required | Description |
 |---|---|:--:|---|
 | `event_id` | string | ✅ | Id of a DM event you sent, as the DM reads list it. |
+
+## `lists-extras`
+
+### `x_list_followers`
+
+**List followers of a list** — The users who follow a list.
+
+| Package | Cell | Availability | Cost | Phase | MCP hints | OAuth scopes |
+|---|---|---|---|---|---|---|
+| `lists-extras` | `read:content` | `app+user` | `r:user` | 3 | read-only | `tweet.read`, `users.read`, `list.read` |
+
+| Field | Type | Required | Description |
+|---|---|:--:|---|
+| `list_id` | string (non-empty) | ✅ | Target list: numeric id or list URL (x.com/i/lists/123). |
+| `max_results` | integer |  | Page size 1-100 (clamped). |
+| `page_token` | string |  | next_token from a previous call. |
+| `raw` | boolean |  | Return raw API JSON (max 25 items), not the compact page. |

@@ -1,11 +1,12 @@
 # 03 — Tool catalog
 
-**53 tools in 14 packages** (the frozen tool-name contract other tasks build against): 49 in the
-twelve standard packages, which are always registered, and 2 each in the opt-in `communities` and
-`dm-extras` packages, registered only when `X_MCP_PACKAGES` names them ([ADR 0005](decisions/0005-surface-growth-past-49-tools.md),
+**54 tools in 15 packages** (the frozen tool-name contract other tasks build against): 49 in the
+twelve standard packages, which are always registered, 2 each in the opt-in `communities` and
+`dm-extras` packages and 1 in the opt-in `lists-extras` package, registered only when
+`X_MCP_PACKAGES` names them ([ADR 0005](decisions/0005-surface-growth-past-49-tools.md),
 docs/10 §6.7).
 
-- **All 53 are unconditional** — always registered once their phase has shipped (an opt-in
+- **All 54 are unconditional** — always registered once their phase has shipped (an opt-in
   package's tools once the operator turns the package on). The one
   conditional entry, `x_usage_get`, was resolved **GO on 2026-07-31** (WP-3.11 / T-317)
   on the T-010 fact-check in docs/01 §3.5; it now ships as a normal Phase-3 tool.
@@ -17,11 +18,12 @@ docs/10 §6.7).
 > Count reconciliation (T-019, closed 2026-08-09 by [decisions/0002](decisions/0002-remaining-catalogued-tools.md)):
 > the reviews and roadmap once quoted "~46 full / ~28 typical" against a 50-row design
 > catalogue. That catalogue was a *design* surface; the shipped surface is
-> **53 / 53 / ~14** (rows / unconditional / registered at Phase 1+2; 49 of the rows are standard). The three bookmark-folder
+> **54 / 54 / ~14** (rows / unconditional / registered at Phase 1+2; 49 of the rows are standard). The three bookmark-folder
 > tools (Q10, 2026-11-20) are the first post-catalogue additions; the two news reads (Q11,
 > 2026-11-20) the second; the two Article writes (Q12, 2026-11-20) the third; the two
 > Communities reads (Q88, 2026-12-30), the first opt-in package, the fourth; the two DM extras
-> (Q89, 2026-12-30), the second opt-in package, the fifth. The nine rows
+> (Q89, 2026-12-30), the second opt-in package, the fifth; the list-followers read (Q90,
+> 2026-12-31), the third opt-in package, the sixth. The nine rows
 > that never became tools were cut, not deferred — see
 > [Deliberate omissions](#deliberate-omissions).
 > **Availability note:** full-archive search/counts are `app+user` and profile search is
@@ -37,7 +39,7 @@ docs/10 §6.7).
 
 ### Registered surface
 
-**53 of the 53 catalogued tools are registered today**, in 14 registry packages
+**54 of the 54 catalogued tools are registered today**, in 15 registry packages
 (`src/tools/<package>.ts`). Per-tool detail — titles, input fields, scopes, MCP hints — is
 in the generated [`reference/tools.md`](reference/tools.md).
 
@@ -57,6 +59,7 @@ in the generated [`reference/tools.md`](reference/tools.md).
 | `usage` | 1 | `x_usage_get` |
 | `communities` *(opt-in)* | 2 | `x_community_search`, `x_community_get` |
 | `dm-extras` *(opt-in)* | 2 | `x_dm_group_create`, `x_dm_event_delete` |
+| `lists-extras` *(opt-in)* | 1 | `x_list_followers` |
 
 An *(opt-in)* package is registered only when `X_MCP_PACKAGES` names it; the standard set is
 49 tools in 12 packages.
@@ -331,6 +334,17 @@ DM block/unblock, and reading one DM event.
 |---|---|---|---|---|---|
 | `x_dm_group_create` | write:dm | user-only | w:dm | P3 | X (Twitter): create a group conversation (`POST /2/dm_conversations`, `conversation_type: "Group"`) with `participant_ids`, 2–49 numeric ids of the other members, and its first message: `text` and/or one `media_id`, as `x_dm_send`. A handle, a duplicate, a count out of range or a message with neither part is refused at validation, before any charge (DMX-3). Returns `{created, conversation_id, event_id}`; `conversation_id` is a target for `x_dm_send`. Billed as "DM Interaction: Create", $0.015 (DMX-2). Under `X_MCP_DM_ALLOW` each member must be on the list by numeric id (DMX-5). A refused create adds what X does not say about groups and X Chat (DMX-6). `dry_run: true` returns the exact request |
 | `x_dm_event_delete` | write:dm | user-only | w:action | P3 | X (Twitter): delete a DM the signed-in account sent (`DELETE /2/dm_events/{event_id}`) by its `event_id` from the DM reads (1–19 digits, refused at validation otherwise). Returns `{event_id, deleted}`; X describes the delete as "for yourself" and does not say whether the other members still see the message. A `404` or `403` stays a typed error (DMX-4). No pricing row names it: priced at "Interaction: Delete", $0.010. Refused while `X_MCP_DM_ALLOW` is set, because it names no recipient the list could clear (DMX-5) |
+
+## lists-extras — List extras *(opt-in package)*
+
+Off unless `X_MCP_PACKAGES` names `lists-extras` (or says `all`); off, the tool is not listed and a
+call is refused as not enabled (docs/07 PKG-3). Contract: X's OpenAPI 2.175 (`getListsFollowers`)
+and the docs.x.com Lists pages, read 2026-12-31 (docs/07 §46 LFOL). The rate-limits page has no row
+for the route, so its bucket learns from X's response headers.
+
+| Tool | Class | Availability | Cost | Phase | What it does |
+|---|---|---|---|---|---|
+| `x_list_followers` | read:content | app+user | r:user | P3 | X (Twitter): the users who follow a list (`GET /2/lists/{id}/followers`). Same input, paging and compact user page as `x_list_members`: `list_id` (numeric id or `x.com/i/lists/<id>` URL, refused at validation otherwise), `max_results` 1–100, `page_token`, `raw`. Billed as "User: Read", $0.010 per user returned (LFOL-3) |
 
 ## Deliberate omissions
 

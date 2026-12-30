@@ -198,6 +198,23 @@ export async function listMembers(
   });
 }
 
+/**
+ * `GET /2/lists/:id/followers` — the users who follow a list (docs/03 `x_list_followers`, the
+ * opt-in `lists-extras` package, Q90). Same query surface and projection as the members read.
+ */
+export async function listFollowers(
+  http: EndpointInvoker,
+  listId: string,
+  params: ListPageParams = {},
+): Promise<RawListResponse<RawUser>> {
+  return http.send<RawListResponse<RawUser>>({
+    method: 'GET',
+    path: `/2/lists/${encodeURIComponent(listId)}/followers`,
+    query: { 'user.fields': MEMBER_USER_FIELDS, ...pageQuery(params) },
+    scopes: LIST_READ_SCOPES,
+  });
+}
+
 /** `GET /2/lists/:id/tweets` — posts from a list's timeline (docs/03 `x_list_timeline`). */
 export async function listTimeline(
   http: EndpointInvoker,

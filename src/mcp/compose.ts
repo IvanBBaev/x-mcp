@@ -76,6 +76,7 @@ import { dmTools } from '../tools/dm.js';
 import { engagementTools } from '../tools/engagement.js';
 import { graphTools } from '../tools/graph.js';
 import { listsTools } from '../tools/lists.js';
+import { listsExtrasTools } from '../tools/lists-extras.js';
 import { createMediaTools } from '../tools/media.js';
 import { postsTools } from '../tools/posts.js';
 import { searchTools } from '../tools/search.js';
@@ -182,6 +183,10 @@ const TOOL_BUCKETS: Readonly<Record<string, string | null>> = {
   // 2026-12-30), apart from the two send routes of x_dm_send.
   x_dm_group_create: 'dm-conversations-create',
   x_dm_event_delete: 'dm-events-delete',
+  // Q90 lists-extras (opt-in package): the docs.x.com rate-limits page has no row for
+  // GET /2/lists/:id/followers (read 2026-12-31), so it gets its own bucket that learns from the
+  // response headers rather than sharing the members family's.
+  x_list_followers: 'lists-followers',
 };
 
 /** Test seams: override any port; production passes nothing and gets the real adapters. */
@@ -613,6 +618,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     // Opt-in packages (registered only when X_MCP_PACKAGES names them).
     { name: 'communities', tools: communitiesTools },
     { name: 'dm-extras', tools: dmExtrasTools },
+    { name: 'lists-extras', tools: listsExtrasTools },
   ];
   const tools = packages.flatMap((pkg) => pkg.tools);
   for (const tool of tools) {

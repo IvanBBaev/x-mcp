@@ -1,0 +1,37 @@
+{
+  "_provenance": "Synthetic: hand-written to the documented X API v2 envelope for GET /2/lists/{id}/followers (OpenAPI 2.175 GetListsFollowersResponse, docs.x.com/x-api/lists/get-list-followers, read 2026-12-31); fictional users, not a live capture (H2). Authored 2026-12-31. Exercises: list-follower page compaction, the next-page cursor, a protected follower.",
+  "data": [
+    {
+      "id": "201",
+      "username": "carol_reads",
+      "name": "Carol",
+      "created_at": "2019-05-02T10:30:00.000Z",
+      "description": "Following the agent-tools crowd.",
+      "location": "Lisbon",
+      "verified": false,
+      "protected": false,
+      "public_metrics": {
+        "followers_count": 410,
+        "following_count": 610,
+        "tweet_count": 2210,
+        "listed_count": 3
+      }
+    },
+    {
+      "id": "202",
+      "username": "dan_quiet",
+      "name": "Dan",
+      "protected": true,
+      "public_metrics": {
+        "followers_count": 12,
+        "following_count": 40,
+        "tweet_count": 75,
+        "listed_count": 0
+      }
+    }
+  ],
+  "meta": {
+    "result_count": 2,
+    "next_token": "followers-cursor-2"
+  }
+}

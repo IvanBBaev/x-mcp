@@ -235,7 +235,7 @@ test('REND-11/T-310: every tool the real composition registers has an outputSche
   const names = composeServer(parseConfig({ ...base, X_MCP_PACKAGES: 'all' }))
     .registry.listForMcp()
     .map((tool) => tool.name);
-  assert.equal(names.length, 53, 'every package, opt-in ones included, registers 53 tools');
+  assert.equal(names.length, 54, 'every package, opt-in ones included, registers 54 tools');
   assertOutputSchemaCoverage(names); // must not throw
   for (const name of names) {
     const schema = toolOutputSchema(name);
@@ -440,7 +440,13 @@ test('REND-11/POST-5/COST-4: write-tool result shapes conform to their schemas',
 
 test('REND-11: a real user page conforms to every user-page tool schema', () => {
   const page = renderUserPage(loadFixture<RawListResponse<RawUser>>('graph/followers-page.json'));
-  for (const name of ['x_followers_list', 'x_following_list', 'x_user_search', 'x_list_members']) {
+  for (const name of [
+    'x_followers_list',
+    'x_following_list',
+    'x_user_search',
+    'x_list_members',
+    'x_list_followers', // Q90, the opt-in lists-extras package
+  ]) {
     assertConforms(name, page);
     // REND-9/REND-10: the raw envelope conforms via the anyOf raw branch.
     assertConforms(name, loadFixture<object>('graph/followers-page.json'));
@@ -855,7 +861,7 @@ test('REND-11/Q12: article draft and publish results conform', () => {
 // serves must have gone through `assertConforms` above at least once.
 
 test('Q09/REND-11: real structuredContent with meta conforms to EVERY served outputSchema', () => {
-  assert.equal(SERVED.size, 53);
+  assert.equal(SERVED.size, 54);
   const unchecked = [...SERVED.keys()].filter((name) => !VALIDATED_WITH_META.has(name)).sort();
   assert.deepEqual(unchecked, [], 'tools with no real-render conformance check');
 });

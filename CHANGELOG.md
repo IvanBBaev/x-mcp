@@ -10,6 +10,12 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- A third opt-in tool package, `lists-extras` (`X_MCP_PACKAGES=lists-extras` or `all`):
+  `x_list_followers` reads the users who follow a list, by id or `x.com/i/lists/<id>` URL, with
+  the same input, paging and compact user page as `x_list_members`; it works under `app-only`
+  too and is billed $0.010 per user returned. `tools/list` +0 B on the standard set; +1,670 B wire
+  and +732 B model-visible with `all` (54 tools).
+
 - A second opt-in tool package, `dm-extras` (`X_MCP_PACKAGES=dm-extras` or `all`):
   `x_dm_group_create` creates a group conversation with 2-49 other accounts by numeric id and
   sends its first message (text and/or one `media_id`, `dry_run` supported), billed $0.015;

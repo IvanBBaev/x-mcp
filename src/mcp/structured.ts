@@ -786,6 +786,8 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, OutputSchema>> = deepF
     properties: { event_id: STR, deleted: BOOL },
     required: ['event_id', 'deleted'],
   }),
+  // Opt-in lists-extras package (Q90): a list's followers, the members read's user page.
+  x_list_followers: envelope(USER_PAGE_OR_RAW, USER_DEFS),
 });
 
 /** The static `outputSchema` for one tool, or `undefined` for an unknown name. */

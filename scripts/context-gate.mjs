@@ -131,7 +131,8 @@
 // `x_community_get`), adds 2,453 B wire and 1,210 B model-visible there: 79,503 B and
 // 42,915 B under `read-only`, 51 tools. The second, `dm-extras` (Q89: `x_dm_group_create`,
 // `x_dm_event_delete`), adds 2,481 B wire and 1,529 B model-visible: 81,984 B and 44,444 B,
-// 53 tools.
+// 53 tools. The third, `lists-extras` (Q90: `x_list_followers`), adds 1,670 B wire and 732 B
+// model-visible: 83,654 B and 45,176 B, 54 tools.
 //
 // DETERMINISM / OFFLINE. Nothing here reads the clock, the environment or the network;
 // `globalThis.fetch` is replaced by a tripwire before the server is composed, and a hit is a
@@ -162,10 +163,10 @@ const TOOL_COUNT_BASELINE = 49;
 
 /** The caps and baselines of the `X_MCP_PACKAGES=all` measurement (header, Q84). */
 const ALL_BUDGET_BYTES = 120_000;
-const ALL_BASELINE_BYTES = 81_984;
+const ALL_BASELINE_BYTES = 83_654;
 const ALL_MODEL_VISIBLE_BUDGET_BYTES = 66_000;
-const ALL_MODEL_VISIBLE_BASELINE_BYTES = 44_444;
-const ALL_TOOL_COUNT_BASELINE = 53;
+const ALL_MODEL_VISIBLE_BASELINE_BYTES = 45_176;
+const ALL_TOOL_COUNT_BASELINE = 54;
 
 /**
  * Client tool-count limits a listing above which prints a warning (never a failure).
