@@ -48,7 +48,7 @@ import {
   initializeUpload,
   setAltText,
 } from '../api/endpoints/media.js';
-import type { MediaCategory } from '../api/endpoints/media.js';
+import type { MediaCategory, RawMediaUpload } from '../api/endpoints/media.js';
 import { MEDIA_METADATA_USD } from '../core/budget.js';
 import { XError, apiError, networkError, validationError } from '../core/errors.js';
 import { formatLogLine } from '../core/log.js';
@@ -595,6 +595,33 @@ function reportProgress(run: UploadRun, done: number, total: number, bytes: numb
   }
 }
 
+/** STATUS may omit the requested ID for an image. FINALIZE must confirm the new upload. */
+function mediaReceipt(
+  data: RawMediaUpload | undefined,
+  expected: string,
+  phase: 'FINALIZE' | 'STATUS',
+): RawMediaUpload {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw apiError(
+      `${phase} returned an empty envelope for media ${expected}. ` +
+        'Check this media_id with x_media_status before attaching it to a post.',
+    );
+  }
+  if (phase === 'FINALIZE' && data.id === undefined) {
+    throw apiError(
+      `FINALIZE did not confirm media ${expected}. ` +
+        'Check this media_id with x_media_status before attaching it to a post.',
+    );
+  }
+  if (data.id !== undefined && data.id !== expected) {
+    throw apiError(
+      `${phase} returned a different media id than ${expected}. ` +
+        'Do not attach the media or use the other id. Check the original media_id with x_media_status.',
+    );
+  }
+  return data;
+}
+
 // --- x_media_upload --------------------------------------------------------------
 
 const uploadInput = z
@@ -687,11 +714,12 @@ function buildUploadTool(deps: MediaToolDeps) {
           mediaType: file.mediaType,
           mediaCategory: category,
         });
-        const mediaId = init.data?.id;
-        if (mediaId === undefined || mediaId === '') {
+        const mediaId = init?.data?.id;
+        // APPEND and FINALIZE require a decimal ID of 1–19 digits in the path.
+        if (typeof mediaId !== 'string' || !/^[0-9]{1,19}$/.test(mediaId)) {
           throw apiError(
-            'POST /2/media/upload/initialize returned no media id, so the upload cannot ' +
-              'proceed; no segment was appended. Retry the upload.',
+            'POST /2/media/upload/initialize returned no media id usable for APPEND. ' +
+              'No segment was appended. Retry the upload.',
           );
         }
         const segments = await uploadSegments({
@@ -705,8 +733,9 @@ function buildUploadTool(deps: MediaToolDeps) {
         // Last chance to stop: a cancellation that lands here must not FINALIZE (MEDIA-7).
         throwIfCancelled(ctx.signal, partialUploadDetail(mediaId, segments, segments));
         const fin = await finalizeUpload(ctx.http, { mediaId });
+        const data = mediaReceipt(fin?.data, mediaId, 'FINALIZE');
         // No `processing_info` on FINALIZE means the media is ready as-is (images).
-        const processingState = fin.data?.processing_info?.state ?? 'succeeded';
+        const processingState = data.processing_info?.state ?? 'succeeded';
 
         // Alt text is best-effort AFTER a successful upload: a metadata failure must not
         // discard the media_id the segments were already spent on.
@@ -729,14 +758,14 @@ function buildUploadTool(deps: MediaToolDeps) {
         return {
           data: {
             media_id: mediaId,
-            ...(fin.data?.media_key !== undefined ? { media_key: fin.data.media_key } : {}),
+            ...(data.media_key !== undefined ? { media_key: data.media_key } : {}),
             processing_state: processingState,
             media_type: file.mediaType,
             media_category: category,
             size_bytes: file.size,
             segments,
-            ...(fin.data?.expires_after_secs !== undefined
-              ? { expires_after_secs: fin.data.expires_after_secs }
+            ...(data.expires_after_secs !== undefined
+              ? { expires_after_secs: data.expires_after_secs }
               : {}),
             ...(altTextSet !== undefined ? { alt_text_set: altTextSet } : {}),
             ...(note !== undefined ? { note } : {}),
@@ -794,17 +823,11 @@ export const xMediaStatus = defineTool({
   input: statusInput,
   handler: async (input, ctx) => {
     const res = await getUploadStatus(ctx.http, { mediaId: input.media_id });
-    const data = res.data;
-    if (data === undefined) {
-      throw apiError(
-        `GET /2/media/upload returned an empty envelope for media ${input.media_id}. ` +
-          'Retry, and check that the media_id came from x_media_upload.',
-      );
-    }
+    const mediaId = input.media_id;
+    const data = mediaReceipt(res?.data, mediaId, 'STATUS');
     const info = data.processing_info;
     // No `processing_info` means processing is complete (images never carry one).
     const state = info?.state ?? 'succeeded';
-    const mediaId = data.id ?? input.media_id;
     // MEDIA-4: `failed` is a terminal platform outcome, not a state to keep polling. It
     // renders as a typed `api` error carrying the platform's own reason, and says plainly
     // that this media_id can never be attached — polling again would only waste calls.

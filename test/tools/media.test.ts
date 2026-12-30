@@ -2181,3 +2181,111 @@ test('MEDIA-9/COST-3: a category that does not fit the file is refused and not c
   );
   assert.equal(budget.total(), 0);
 });
+
+// A metadata failure is best-effort. Record attempts before dispatch so a swallowed error
+// cannot hide an extra write from the assertions on the intercepted requests.
+function recordingContext(mock: MockHttp): { ctx: ToolContext; requests: string[] } {
+  const original = contextFor(mock);
+  const requests: string[] = [];
+  const http: EndpointInvoker = {
+    send<T>(req: XApiRequest): Promise<T> {
+      requests.push(`${req.method} ${req.path}`);
+      return original.http.send<T>(req);
+    },
+  };
+  return { ctx: { ...original, http }, requests };
+}
+
+test('MEDIA-1: malformed initialization IDs never reach APPEND', async () => {
+  const path = tempFile('bad-session.png', mediaBytes('png', 12));
+  for (const id of [null, 7100, {}, ' ', '7100 ', '71\n00', 'abc', '1'.repeat(20)]) {
+    const mock = mockHttp();
+    try {
+      const { ctx, requests } = recordingContext(mock);
+      mock.pool
+        .intercept({ path: '/2/media/upload/initialize', method: 'POST' })
+        .reply(200, { data: { id } });
+      await assert.rejects(
+        () => upload.handler({ path }, ctx),
+        (error: unknown) => {
+          assert.ok(XError.is(error));
+          assert.equal(error.kind, 'api');
+          assert.match(error.message, /no media id/);
+          return true;
+        },
+      );
+      assert.deepEqual(requests, ['POST /2/media/upload/initialize']);
+      mock.assertDone();
+    } finally {
+      await mock.close();
+    }
+  }
+});
+
+async function rejectMediaReceipt(
+  phase: 'FINALIZE' | 'STATUS',
+  envelope: Record<string, unknown>,
+  expected: RegExp,
+): Promise<void> {
+  const mock = mockHttp();
+  try {
+    const { ctx, requests } = recordingContext(mock);
+    if (phase === 'FINALIZE') {
+      mock.pool
+        .intercept({ path: '/2/media/upload/initialize', method: 'POST' })
+        .reply(200, { data: { id: '7100' } });
+      mock.pool.intercept({ path: '/2/media/upload/7100/append', method: 'POST' }).reply(204);
+      mock.pool
+        .intercept({ path: '/2/media/upload/7100/finalize', method: 'POST' })
+        .reply(200, envelope);
+    } else {
+      mock.pool
+        .intercept({
+          path: '/2/media/upload',
+          method: 'GET',
+          query: { command: 'STATUS', media_id: '7100' },
+        })
+        .reply(200, envelope);
+    }
+    await assert.rejects(
+      () => {
+        if (phase === 'STATUS') return xMediaStatus.handler({ media_id: '7100' }, ctx);
+        const path = tempFile('unconfirmed.png', mediaBytes('png', 12));
+        return upload.handler({ path, alt_text: 'Test chart' }, ctx);
+      },
+      (error: unknown) => {
+        assert.ok(XError.is(error));
+        assert.equal(error.kind, 'api');
+        assert.match(error.message, expected);
+        assert.match(error.message, /7100/);
+        assert.doesNotMatch(error.message, /unrelated/);
+        return true;
+      },
+    );
+    assert.deepEqual(
+      requests,
+      phase === 'FINALIZE'
+        ? [
+            'POST /2/media/upload/initialize',
+            'POST /2/media/upload/7100/append',
+            'POST /2/media/upload/7100/finalize',
+          ]
+        : ['GET /2/media/upload'],
+    );
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+}
+
+test('MEDIA-3: FINALIZE and STATUS require a receipt for the initialized media', async () => {
+  await rejectMediaReceipt('FINALIZE', { data: {} }, /did not confirm/);
+  for (const phase of ['FINALIZE', 'STATUS'] as const) {
+    for (const data of [undefined, null, [], 'invalid']) {
+      await rejectMediaReceipt(phase, { data }, /empty envelope/);
+    }
+    for (const id of ['unrelated', '7101', null, 7100, '', '7100 ']) {
+      await rejectMediaReceipt(phase, { data: { id } }, /different media id/);
+    }
+  }
+});

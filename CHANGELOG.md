@@ -165,6 +165,12 @@ development chronology lives in `WORKLOG.md`.
   keep working. After that, upgrade every install that shares it; a downgrade needs `authorize`
   again.
 
+### Fixed
+
+- A missing upload receipt or a reply for a different media ID no longer
+  reports a ready attachment. Check the original ID with `x_media_status`.
+  Unusable initialization IDs stop the upload before its first segment.
+
 ## [0.9.0] - 2026-12-25
 
 The first release since 0.8.0: 49 tools, up from 41. There is no recorded run against the live
