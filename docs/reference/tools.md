@@ -11,20 +11,23 @@ is [`../03-tool-catalog.md`](../03-tool-catalog.md).
 
 ## Packages
 
-| Package | Tools | Registered tools |
-|---|--:|---|
-| `auth` | 2 | `x_auth_status`, `x_rate_limit_status` |
-| `posts` | 7 | `x_post_get`, `x_post_create`, `x_post_delete`, `x_post_hide_reply`, `x_thread_create`, `x_article_draft_create`, `x_article_publish` |
-| `users` | 1 | `x_user_get` |
-| `search` | 4 | `x_search_recent`, `x_post_counts_recent`, `x_news_search`, `x_news_get` |
-| `engagement` | 7 | `x_like_set`, `x_repost_set`, `x_bookmark_set`, `x_bookmarks_list`, `x_bookmark_folders_list`, `x_bookmark_folder_posts`, `x_bookmark_folder_create` |
-| `timelines` | 3 | `x_timeline_home`, `x_timeline_mentions`, `x_timeline_user` |
-| `graph` | 6 | `x_follow_set`, `x_mute_set`, `x_block_set`, `x_followers_list`, `x_following_list`, `x_user_search` |
-| `lists` | 10 | `x_list_create`, `x_list_update`, `x_list_delete`, `x_list_get`, `x_lists_owned`, `x_list_member_set`, `x_list_members`, `x_list_timeline`, `x_list_follow_set`, `x_list_pin_set` |
-| `media` | 2 | `x_media_upload`, `x_media_status` |
-| `dm` | 4 | `x_dm_events_list`, `x_dm_conversation_events_list`, `x_dm_participant_events_list`, `x_dm_send` |
-| `archive` | 2 | `x_search_archive`, `x_post_counts_archive` |
-| `usage` | 1 | `x_usage_get` |
+Standard packages are always registered; an opt-in package only when `X_MCP_PACKAGES`
+names it ([`../10-operator-guide.md`](../10-operator-guide.md) §6.7).
+
+| Package | Kind | Tools | Registered tools |
+|---|---|--:|---|
+| `auth` | standard | 2 | `x_auth_status`, `x_rate_limit_status` |
+| `posts` | standard | 7 | `x_post_get`, `x_post_create`, `x_post_delete`, `x_post_hide_reply`, `x_thread_create`, `x_article_draft_create`, `x_article_publish` |
+| `users` | standard | 1 | `x_user_get` |
+| `search` | standard | 4 | `x_search_recent`, `x_post_counts_recent`, `x_news_search`, `x_news_get` |
+| `engagement` | standard | 7 | `x_like_set`, `x_repost_set`, `x_bookmark_set`, `x_bookmarks_list`, `x_bookmark_folders_list`, `x_bookmark_folder_posts`, `x_bookmark_folder_create` |
+| `timelines` | standard | 3 | `x_timeline_home`, `x_timeline_mentions`, `x_timeline_user` |
+| `graph` | standard | 6 | `x_follow_set`, `x_mute_set`, `x_block_set`, `x_followers_list`, `x_following_list`, `x_user_search` |
+| `lists` | standard | 10 | `x_list_create`, `x_list_update`, `x_list_delete`, `x_list_get`, `x_lists_owned`, `x_list_member_set`, `x_list_members`, `x_list_timeline`, `x_list_follow_set`, `x_list_pin_set` |
+| `media` | standard | 2 | `x_media_upload`, `x_media_status` |
+| `dm` | standard | 4 | `x_dm_events_list`, `x_dm_conversation_events_list`, `x_dm_participant_events_list`, `x_dm_send` |
+| `archive` | standard | 2 | `x_search_archive`, `x_post_counts_archive` |
+| `usage` | standard | 1 | `x_usage_get` |
 
 ## Policy presets
 

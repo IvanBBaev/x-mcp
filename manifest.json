@@ -36,6 +36,7 @@
         "X_MCP_HIDE_DENIED": "${user_config.hide_denied}",
         "X_MCP_MEDIA_DIR": "${user_config.media_dir}",
         "X_MCP_AVAILABILITY": "${user_config.availability}",
+        "X_MCP_PACKAGES": "${user_config.packages}",
         "X_MCP_PROFILES_FILE": "${user_config.profiles_file}",
         "X_MCP_PROFILE": "${user_config.profile}",
         "X_MCP_TIMEOUT_MS": "${user_config.timeout_ms}",
@@ -146,6 +147,12 @@
       "type": "string",
       "title": "Special access classes",
       "description": "Comma-separated specially provisioned classes: pilot, premium-user, enterprise. Empty = the conservative default.",
+      "default": ""
+    },
+    "packages": {
+      "type": "string",
+      "title": "Opt-in tool packages",
+      "description": "all, or comma-separated opt-in packages to add to the standard tools. Empty = the standard tools only. It never removes a standard package.",
       "default": ""
     },
     "profiles_file": {

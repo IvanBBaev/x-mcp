@@ -33,6 +33,7 @@ import { CHECKED_API_VERSION, isNewerApiVersion, parseApiVersion } from '../api/
 import { accountPinProblem, describeAccount, describeExpectedUser } from '../core/accountpin.js';
 import type { ExpectedUser } from '../core/accountpin.js';
 import { parseConfig } from '../core/config.js';
+import { STANDARD_PACKAGES } from '../core/packages.js';
 import type { Config, ConfigRuntime } from '../core/config.js';
 import { XError } from '../core/errors.js';
 import { resolvePolicy } from '../core/policy.js';
@@ -578,6 +579,13 @@ function printResolved(config: Config, out: LineWriter): void {
   out(
     `denied cells — tools in these cells are ${deniedFate}: ${
       resolved.denied.length > 0 ? resolved.denied.join(', ') : '(none)'
+    }`,
+  );
+  // Q84 (ADR 0005) — the standard packages are always on; X_MCP_PACKAGES only adds.
+  const optIn = config.packages ?? [];
+  out(
+    `packages: the ${STANDARD_PACKAGES.length} standard packages; opt-in packages on: ${
+      optIn.length > 0 ? optIn.join(', ') : '(none)'
     }`,
   );
 }

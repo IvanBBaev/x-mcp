@@ -92,6 +92,12 @@
           "format": "string"
         },
         {
+          "name": "X_MCP_PACKAGES",
+          "description": "Opt-in tool packages to add to the standard set: all, or comma-separated package names. Unset means only the standard packages. It never removes a standard package.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "X_MCP_PROFILES_FILE",
           "description": "Path to a profiles file holding named configuration blocks.",
           "isRequired": false,

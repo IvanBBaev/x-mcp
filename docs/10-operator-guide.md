@@ -872,6 +872,30 @@ sent to X, and no token is needed or read, even if one is configured. Each resul
 
 To go live, remove `X_MCP_DEMO` and restart the server. A running server never switches.
 
+### 6.7 Opt-in tool packages
+
+The twelve standard packages (`auth`, `posts`, `users`, `search`, `engagement`, `timelines`,
+`graph`, `lists`, `media`, `dm`, `archive`, `usage`) are always registered. Tools past them
+ship in **opt-in packages**, which are off until you name them
+([ADR 0005](decisions/0005-surface-growth-past-49-tools.md)):
+
+```json
+{ "X_MCP_PACKAGES": "all" }
+```
+
+- **Values:** `all` (every opt-in package), or comma-separated opt-in package names. Unset means
+  the standard packages only. **No opt-in package ships yet**, so today `all` adds nothing.
+- **It only adds.** A standard package name does not narrow the surface: it stops the start, as
+  an unknown name, an empty list or `all` mixed with names do. To shrink what the model sees,
+  use a policy preset with `X_MCP_HIDE_DENIED=1` (§6.5).
+- **Off means absent.** A tool of a package that is off is not listed and cannot be called. A call
+  to it is refused with `kind: "policy"`, saying its package is not enabled. The refusal names no
+  setting: turning a package on is your decision, not the model's.
+- **Context cost.** Every opt-in package you turn on adds its tools to `tools/list`, so each
+  session pays for them. The context gate holds the standard set and `all` to separate caps.
+- Policy presets, `X_MCP_HIDE_DENIED` and `X_MCP_AVAILABILITY` apply to an opt-in package's tools
+  as to any other. A preset never turns a package on.
+
 ## 7. Command-line interface
 
 | Command | What it does |

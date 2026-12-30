@@ -239,6 +239,7 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_EXPECT_USER` | | | The one X account this server may act as: a numeric account id or an `@handle`. A stored token of another account is refused before any request or charge. `oauth2` mode only; run `authorize` once more if your token was stored by 0.9.0 or older. |
 | `X_MCP_BLOCK_PATTERNS` | | ✅ | Refuse a write whose text or URL contains a secret: `@builtin` turns on the built-in set (private-key blocks, token and key formats, this server's own configured secrets); every other comma-separated entry is a plain substring of your own, in any case. Unset = off. |
 | `X_MCP_AVAILABILITY` | | | Comma-separated availability classes to enable (`pilot`, `premium-user`, `enterprise`). |
+| `X_MCP_PACKAGES` | | | Opt-in tool packages to add to the standard twelve: `all`, or comma-separated names. It never removes a standard package. Unset = the standard packages only. No opt-in package ships yet. |
 | `X_MCP_MEDIA_DIR` | | | Directory uploads must `realpath` inside (media default-deny). |
 | `X_MCP_PROFILES_FILE` | | | Multi-account profiles file. |
 | `X_MCP_PROFILE` | | | Active profile name (required with a profiles file). |

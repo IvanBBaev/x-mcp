@@ -78,6 +78,7 @@ src/
     writerate.ts      #   persisted write-rate guard over a WriteCountStore seam (Q19)
     confirm.ts        #   human confirmation of writes: message, refusals (Q18)
     clienthints.ts    #   Claude Code `_meta` hints on tools/list entries (Q76)
+    packages.ts       #   standard and opt-in tool packages, `X_MCP_PACKAGES` (ADR 0005, Q84)
     signin.ts         #   in-session sign-in gate: single-flight, refusals (Q23)
     inputneeded.ts    #   signal that ends a call with a question (MCP 2026-07-28, Q44)
   api/                # the X API adapter (the only module that talks HTTP)
@@ -187,6 +188,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_SIGN_IN` | `0` (off) | `1`: a call that needs the user token while none is stored shows X's authorization link over MCP elicitation (URL mode) and waits, before the write confirmation and the charge; ignored with a warning outside `oauth2` mode ([07 §27](07-corner-cases.md) SIGNIN-*) |
 | `X_MCP_EXPECT_USER` | — (off) | The one account this server may act as: a numeric account id or an `@handle`; anything else, or `app-only` mode, is refused at startup. A stored token of another account, or with none recorded, is a typed `auth` refusal before any request or charge; `X_MCP_SIGN_IN` is ignored with a warning ([07 §32](07-corner-cases.md) PIN-*) |
 | `X_MCP_BLOCK_PATTERNS` | — (off) | Outgoing secret scan: comma-separated entries, `@builtin` for the built-in set, anything else a plain case-insensitive substring (`\,` `\\` `\@` escape; 2–200 characters, at most 50 entries). A malformed value is fatal and the message names the entry's number, never its text ([07 §36](07-corner-cases.md) SCAN-*) |
+| `X_MCP_PACKAGES` | — (standard packages only) | Opt-in tool packages to register next to the twelve standard ones (`src/core/packages.ts`, ADR 0005): `all`, or comma-separated opt-in package names. It only adds; a standard package name, an unknown name, an empty list or `all` mixed with names is fatal. A tool of an opt-in package that is off is neither listed nor callable; its call is a typed `policy` refusal that names the package and gives no unlock hint. No opt-in package ships yet ([07 §43](07-corner-cases.md) PKG-*) |
 | `X_MCP_AVAILABILITY` | conservative (none) | Which account-gated surface is reachable; gates only `pilot`/`premium-user`/`enterprise` tool registration (archive & `user_search` are `app+user`, budget-guarded), surfaced in `auth_status`. Value vocabulary is defined by [01](01-api-landscape.md) (WP-0.10) |
 | `X_MCP_MEDIA_DIR` | — (default-deny) | **Required** for `media_upload`; every upload must `realpath` inside it (SEC-T9/MEDIA-5) |
 | `X_MCP_PROFILES_FILE` | — | JSON file defining multiple named accounts (work/personal/bot) |

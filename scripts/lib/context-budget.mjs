@@ -41,6 +41,9 @@ const maxBy = (entries, key) =>
  *     hide-denied off no preset hides a tool, so a mismatch is a surface change that has to
  *     be a deliberate baseline edit);
  *   * client limits: a count above a known client tool limit is a warning, never a failure.
+ *
+ * `names` says which constants of scripts/context-gate.mjs a finding tells the reader to edit;
+ * the `all` measurement (Q84, ADR 0005 Q-3) has constants of its own.
  */
 export function evaluate(measurements, limits) {
   const {
@@ -49,7 +52,13 @@ export function evaluate(measurements, limits) {
     toolCountBaseline,
     clientToolLimits = [],
     networkHits = 0,
+    names = {},
   } = limits;
+  const {
+    budget: budgetName = 'BUDGET_BYTES',
+    modelVisible: modelVisibleName = 'MODEL_VISIBLE_BUDGET_BYTES',
+    count: countName = 'TOOL_COUNT_BASELINE',
+  } = names;
   if (measurements.length === 0) throw new Error('context-budget: no measurements to judge');
 
   const worst = maxBy(measurements, 'total');
@@ -64,7 +73,7 @@ export function evaluate(measurements, limits) {
     findings.push(
       `tools/list is ${worst.total} B under "${worst.label}", over the ${budgetBytes} B budget ` +
         `by ${worst.total - budgetBytes} B — shrink the largest descriptions/schemas, or ` +
-        `raise BUDGET_BYTES in scripts/context-gate.mjs with a justification in the PR`,
+        `raise ${budgetName} in scripts/context-gate.mjs with a justification in the PR`,
     );
   }
   if (worstModelVisible.modelVisible > modelVisibleBudgetBytes) {
@@ -72,7 +81,7 @@ export function evaluate(measurements, limits) {
       `the model-visible part of tools/list is ${worstModelVisible.modelVisible} B under ` +
         `"${worstModelVisible.label}", over the ${modelVisibleBudgetBytes} B budget by ` +
         `${worstModelVisible.modelVisible - modelVisibleBudgetBytes} B — shrink descriptions/` +
-        `input schemas, or raise MODEL_VISIBLE_BUDGET_BYTES in scripts/context-gate.mjs with a ` +
+        `input schemas, or raise ${modelVisibleName} in scripts/context-gate.mjs with a ` +
         `justification in the PR`,
     );
   }
@@ -80,7 +89,7 @@ export function evaluate(measurements, limits) {
   for (const entry of offCount) {
     findings.push(
       `"${entry.label}" lists ${entry.count} tools, the recorded baseline is ` +
-        `${toolCountBaseline} — a tool-count change is deliberate: update TOOL_COUNT_BASELINE ` +
+        `${toolCountBaseline} — a tool-count change is deliberate: update ${countName} ` +
         `in scripts/context-gate.mjs and say in the PR why the agent should carry the tool`,
     );
   }

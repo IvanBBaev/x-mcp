@@ -120,6 +120,16 @@
 // warning and never fails: those limits are shared with every other server the user runs,
 // so x-mcp alone cannot decide whether a session crosses them.
 //
+// THE `all` MEASUREMENT (Q84, ADR 0005 Q-3, owner 2026-12-30). Opt-in packages are off by
+// default (`X_MCP_PACKAGES`, src/core/packages.ts), so everything above measures the STANDARD
+// set and an opt-in package costs it 0 B. The same configurations are measured a second time
+// with `X_MCP_PACKAGES=all` and judged against caps and a count baseline of their own, so the
+// opt-in surface cannot grow silently either. The `all` caps are 1.5 times the standard ones
+// (120,000 B wire, 66,000 B model-visible): room for opt-in packages about as large as
+// half of today's surface before the next deliberate decision. No opt-in package ships yet,
+// so the `all` figures equal the standard ones; an opt-in package moves only the `all`
+// baselines.
+//
 // DETERMINISM / OFFLINE. Nothing here reads the clock, the environment or the network;
 // `globalThis.fetch` is replaced by a tripwire before the server is composed, and a hit is a
 // finding.
@@ -146,6 +156,13 @@ const MODEL_VISIBLE_BASELINE_BYTES = 41_705;
 
 /** Listed tools in every configuration (hide-denied off). Changing it is deliberate (e3). */
 const TOOL_COUNT_BASELINE = 49;
+
+/** The caps and baselines of the `X_MCP_PACKAGES=all` measurement (header, Q84). */
+const ALL_BUDGET_BYTES = 120_000;
+const ALL_BASELINE_BYTES = 77_019;
+const ALL_MODEL_VISIBLE_BUDGET_BYTES = 66_000;
+const ALL_MODEL_VISIBLE_BASELINE_BYTES = 41_705;
+const ALL_TOOL_COUNT_BASELINE = 49;
 
 /**
  * Client tool-count limits a listing above which prints a warning (never a failure).
@@ -286,20 +303,30 @@ function renderBreakdown(worst) {
 
 // --- Main ---------------------------------------------------------------------------------
 
+/** Every preset, plus `full` with the DM cells, each with `extra` on top of its env. */
+async function measureAll(build, prefix, extra) {
+  const measurements = [];
+  for (const preset of build.policy.POLICY_PRESETS) {
+    measurements.push(
+      await measure(build, `${prefix}${preset}`, { X_MCP_POLICY: preset, ...extra }),
+    );
+  }
+  measurements.push(
+    await measure(build, `${prefix}full + DM allow`, {
+      X_MCP_POLICY: 'full',
+      X_MCP_POLICY_ALLOW: DM_CELLS,
+      ...extra,
+    }),
+  );
+  return measurements;
+}
+
 async function main() {
   const quiet = process.argv.includes('--quiet');
   const build = await loadBuild();
 
-  const measurements = [];
-  for (const preset of build.policy.POLICY_PRESETS) {
-    measurements.push(await measure(build, preset, { X_MCP_POLICY: preset }));
-  }
-  measurements.push(
-    await measure(build, 'full + DM allow', {
-      X_MCP_POLICY: 'full',
-      X_MCP_POLICY_ALLOW: DM_CELLS,
-    }),
-  );
+  const measurements = await measureAll(build, '', {});
+  const allMeasurements = await measureAll(build, 'all: ', { X_MCP_PACKAGES: 'all' });
 
   const { worst, worstModelVisible, listed, findings, warnings } = evaluate(measurements, {
     budgetBytes: BUDGET_BYTES,
@@ -308,16 +335,30 @@ async function main() {
     clientToolLimits: CLIENT_TOOL_LIMITS,
     networkHits: network.hits,
   });
+  // Q84 — `X_MCP_PACKAGES=all` against its own caps; the client limits warn once, above.
+  const all = evaluate(allMeasurements, {
+    budgetBytes: ALL_BUDGET_BYTES,
+    modelVisibleBudgetBytes: ALL_MODEL_VISIBLE_BUDGET_BYTES,
+    toolCountBaseline: ALL_TOOL_COUNT_BASELINE,
+    clientToolLimits: CLIENT_TOOL_LIMITS.filter((client) => client.limit >= listed),
+    names: {
+      budget: 'ALL_BUDGET_BYTES',
+      modelVisible: 'ALL_MODEL_VISIBLE_BUDGET_BYTES',
+      count: 'ALL_TOOL_COUNT_BASELINE',
+    },
+  });
+  findings.push(...all.findings);
+  warnings.push(...all.warnings);
 
   if (!quiet) {
     process.stdout.write(`context-gate: tools/list size by configuration (hide-denied off)\n`);
     process.stdout.write(
-      `  ${'configuration'.padEnd(16)} ${'wire'.padStart(8)}  ${'model'.padStart(8)}\n`,
+      `  ${'configuration'.padEnd(21)} ${'wire'.padStart(8)}  ${'model'.padStart(8)}\n`,
     );
-    for (const entry of measurements) {
-      const marker = entry === worst ? ' <- worst case' : '';
+    for (const entry of [...measurements, ...allMeasurements]) {
+      const marker = entry === worst || entry === all.worst ? ' <- worst case' : '';
       process.stdout.write(
-        `  ${entry.label.padEnd(16)} ${pad(entry.total, 6)} B  ${pad(entry.modelVisible, 6)} B  ` +
+        `  ${entry.label.padEnd(21)} ${pad(entry.total, 6)} B  ${pad(entry.modelVisible, 6)} B  ` +
           `${pad(entry.count, 3)} tools${marker}\n`,
       );
     }
@@ -345,7 +386,12 @@ async function main() {
       `(${headroom(worstModelVisible.modelVisible, MODEL_VISIBLE_BUDGET_BYTES)}, ` +
       `${drift(worstModelVisible.modelVisible, MODEL_VISIBLE_BASELINE_BYTES)} vs the ` +
       `${MODEL_VISIBLE_BASELINE_BYTES} B baseline)\n` +
-      `context-gate: PASS — tool count ${listed} = the ${TOOL_COUNT_BASELINE}-tool baseline\n`,
+      `context-gate: PASS — tool count ${listed} = the ${TOOL_COUNT_BASELINE}-tool baseline\n` +
+      `context-gate: PASS — all packages: ${all.worst.total} B / ${ALL_BUDGET_BYTES} B ` +
+      `(${drift(all.worst.total, ALL_BASELINE_BYTES)}), model-visible ` +
+      `${all.worstModelVisible.modelVisible} B / ${ALL_MODEL_VISIBLE_BUDGET_BYTES} B ` +
+      `(${drift(all.worstModelVisible.modelVisible, ALL_MODEL_VISIBLE_BASELINE_BYTES)}), ` +
+      `${all.listed} tools = the ${ALL_TOOL_COUNT_BASELINE}-tool baseline\n`,
   );
   return 0;
 }

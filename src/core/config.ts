@@ -37,6 +37,7 @@ import { parseBlockPatterns } from './guards/secrets.js';
 import type { BlockPatterns } from './guards/secrets.js';
 import type { ExpectedUser } from './accountpin.js';
 import { parseRequireApproval } from './clienthints.js';
+import { parsePackages } from './packages.js';
 import { CONFIRM_FALLBACKS, parseConfirmWrites } from './confirm.js';
 import type { ConfirmWritesConfig } from './confirm.js';
 import { CREDENTIAL_DOMAIN, isCredentialEgressHost } from './egress.js';
@@ -128,6 +129,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_URL_POSTS',
   'X_MCP_DEMO',
   'X_MCP_AVAILABILITY',
+  'X_MCP_PACKAGES',
   'X_MCP_MEDIA_DIR',
   'X_MCP_PROFILES_FILE',
   'X_MCP_PROFILE',
@@ -209,6 +211,11 @@ export interface Config {
   readonly budget: BudgetConfig;
   /** Reachable account-gated surfaces (conservative default = none). */
   readonly availability: readonly AvailabilityClass[];
+  /**
+   * The opt-in packages the operator turned on (`X_MCP_PACKAGES`; Q84, ADR 0005, docs/07
+   * PKG-*). Absent → none: only the standard packages are registered.
+   */
+  readonly packages?: readonly string[];
   /** Resolved media root (`~` expanded); absent → uploads default-deny (SEC-T9). */
   readonly mediaDir?: string;
   /**
@@ -620,6 +627,14 @@ function confirmWritesField() {
   });
 }
 
+/** `X_MCP_PACKAGES` — `all` or opt-in package names (Q84, PKG-1); one legible reason. */
+function packagesField() {
+  return z.string().superRefine((v, ctx) => {
+    const result = parsePackages(v);
+    if ('error' in result) ctx.addIssue({ code: 'custom', message: result.error });
+  });
+}
+
 /** `X_MCP_REQUIRE_APPROVAL` — `all` or write cells (Q76, HINT-1); one legible reason. */
 function requireApprovalField() {
   return z.string().superRefine((v, ctx) => {
@@ -670,6 +685,7 @@ const EnvObject = z.object({
   X_MCP_URL_POSTS: enumField(URL_POSTS_MODES).default('allow'),
   X_MCP_DEMO: flag().default('0'),
   X_MCP_AVAILABILITY: availabilityField().optional(),
+  X_MCP_PACKAGES: packagesField().optional(),
   X_MCP_MEDIA_DIR: z.string().optional(),
   X_MCP_PROFILES_FILE: z.string().optional(),
   X_MCP_PROFILE: z.string().optional(),
@@ -983,6 +999,7 @@ export function parseConfig(
     X_MCP_URL_POSTS: normTrim(env.X_MCP_URL_POSTS),
     X_MCP_DEMO: normTrim(env.X_MCP_DEMO),
     X_MCP_AVAILABILITY: normTrim(env.X_MCP_AVAILABILITY),
+    X_MCP_PACKAGES: normTrim(env.X_MCP_PACKAGES),
     X_MCP_MEDIA_DIR: norm(env.X_MCP_MEDIA_DIR),
     X_MCP_PROFILES_FILE: norm(env.X_MCP_PROFILES_FILE),
     X_MCP_PROFILE: normTrim(env.X_MCP_PROFILE),
@@ -1110,6 +1127,9 @@ export function parseConfig(
     parsedConfirm !== undefined && 'cells' in parsedConfirm
       ? { ...parsedConfirm, fallback: d.X_MCP_CONFIRM_FALLBACK ?? 'refuse' }
       : undefined;
+  // Q84 — the opt-in packages; the standard set is always on (ADR 0005 Q-2).
+  const parsedPackages =
+    d.X_MCP_PACKAGES === undefined ? undefined : parsePackages(d.X_MCP_PACKAGES);
   // Q76 — the Claude Code approval hint is opt-in: `X_MCP_REQUIRE_APPROVAL` names its cells.
   const parsedApproval =
     d.X_MCP_REQUIRE_APPROVAL === undefined
@@ -1225,6 +1245,9 @@ export function parseConfig(
     policy,
     budget,
     availability: toAvailability(d.X_MCP_AVAILABILITY),
+    ...(parsedPackages !== undefined && 'packages' in parsedPackages
+      ? { packages: parsedPackages.packages }
+      : {}),
     ...(mediaDir !== undefined ? { mediaDir } : {}),
     ...(auditFile !== undefined && !demo ? { auditFile } : {}),
     pauseFile: pauseFilePath(env),

@@ -166,6 +166,22 @@ Roadmap open question 2, resolved (WP-0.4; ratified over hide-by-default):
 > likely to pass on — it raises the cost of the ask from *quote the error* to *compose the
 > request yourself*, which is exactly the step an operator is most likely to look at twice.
 
+### 3.4 Opt-in packages (ADR 0005, Q84)
+
+A third switch decides what exists before the policy decides what is allowed. The twelve
+standard packages are always registered; an opt-in package only when the operator names it in
+`X_MCP_PACKAGES` ([`10-operator-guide.md`](10-operator-guide.md) §6.7). The setting only adds: it
+cannot narrow the standard set, so it is never a way around a preset.
+
+- **Off means absent, like availability gating.** A tool of a package that is off is not listed
+  and runs no gate. Unlike a policy denial, there is no "(disabled …)" description: the
+  package's tools cost the default listing nothing.
+- **The refusal follows §3.3.** A call to such a tool returns the typed `policy` error with
+  `fix: "operator"` and `data.package`, saying the package is not enabled on this server. It
+  names the package and stops there: no environment variable, no value, no syntax (SEC-F10).
+- **A preset never turns a package on**, and an enabled package's tools are classified,
+  denied, hidden and audited like every other tool.
+
 ## 4. OAuth 2.0 token lifecycle & authorize flow
 
 ### 4.1 Lifecycle

@@ -75,6 +75,8 @@ export interface XErrorData {
   readonly retry_after_seconds?: number;
   /** Denied policy cell `operation:domain`, e.g. `write:dm`. (kind `policy`) */
   readonly cell?: string;
+  /** The opt-in package that is not enabled (kind `policy`; Q84, PKG-3). */
+  readonly package?: string;
   /** Upstream HTTP status, when the error was derived from a response. */
   readonly http_status?: number;
   /**

@@ -23,6 +23,7 @@ interface Limits {
   toolCountBaseline: number;
   clientToolLimits?: Array<{ client: string; limit: number; status: string; source: string }>;
   networkHits?: number;
+  names?: { budget?: string; modelVisible?: string; count?: string };
 }
 
 interface Verdict {
@@ -135,4 +136,21 @@ test('evaluate reports network hits and refuses an empty measurement set', () =>
   const { findings } = lib.evaluate([at('a', 900, 400)], { ...LIMITS, networkHits: 2 });
   assert.deepEqual(findings, ['composing the server hit the network 2 time(s)']);
   assert.throws(() => lib.evaluate([], LIMITS), /no measurements/);
+});
+
+test('evaluate names the constants to edit, the standard ones unless told otherwise (Q84)', () => {
+  const over = [at('w', 1_001, 501, 4)];
+  const standard = lib.evaluate(over, LIMITS).findings.join('\n');
+  assert.match(standard, /raise BUDGET_BYTES /);
+  assert.match(standard, /raise MODEL_VISIBLE_BUDGET_BYTES /);
+  assert.match(standard, /update TOOL_COUNT_BASELINE /);
+  const names = {
+    budget: 'ALL_BUDGET_BYTES',
+    modelVisible: 'ALL_MODEL_VISIBLE_BUDGET_BYTES',
+    count: 'ALL_TOOL_COUNT_BASELINE',
+  };
+  const all = lib.evaluate(over, { ...LIMITS, names }).findings.join('\n');
+  assert.match(all, /raise ALL_BUDGET_BYTES /);
+  assert.match(all, /raise ALL_MODEL_VISIBLE_BUDGET_BYTES /);
+  assert.match(all, /update ALL_TOOL_COUNT_BASELINE /);
 });

@@ -2390,3 +2390,39 @@ limit for a specific tool", "Mark a tool to load upfront or stay deferred").
 Not covered: Claude Code's behaviour on these keys (H3). The approval hint with
 `X_MCP_REQUIRE_APPROVAL=all` adds about 51 B per listed write tool (21 tools under `full` with
 the DM cells: +1,071 B). It is not part of the context gate's measured worst case.
+
+## 43. PKG — Tool packages off by default *(Q84, Phase 4)*
+
+`[Q84]` = the Q84 item. The mechanism of [ADR 0005](decisions/0005-surface-growth-past-49-tools.md)
+option (a), accepted 2026-12-30 (`src/core/packages.ts`). The twelve standard packages are always
+registered; an opt-in package is registered only when `X_MCP_PACKAGES` names it. No opt-in package
+ships yet, so the cases below run against an injected catalog where they need one. `tools/list`
++0 B on both caps: the standard listing does not change.
+
+- **PKG-1 — `X_MCP_PACKAGES` parses or stops the start** `P1` `[Q84]`
+  Blank means none. `all` means every opt-in package. Otherwise the value is comma-separated
+  opt-in package names, and duplicates are dropped. A standard package name stops the start: the
+  setting only adds and never narrows the standard set (ADR 0005 Q-2). An unknown name, an empty
+  list, or `all` mixed with names stops the start too, and the reason lists the valid opt-in
+  names.
+
+- **PKG-2 — Standard always, opt-in only when enabled** `P1` `[Q84]`
+  A standard package's tools are registered whatever the setting says. An opt-in package's tools
+  are registered only when it is enabled, after the standard ones and in catalog order. The
+  package filter runs before the availability filter; the policy and `X_MCP_HIDE_DENIED` then
+  apply as to any tool. A built package that is neither standard nor opt-in stops the start.
+
+- **PKG-3 — An off package's tool is refused as not enabled** `P1` `[Q84]`
+  The tool is not listed, not in the registry, and runs no gate. A call to it is a typed
+  `policy` refusal (fix `operator`, not retryable) with `data.package`, saying its package is
+  not enabled on this server. It names no setting, command or syntax (ADR 0005 Q-5; docs/04 §3,
+  SEC-F10). Any other unknown name keeps `Unknown tool "<name>".`
+
+- **PKG-4 — The standard surface does not move** `P1` `[Q84]`
+  The composed server lists the same 49 tools with the setting unset and with `all`, until the
+  first opt-in package lands. The context gate measures the standard set against the 80,000 B /
+  44,000 B caps and the tool-count baseline, and `all` against its own caps and baseline
+  (`scripts/context-gate.mjs`).
+
+Not covered: a real opt-in package (Q88–Q91 add the first ones, each with its own composed-server
+test). `x_api_request` (ADR 0005 option (b)) is deferred and not built.

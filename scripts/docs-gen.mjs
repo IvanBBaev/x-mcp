@@ -8,8 +8,8 @@
 //
 // THE SINGLE SOURCE OF TRUTH IS THE LIVE REGISTRY. This script composes the real server the
 // way src/index.ts does — `parseConfig` + `composeServer` — with an app-only credential, the
-// `full` preset, every availability class and an explicit DM allow, so that every registered
-// tool is present. Names, titles, descriptions, policy cells, availability, cost classes,
+// `full` preset, every availability class, every opt-in package and an explicit DM allow, so
+// that every registered tool is present. Names, titles, descriptions, policy cells, availability, cost classes,
 // phases, scopes, MCP hints and input fields are then READ OUT OF THE `ToolDef` VALUES. No
 // list is maintained by hand here; if a surface disagrees with the registry, the surface is
 // wrong.
@@ -33,7 +33,8 @@
 //     counts the policy engine owns. T-317 is why that check exists: landing `x_usage_get` (a
 //     `read:account` tool, and therefore in every preset) moved all six numbers by one, and the
 //     guide kept the old ones.
-//   * server.json — the registry-listing `description` quotes the tool and package counts.
+//   * server.json — the registry-listing `description` quotes the tool and package counts of
+//     the standard set, which a server lists by default (opt-in packages are off, Q84).
 //     (Its structural invariants — version lockstep, transport shape, secret marking — belong
 //     to scripts/server-json-guard.mjs; this gate owns only the two derived numbers.)
 //
@@ -121,6 +122,9 @@ const BASE_ENV = {
   X_MCP_BEARER_TOKEN: 'docs-gen-not-a-real-credential',
   // Every availability class, so availability gating never hides a tool from the reference.
   X_MCP_AVAILABILITY: 'pilot,premium-user,enterprise',
+  // Every opt-in package too (Q84, ADR 0005): the reference and the catalog cover everything
+  // buildable; each package is marked standard or opt-in.
+  X_MCP_PACKAGES: 'all',
 };
 
 async function loadBuild() {
@@ -131,6 +135,7 @@ async function loadBuild() {
       schema: await import(new URL('mcp/schema.js', BUILD).href),
       registry: await import(new URL('core/registry.js', BUILD).href),
       policy: await import(new URL('core/policy.js', BUILD).href),
+      packages: await import(new URL('core/packages.js', BUILD).href),
     };
   } catch (error) {
     process.stderr.write(
@@ -374,7 +379,17 @@ async function loadSurface() {
   for (const tool of tools) {
     let entry = packages.find((candidate) => candidate.name === tool.package);
     if (entry === undefined) {
-      entry = { name: tool.package, tools: [] };
+      entry = {
+        name: tool.package,
+        optIn: build.packages.OPT_IN_PACKAGES.includes(tool.package),
+        tools: [],
+      };
+      // The module basename and core/packages must agree on what a package is (Q84).
+      if (!entry.optIn && !build.packages.STANDARD_PACKAGES.includes(tool.package)) {
+        conflicts.push(
+          `package \`${tool.package}\` is in neither STANDARD_PACKAGES nor OPT_IN_PACKAGES (src/core/packages.ts)`,
+        );
+      }
       packages.push(entry);
     }
     entry.tools.push(tool);
@@ -399,7 +414,20 @@ async function loadSurface() {
   // `write:dm` are in no preset, so docs quote this count on its own (docs/10 §6.4).
   const dmTools = defs.filter((def) => def.policy.endsWith(':dm')).length;
 
-  return { tools, packages, presets, dmTools, conflicts, unmapped, size: registry.size };
+  // The standard set, which a server lists with `X_MCP_PACKAGES` unset (server.json quotes it).
+  const standard = packages.filter((entry) => !entry.optIn);
+  const standardSize = standard.reduce((sum, entry) => sum + entry.tools.length, 0);
+
+  return {
+    tools,
+    packages,
+    presets,
+    dmTools,
+    conflicts,
+    unmapped,
+    size: registry.size,
+    standard: { size: standardSize, packages: standard.length },
+  };
 }
 
 // --- Rendering: docs/reference/tools.md -------------------------------------------------
@@ -464,11 +492,14 @@ function renderReference(surface) {
     '',
     '## Packages',
     '',
-    '| Package | Tools | Registered tools |',
-    '|---|--:|---|',
+    'Standard packages are always registered; an opt-in package only when `X_MCP_PACKAGES`',
+    'names it ([`../10-operator-guide.md`](../10-operator-guide.md) §6.7).',
+    '',
+    '| Package | Kind | Tools | Registered tools |',
+    '|---|---|--:|---|',
     ...surface.packages.map(
       (entry) =>
-        `| ${code(entry.name)} | ${entry.tools.length} | ` +
+        `| ${code(entry.name)} | ${entry.optIn ? 'opt-in' : 'standard'} | ${entry.tools.length} | ` +
         `${entry.tools.map((tool) => code(tool.name)).join(', ')} |`,
     ),
     '',
@@ -744,8 +775,8 @@ function checkManifest(surface, findings) {
     /(\d+) typed tools across (\d+) packages/,
     'the registry description',
     [
-      [surface.size, 'the registered tool count'],
-      [surface.packages.length, 'the registry package count'],
+      [surface.standard.size, 'the standard tool count'],
+      [surface.standard.packages, 'the standard package count'],
     ],
   );
 }

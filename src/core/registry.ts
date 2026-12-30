@@ -41,6 +41,7 @@ import {
 import type { WriteGuard } from './guards/guard.js';
 import { refuseWrite } from './guards/guard.js';
 import { InputNeeded } from './inputneeded.js';
+import { packageNotEnabledError } from './packages.js';
 import type { SignInChannel, SignInGate } from './signin.js';
 import type { Ports } from './ports.js';
 import type { WriteLimitReport, WriteRateGuard } from './writerate.js';
@@ -187,6 +188,12 @@ export interface RegistryDeps {
    * refusal (mapped by api/errors) is the only signal.
    */
   readonly credentialMode?: CredentialMode;
+  /**
+   * Tool name → package, for the tools of an opt-in package the operator did not enable (Q84,
+   * ADR 0005, PKG-3). Such a tool is not registered; a call to it is refused as not enabled
+   * instead of as an unknown tool, with no unlock hint.
+   */
+  readonly notEnabled?: ReadonlyMap<string, string>;
   /**
    * The local write checks (Q64, docs/07 §33), in the order they run at step 2c. Built from
    * the configuration by core/guards; empty or absent, no check runs.
@@ -368,6 +375,8 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
   const call = async (name: string, rawInput: unknown, ctx: CallContext): Promise<ToolResult> => {
     const tool = byName.get(name);
     if (tool === undefined) {
+      const pkg = deps.notEnabled?.get(name);
+      if (pkg !== undefined) throw packageNotEnabledError(name, pkg);
       // An unknown tool name is a malformed request (the name is an argument).
       throw validationError(`Unknown tool "${name}".`);
     }

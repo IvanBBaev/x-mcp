@@ -68,6 +68,8 @@ import { createDemoTransport } from '../demo/transport.js';
 import { archiveTools } from '../tools/archive.js';
 import { createAuthTools } from '../tools/auth.js';
 import { gateByAvailability } from '../tools/availability.js';
+import { gateByPackage } from '../core/packages.js';
+import type { ToolPackage } from '../core/packages.js';
 import { dmTools } from '../tools/dm.js';
 import { engagementTools } from '../tools/engagement.js';
 import { graphTools } from '../tools/graph.js';
@@ -545,44 +547,60 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
   // notifications/progress, but only for a tools/call that sent a progressToken — the
   // adapter binds that call's signal, the listener routes each event by the signal it carries.
   const progress = createProgressBridge();
-  const tools = [
-    ...createAuthTools({
-      session,
-      rateLimit: tracker,
-      ...(demo !== undefined ? { demo: true } : {}),
-      ...(writeRate !== undefined ? { writeRate } : {}),
-    }),
-    ...postsTools,
-    ...createUsersTools({
-      credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
-    }),
-    ...searchTools,
-    ...engagementTools,
-    ...timelinesTools,
-    ...graphTools,
-    ...listsTools,
+  // Q84 (ADR 0005) — one entry per `src/tools/<package>.ts` module, in registration order. The
+  // standard packages are always registered; an opt-in package only when `X_MCP_PACKAGES`
+  // names it (core/packages).
+  const packages: readonly ToolPackage[] = [
+    {
+      name: 'auth',
+      tools: createAuthTools({
+        session,
+        rateLimit: tracker,
+        ...(demo !== undefined ? { demo: true } : {}),
+        ...(writeRate !== undefined ? { writeRate } : {}),
+      }),
+    },
+    { name: 'posts', tools: postsTools },
+    {
+      name: 'users',
+      tools: createUsersTools({
+        credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
+      }),
+    },
+    { name: 'search', tools: searchTools },
+    { name: 'engagement', tools: engagementTools },
+    { name: 'timelines', tools: timelinesTools },
+    { name: 'graph', tools: graphTools },
+    { name: 'lists', tools: listsTools },
     // INT-6 factory, NOT the default-deny `mediaTools` export: `X_MCP_MEDIA_DIR` lives in
     // Config, and `ToolContext` deliberately carries no config, so the directory can only
     // reach x_media_upload by being closed over here. Registering the unbound instances
     // would make every upload refuse with "no media directory is configured" even when the
     // operator set one (MEDIA-5's fail-closed default, misapplied).
-    ...createMediaTools({
-      ...(config.mediaDir !== undefined ? { mediaDir: config.mediaDir } : {}),
-      onProgress: mediaProgressListener(progress),
-      warn: (message) => logger.warn(message),
-    }),
-    ...dmTools,
-    ...archiveTools,
+    {
+      name: 'media',
+      tools: createMediaTools({
+        ...(config.mediaDir !== undefined ? { mediaDir: config.mediaDir } : {}),
+        onProgress: mediaProgressListener(progress),
+        warn: (message) => logger.warn(message),
+      }),
+    },
+    { name: 'dm', tools: dmTools },
+    { name: 'archive', tools: archiveTools },
     // INT-6, like createAuthTools: the report reads process state (the session credit
     // estimate) that the frozen ToolContext does not carry, so the budget is injected here.
     // Only the READ side of the budget is in the seam's type — the tool cannot charge.
-    ...createUsageTools({
-      budget,
-      spend,
-      ...(ledger !== undefined ? { ledger } : {}),
-      ...(writeRate !== undefined ? { writeRate } : {}),
-    }),
+    {
+      name: 'usage',
+      tools: createUsageTools({
+        budget,
+        spend,
+        ...(ledger !== undefined ? { ledger } : {}),
+        ...(writeRate !== undefined ? { writeRate } : {}),
+      }),
+    },
   ];
+  const tools = packages.flatMap((pkg) => pkg.tools);
   for (const tool of tools) {
     if (!(tool.name in TOOL_BUCKETS)) {
       // Same fail-at-construction stance as the registry's duplicate/unknown-cell guards.
@@ -599,7 +617,11 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
   // callable (contrast POL-7, where denied tools stay listed + annotated). Every v1 tool
   // declares a base class (`app+user` / `user-only`), so `gate.excluded` is empty today;
   // the partition is wired now so future gated-class tools cannot bypass it.
-  const gate = gateByAvailability(tools, config.availability);
+  // Q84 — the package filter runs first and decides what exists; availability then drops the
+  // tools the account cannot reach. A tool of an opt-in package that is off is neither listed
+  // nor callable, and its call is refused as not enabled (PKG-2, PKG-3).
+  const enabled = gateByPackage(packages, config.packages ?? []);
+  const gate = gateByAvailability(enabled.registered, config.availability);
 
   const signIn = composeSignIn(config, overrides, ports, oauth2, logger);
 
@@ -622,6 +644,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     // AUTH-17 / OD-1: a call whose endpoint cannot take this process's credential is refused
     // locally, before the budget charge. The tools stay registered (no surface change).
     credentialMode: config.authMode === 'app-only' ? 'app-only' : 'user',
+    ...(enabled.notEnabled.size > 0 ? { notEnabled: enabled.notEnabled } : {}),
     // Q64 — the local write checks the configuration turns on, after the kill switch (Q68).
     guards: buildWriteGuards(
       { config, readPause: overrides.readPause ?? pauseFlagReader(config.pauseFile) },

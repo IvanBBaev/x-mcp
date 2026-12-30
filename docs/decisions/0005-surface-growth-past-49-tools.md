@@ -2,10 +2,27 @@
 
 ## Status
 
-**Proposed 2026-12-27** (queue Q52). Design only: no `src/`, `test/` or baseline change. It
-waits for the owner's choice in [Questions for the owner](#questions-for-the-owner). Every
+**Accepted 2026-12-30** by the owner; built as queue Q84. Proposed 2026-12-27 (queue Q52). Every
 byte figure below was measured on 2026-12-27 at `main` fefb951, on the gate's own configuration
 (app-only, all availability classes, hide-denied off).
+
+The owner's answers to [Questions for the owner](#questions-for-the-owner):
+
+- **Q-1:** yes, option (a): `X_MCP_PACKAGES`, with new packages off by default. "Full surface"
+  in the 1.0 checklist now means "the default set is listed, everything catalogued is
+  buildable".
+- **Q-2:** the setting only adds opt-in packages; it never narrows the standard set. `auth`
+  therefore always stays on, with the other eleven standard packages.
+- **Q-3:** `all` gets its own context cap, enforced in the gate.
+- **Q-4:** `x_api_request` (option (b)) stays `GET` only, with no way to widen it, and is
+  deferred: it is not built now.
+- **Q-5:** a call to a tool of a disabled package is refused, saying its package is not
+  enabled, with no unlock hint to the model (no setting name, command or syntax; docs/04 §3,
+  SEC-F10).
+
+What Q84 built differs from the sketch under (a) in two places, both following the answers: the
+setting has no `default` keyword and does not take standard package names (Q-2), and a call to
+an off package's tool is refused as not enabled instead of `Unknown tool` (Q-5).
 
 ## Context
 

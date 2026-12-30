@@ -117,6 +117,8 @@ test('healthy env exits 0 and prints the resolved auth mode + two-axis policy ma
   assert.match(output, /denied cells .*read:dm/);
   assert.match(output, /denied cells .*write:content/);
   assert.match(output, /denied cells — tools in these cells are registered but annotated/);
+  // Q84 — the packages line: the standard set is always on, no opt-in package is.
+  assert.match(output, /packages: the 12 standard packages; opt-in packages on: \(none\)/);
   assert.match(output, /doctor: healthy/);
 });
 

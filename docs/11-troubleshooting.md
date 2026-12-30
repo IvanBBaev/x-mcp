@@ -75,6 +75,7 @@ actionable. Format: `invalid configuration — X_MCP_FOO: <what is wrong>`.
 | `X_MCP_MAX_CALL_COST must be a positive USD amount` | Same, for the per-call ceiling. | Use e.g. `0.25`, or unset for no ceiling. |
 | `X_MCP_WRITE_LIMITS entry "…" is not <scope>=<n>/h or <scope>=<n>/d` (or `scope "…" is not "total" or a write cell`, `must allow a positive whole number of calls`, `sets "…" per … more than once`) | Malformed write caps. | e.g. `total=20/h,write:dm=5/d`. |
 | `X_MCP_CONFIRM_WRITES entry "…" is not "all" or a write cell` (or `is "all" or a list of write cells, not both`) | A read cell, an unknown cell, or `all` mixed with cells or `after-read`. | `all`, or write cells and/or `after-read`. |
+| `X_MCP_PACKAGES entry "…" is a standard package, which is always on` (or `is not "all" or an opt-in package`, `is "all" or a list of opt-in packages, not both`, `has no entries`) | The setting only adds opt-in packages; it cannot narrow the standard set. | `all`, or the opt-in package names the message lists. |
 | `X_MCP_REQUIRE_APPROVAL entry "…" is not "all" or a write cell` (or `is "all" or a list of write cells, not both`, `has no entries`) | A read cell, an unknown cell, or `all` mixed with cells. | `all`, or write cells such as `write:dm,destructive:content`. |
 | `X_MCP_CONFIRM_FALLBACK: Invalid option: expected one of "refuse"\|"proceed", …` | Typo in the fallback. | `refuse` (default) or `proceed`. |
 | `X_MCP_DM_ALLOW entry <n> is not a numeric account id (42), an @handle with its @, …` (or `has no entries`, `has <n> entries; the most is 1000`) | Malformed list of DM recipients; `<n>` counts the non-empty entries. | e.g. `42,@some_user,42-77,group:900`. A handle needs its `@`, a group its `group:`. |
@@ -279,6 +280,9 @@ Three different mechanisms, in order of likelihood:
    entirely, not annotated. **No tool in the current surface uses those classes** — all 49
    are `app+user` or `user-only` and always register. So if a tool is missing today, it is
    (1) or (2), not this.
+4. **Opt-in packages.** A tool of an opt-in package is registered only when `X_MCP_PACKAGES`
+   names its package (or says `all`). Off, it is absent from the listing, and a call to it
+   returns `kind: "policy"` saying its package is not enabled. No opt-in package ships yet.
 
 Distinguishing the two failure modes at call time: a **policy** denial returns
 `kind: "policy"` naming the blocked cell; an absent tool returns a typed `validation`

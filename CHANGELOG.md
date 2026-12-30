@@ -10,6 +10,14 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- Opt-in tool packages ([ADR 0005](docs/decisions/0005-surface-growth-past-49-tools.md),
+  accepted 2026-12-30). The twelve standard packages are always registered; a new package can
+  ship off by default and is registered only when the new `X_MCP_PACKAGES` names it (`all`, or
+  package names). The setting only adds and cannot narrow the standard set. A call to a tool of a
+  package that is off is refused as `policy`, saying its package is not enabled, with no unlock
+  hint. `doctor` prints the enabled packages; the context gate measures `all` against caps of its
+  own (120,000 B wire, 66,000 B model-visible). No opt-in package ships yet. `tools/list` +0 B.
+
 - `npm run gate:manifest -- --installed DIRECTORY` also compares an installed copy's
   package identity and compiled server version with `server.json`. It checks the
   launcher and compiled entry point without starting the installed copy.
