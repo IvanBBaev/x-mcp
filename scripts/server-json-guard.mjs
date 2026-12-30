@@ -4,6 +4,7 @@
 // a real finding.
 //
 //   node scripts/server-json-guard.mjs
+//   node scripts/server-json-guard.mjs --installed /path/to/node_modules/x-mcp-ai
 //
 // WHY. `server.json` is the manifest the MCP registry publishes from, and it duplicates facts
 // that live elsewhere in the repo: the package version, the npm package name, and the set of
@@ -63,6 +64,7 @@
 
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
+import { join } from 'node:path';
 import process from 'node:process';
 import { URL } from 'node:url';
 
@@ -108,6 +110,32 @@ function readJson(relative) {
 /** The version the running server reports, or `undefined` when the declaration moved. */
 function serverVersion() {
   return /^export const SERVER_VERSION = '([^']+)';$/m.exec(readRepoFile(SERVER))?.[1];
+}
+
+// The optional package directory may be outside the checkout. Read just the
+// metadata and the compiled version declaration. Never load the installed code.
+function readInstalled(directory, relative) {
+  const file = join(directory, relative);
+  if (!fs.statSync(file).isFile()) throw new Error('Expected a regular file');
+  return fs.readFileSync(file, 'utf8');
+}
+
+function checkInstalled(findings, directory, manifest, entry) {
+  const pkg = JSON.parse(readInstalled(directory, MANIFEST_PACKAGE));
+  const compiled = readInstalled(directory, 'build/src/mcp/server.js');
+  const runtime = /^export const SERVER_VERSION = (['"])([^'"\r\n]+)\1;$/m.exec(compiled)?.[2];
+  // An installed manifest need not be trusted. Report field names without
+  // echoing values, local paths, parser diagnostics or any file contents.
+  for (const [field, value, expected] of [
+    ['name', pkg?.name, entry?.identifier],
+    ['mcpName', pkg?.mcpName, manifest.name],
+    ['version', pkg?.version, entry?.version],
+    ['SERVER_VERSION', runtime, manifest.version],
+  ]) {
+    if (typeof value !== 'string' || value.length === 0 || value !== expected) {
+      findings.push(`installed package ${field} is missing or differs from ${MANIFEST}`);
+    }
+  }
 }
 
 // --- Checks -------------------------------------------------------------------------------
@@ -227,6 +255,15 @@ function checkEnvironment(findings, warnings, entry, recognized) {
 // --- Main -----------------------------------------------------------------------------------
 
 function main() {
+  const args = process.argv.slice(2);
+  if (
+    args.length > 0 &&
+    (args.length !== 2 || args[0] !== '--installed' || !args[1].trim() || args[1].startsWith('-'))
+  ) {
+    process.stderr.write('Usage: node scripts/server-json-guard.mjs [--installed DIRECTORY]\n');
+    return 2;
+  }
+  const installed = args[1];
   const manifest = readJson(MANIFEST);
   const pkg = readJson(MANIFEST_PACKAGE);
   const entry = Array.isArray(manifest.packages) ? manifest.packages[0] : undefined;
@@ -248,6 +285,16 @@ function main() {
   }
 
   checkLockstep(findings, manifest, pkg, entry);
+  if (installed) {
+    try {
+      checkInstalled(findings, installed, manifest, entry);
+    } catch {
+      process.stderr.write(
+        'server-json-guard: cannot read installed package.json or build/src/mcp/server.js\n',
+      );
+      return 2;
+    }
+  }
   checkDescription(findings, manifest);
   checkTransport(findings, entry);
   const vars = checkEnvironment(findings, warnings, entry, recognized);
@@ -264,6 +311,7 @@ function main() {
   const secrets = vars.filter((variable) => variable.isSecret === true).length;
   process.stdout.write(
     `server-json-guard: PASS — v${manifest.version} in lockstep, ` +
+      (installed ? 'installed package and compiled server checked, ' : '') +
       `${EXPECTED_TRANSPORT}/${EXPECTED_RUNTIME_HINT} transport, ` +
       `${vars.length} env var(s) all read by ${CONFIG} (${secrets} marked secret)\n`,
   );

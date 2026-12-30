@@ -52,6 +52,21 @@ On Windows use the native path form and escape backslashes in JSON
 
 Claude Desktop has a fifth option, the **`.mcpb` extension bundle** — see §4.1.
 
+### Check an installed copy
+
+Run this from a checkout of the release you expect, passing the package
+directory in an existing installation. The directory can be outside the checkout.
+
+```sh
+npm run gate:manifest -- --installed /path/to/project/node_modules/x-mcp-ai
+```
+
+The check compares the installed package name, MCP name and version with
+`server.json`. It also reads the version declared by the installed JavaScript
+server. It does not import the package, contact X or install anything. Exit
+code 1 indicates a mismatch. Exit code 2 means the arguments or files need
+attention. Without the option, the command checks the checkout alone.
+
 ### Guided setup
 
 `usage: x-mcp-ai init [--client <claude-code|claude-desktop|cursor|vscode>] [--dry-run] [--yes]`

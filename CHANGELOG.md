@@ -10,6 +10,9 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- `npm run gate:manifest -- --installed DIRECTORY` also compares an installed copy's
+  package identity and compiled server version with `server.json` without starting it.
+
 - The agent skills over MCP: the server declares the MCP Skills extension
   (`io.modelcontextprotocol/skills`) and serves the four skills of `plugin/skills/` through
   `skills/list`, `skills/get` and `resources/read` (`skill://<name>/SKILL.md`), with the sizes and
