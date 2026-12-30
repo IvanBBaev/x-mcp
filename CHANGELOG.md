@@ -172,6 +172,7 @@ development chronology lives in `WORKLOG.md`.
   Unusable initialization IDs stop the upload before its first segment.
 - A failed processing result on FINALIZE now explains the failure immediately,
   before writing alt text. An unreadable processing state no longer means ready.
+- A rejected upload progress notification no longer creates an unhandled rejection.
 
 ## [0.9.0] - 2026-12-25
 

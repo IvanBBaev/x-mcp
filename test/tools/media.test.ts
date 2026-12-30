@@ -1601,6 +1601,32 @@ test('upload progress: a throwing progress listener never fails the upload', asy
   await mock.close();
 });
 
+test('upload progress: a rejected notification cannot surface after a successful upload', async () => {
+  const content = mediaBytes('png', 12);
+  const path = tempFile('progress-rejects.png', content);
+  let reported = 0;
+  const onProgress: () => unknown = () => {
+    reported++;
+    return Promise.reject(new Error('progress transport unavailable'));
+  };
+  const [progressUpload] = createMediaTools({ mediaDir: tmpRoot, onProgress });
+  const mock = mockHttp();
+  mock.pool
+    .intercept({ path: '/2/media/upload/initialize', method: 'POST' })
+    .reply(200, { data: { id: '7800' } });
+  mock.pool.intercept({ path: '/2/media/upload/7800/append', method: 'POST' }).reply(204);
+  mock.pool
+    .intercept({ path: '/2/media/upload/7800/finalize', method: 'POST' })
+    .reply(200, { data: { id: '7800' } });
+
+  const out = await progressUpload.handler({ path }, contextFor(mock));
+  assert.equal((out.data as { media_id: string }).media_id, '7800');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(reported, 1);
+  mock.assertDone();
+  await mock.close();
+});
+
 // --- Local file validation (the openMediaFile seam) --------------------------------
 
 test('an unsupported extension refuses locally BEFORE any request and lists the supported set', async () => {

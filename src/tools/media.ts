@@ -138,7 +138,7 @@ export interface MediaUploadProgress {
   readonly signal?: AbortSignal;
 }
 
-/** Progress sink. Must not throw meaningfully — a throwing listener is swallowed. */
+/** Advisory only. Throws and asynchronous rejections cannot fail the upload. */
 export type MediaProgressListener = (event: MediaUploadProgress) => void;
 
 /**
@@ -582,7 +582,8 @@ function reportProgress(run: UploadRun, done: number, total: number, bytes: numb
   const onProgress = run.deps.onProgress;
   if (onProgress === undefined) return;
   try {
-    onProgress({
+    // A void callback may return a promise. Handle it without blocking the next segment.
+    const result: unknown = onProgress({
       mediaId: run.mediaId,
       segmentIndex: done - 1,
       segments: total,
@@ -590,8 +591,9 @@ function reportProgress(run: UploadRun, done: number, total: number, bytes: numb
       totalBytes: run.size,
       ...(run.signal !== undefined ? { signal: run.signal } : {}),
     });
+    if (result !== undefined) void Promise.resolve(result).catch(() => undefined);
   } catch {
-    // Progress is advisory; swallow.
+    // Ignore synchronous listener failures too.
   }
 }
 
