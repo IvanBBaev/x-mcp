@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import type { CallToolResult } from '@modelcontextprotocol/client';
 
-import { accountPinProblem, withAccountPin } from '../../src/core/accountpin.js';
+import { accountPinProblem, accountPinRefusal, withAccountPin } from '../../src/core/accountpin.js';
 import type { AuditEvent } from '../../src/core/audit.js';
 import { parseConfig } from '../../src/core/config.js';
 import type { TokenAccount, TokenPair } from '../../src/core/ports.js';
@@ -77,6 +77,9 @@ async function harness(pair: TokenPair | null, env: Record<string, string>) {
   };
 }
 
+/** docs/04 §3, Q95: a refusal the model reads names no setting, command or syntax. */
+const UNLOCK_HINT = /X_MCP_|x-mcp-ai|npx|authorize|`/;
+
 function errorOf(result: CallToolResult): { kind: string; message: string } {
   assert.equal(result.isError, true, JSON.stringify(result.content));
   const block = result.content[0];
@@ -96,8 +99,9 @@ test('PIN-1: a token of another account is refused before any request or charge'
       assert.equal(error.kind, 'auth');
       assert.match(
         error.message,
-        /X_MCP_EXPECT_USER expects .*but the stored token belongs to @other_user \(id 77\)/,
+        /may act only as .*but the stored token belongs to @other_user \(id 77\)/,
       );
+      assert.doesNotMatch(error.message, UNLOCK_HINT);
       assert.ok(!error.message.includes('access-of-77'));
     }
     assert.equal(h.composition.budget.total(), 0, 'nothing charged');
@@ -142,14 +146,17 @@ test('PIN-3: a token with no recorded account is refused, saying so and what to 
   const h = await harness(pairOf(), { X_MCP_EXPECT_USER: '42' });
   const error = errorOf(await h.call('x_post_create', POST));
   assert.equal(error.kind, 'auth');
-  assert.match(error.message, /has no account recorded\. Run `npx x-mcp-ai authorize` again/);
+  assert.match(error.message, /has no account recorded\. Only the operator can sign in again/);
+  assert.doesNotMatch(error.message, UNLOCK_HINT);
   assert.equal(h.composition.budget.total(), 0);
   await h.close();
 });
 
 test('PIN-3: signed out, a call is refused and x_auth_status still answers', async () => {
   const h = await harness(null, { X_MCP_EXPECT_USER: '42' });
-  assert.match(errorOf(await h.call('x_post_create', POST)).message, /but no token is stored/);
+  const signedOut = errorOf(await h.call('x_post_create', POST)).message;
+  assert.match(signedOut, /but no token is stored/);
+  assert.doesNotMatch(signedOut, UNLOCK_HINT);
   const status = await h.call('x_auth_status');
   assert.ok(!JSON.stringify(status.content).includes('X_MCP_EXPECT_USER'));
   assert.equal(h.composition.budget.total(), 0);
@@ -205,10 +212,29 @@ test('PIN-1: the pin wrapper is transparent, and a failing audit does not change
   await h.close();
 });
 
-test('PIN-1: accountPinProblem is silent only for the expected account', () => {
-  assert.equal(accountPinProblem({ kind: 'id', id: '42' }, pairOf(MINE)), undefined);
+test('PIN-1: both wordings are silent only for the expected account', () => {
+  for (const wording of [accountPinProblem, accountPinRefusal]) {
+    assert.equal(wording({ kind: 'id', id: '42' }, pairOf(MINE)), undefined);
+  }
   assert.match(
     accountPinProblem({ kind: 'handle', handle: 'some_user' }, pairOf(OTHER)) ?? '',
     /expects @some_user, but/,
   );
+  assert.match(
+    accountPinRefusal({ kind: 'handle', handle: 'some_user' }, pairOf(OTHER)) ?? '',
+    /may act only as @some_user, but/,
+  );
+});
+
+test('PIN-7, Q95: doctor keeps the setting and the command, the refusal neither', () => {
+  const expected = { kind: 'id', id: '42' } as const;
+  for (const pair of [null, pairOf(), pairOf(OTHER)]) {
+    const operator = accountPinProblem(expected, pair) ?? '';
+    assert.match(operator, /X_MCP_EXPECT_USER expects account id 42/);
+    assert.match(operator, /`npx x-mcp-ai authorize`/);
+    const model = accountPinRefusal(expected, pair) ?? '';
+    assert.match(model, /^This server may act only as account id 42, but /);
+    assert.match(model, /Only the operator can sign .*Nothing was sent or charged\.$/);
+    assert.doesNotMatch(model, UNLOCK_HINT);
+  }
 });

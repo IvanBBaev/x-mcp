@@ -60,9 +60,9 @@ are triaged against it. Terminology below matches that document.
   host outside the `api.x.com` / `upload.x.com` allowlist, or a redirect followed on a
   token-bearing request (T8, T10, §4.4).
 - **Policy bypass.** Any way to execute a tool whose `operation:domain` cell the resolved
-  policy denies — including deny not beating allow, preset resolution errors, or a policy
-  error leaking the unlock hint for a sensitive cell (`dm`, `destructive:*`, `social-graph`)
-  (T4, §3).
+  policy denies — including deny not beating allow, preset resolution errors, or a refusal
+  leaking an unlock hint (a setting name, value, syntax or command), whether from a policy
+  denial for any cell or from one of the operator-set controls below (T4, §3.3, §3.5).
 - **Media-upload containment escape.** A path that escapes `X_MCP_MEDIA_DIR` via `../`
   traversal, symlinks, or a TOCTOU swap between sniff and upload (T9, §7).
 - **Authorize-flow weaknesses.** Missing/unvalidated `state`, a listener reachable beyond
@@ -143,6 +143,34 @@ controls are:
   elicitation answers for the human. The value `after-read` asks before every write, but only
   once the server process has returned content from X; it narrows the window for an injected
   instruction and does not make an agent safe.
+- **Account pin (opt-in).** `X_MCP_EXPECT_USER` names the one X account the server may act as.
+  `authorize` records the account beside the token, and every call that can reach X compares
+  that record first: a token of another account, or one with no account recorded, is refused
+  before any request or charge. It guards against a mistaken sign-in, not against someone who
+  can edit the token file.
+- **DM recipient allowlist (opt-in).** `X_MCP_DM_ALLOW` names who may get a DM; a send to anyone
+  else, or one that names no recipient, is refused locally and fails closed.
+- **Outgoing secret scan (opt-in).** `X_MCP_BLOCK_PATTERNS` refuses a write whose text or URL
+  carries a private-key block, a known token or key format, this server's own configured
+  secrets (`@builtin`) or one of the operator's substrings. The refusal names the field and the
+  rule, never the text or the pattern. It catches mistakes, not an attacker who can encode or
+  split the text, and it does not compare the stored OAuth tokens. Treat the setting as a secret.
+- **URL rule (opt-in).** `X_MCP_URL_POSTS=refuse` turns away a post, thread or Article draft
+  whose text carries a URL or a domain-shaped word, before anything is sent or charged.
+- **Per-call cost ceiling (opt-in).** `X_MCP_MAX_CALL_COST` refuses any single call, reads
+  included, whose worst-case estimate is above it, in both budget modes.
+- **Kill switch.** `x-mcp-ai pause` stops every later write of all running servers that share the
+  config directory, without a restart, until `x-mcp-ai resume`; a flag that cannot be read
+  counts as paused. It is not a barrier to an agent that also has a shell.
+- **Opt-in tool packages.** Tools outside the twelve standard packages exist only when the
+  operator names their package in `X_MCP_PACKAGES`; a preset never turns one on, and an enabled
+  package's tools are classified, denied and audited like every other tool.
+- **No unlock hint in a refusal.** A refusal the model reads — a policy denial for any cell, or
+  a refusal of the account pin, the DM allowlist, the secret scan, the URL rule, the per-call
+  ceiling, the write-rate caps, the kill switch or an opt-in package — says what was refused and
+  that only the operator can change it. It names no environment variable, value, syntax or
+  command, so a compromised model gets no ready sentence to relay. Startup errors, `doctor` and
+  the operator guides keep the names.
 - **In-session sign-in (opt-in).** `X_MCP_SIGN_IN=1` lets the server show X's authorization
   link in the MCP client when no token is stored. The link carries `state` and the PKCE
   challenge only; the code returns to a one-shot listener on `127.0.0.1`, and no code, token or

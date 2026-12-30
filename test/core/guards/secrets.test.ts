@@ -160,7 +160,11 @@ test('SCAN-4: ordinary writing passes the built-in set', () => {
 
 test('SCAN-5: an operator pattern is a substring in any case, never an expression', () => {
   const message = post('@builtin,Project-Falcon', 'about project-FALCON today') ?? '';
-  assert.match(message, /The field "text" matches operator pattern 2, which X_MCP_BLOCK_PATTERNS/);
+  assert.match(
+    message,
+    /The field "text" matches operator pattern 2, which the operator's secret scan does not/,
+  );
+  assert.doesNotMatch(message, /X_MCP_|x-mcp-ai|npx|`/, 'no unlock hint (Q95, SEC-F10)');
   assert.ok(!/falcon/i.test(message), 'neither the pattern nor the text');
   assert.equal(post('a.c', 'abc'), undefined);
   assert.equal(post('(a+)+$', 'aaaaaaaa'), undefined);

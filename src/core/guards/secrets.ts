@@ -17,6 +17,7 @@
 //
 // A pattern is a secret-like value itself. No message here repeats a pattern or the text that
 // matched: a refusal names the rule class and the field, a startup error the entry's number.
+// A refusal names no setting either (Q95, docs/04 §3); only the startup errors do.
 
 import type { Config } from '../config.js';
 import { policyError } from '../errors.js';
@@ -191,8 +192,8 @@ export const secretScanGuard: WriteGuardFactory = ({ config }): WriteGuard | und
         const rule = rules.find(({ matches }) => matches(text));
         if (rule === undefined) continue;
         return policyError(
-          `The field "${pathOf(input, text) ?? label}" matches ${rule.name}, which ${NAME} ` +
-            'does not allow to leave. Remove it from the text.',
+          `The field "${pathOf(input, text) ?? label}" matches ${rule.name}, which the ` +
+            "operator's secret scan does not allow to leave. Remove it from the text.",
         );
       }
       return undefined;

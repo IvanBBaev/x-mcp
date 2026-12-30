@@ -26,6 +26,10 @@ export const CREDENTIAL_HEADS = new Set([
   'CREDENTIALS',
   'COOKIE',
   'PAT',
+  // A block pattern (`X_MCP_BLOCK_PATTERNS`, Q67) is a fragment of a secret the operator wants
+  // kept in: the value is secret-like itself, so a host must not echo it (Q95).
+  'PATTERN',
+  'PATTERNS',
 ]);
 
 /** True when the name's head noun is a credential noun. */

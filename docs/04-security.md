@@ -184,6 +184,23 @@ cannot narrow the standard set, so it is never a way around a preset.
 - **A preset never turns a package on**, and an enabled package's tools are classified,
   denied, hidden and audited like every other tool.
 
+### 3.5 Refusals of the other operator-set controls (Q95)
+
+The §3.3 rule is not only for policy denials. A refusal the model reads, from any of the opt-in
+controls below, says what was refused and that only the operator can change it, and stops there:
+no environment variable, no value, no syntax and no command.
+
+- the account pin (`X_MCP_EXPECT_USER`, PIN-*): who the server may act as and what the token is;
+- the outgoing secret scan (`X_MCP_BLOCK_PATTERNS`, SCAN-6): the field and the rule class;
+- the per-call ceiling (`X_MCP_MAX_CALL_COST`, COST-10): the estimate, the ceiling, and asking for
+  less as the way out;
+- the URL rule (`X_MCP_URL_POSTS`), the kill switch (`x-mcp-ai pause`), the DM allowlist
+  (`X_MCP_DM_ALLOW`), the write-rate caps (`X_MCP_WRITE_LIMITS`) and the opt-in packages
+  (`X_MCP_PACKAGES`, §3.4).
+
+Text only a human reads keeps the names: a startup error on stderr, `doctor`, `authorize` and the
+operator and troubleshooting guides.
+
 ## 4. OAuth 2.0 token lifecycle & authorize flow
 
 ### 4.1 Lifecycle

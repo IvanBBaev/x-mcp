@@ -157,10 +157,12 @@ within 5 minutes; `failed` — the message says why. Port 8371 in use: stop the 
 `http://127.0.0.1:8371/callback` to the app's callback URLs. The browser is on another
 computer: run `authorize --manual`. Nothing was sent or charged; a later call asks again.
 
-**`X_MCP_EXPECT_USER expects …, but …`** — the account pin refused the call; nothing was sent or
-charged. `the stored token belongs to @…`: run `authorize` with the expected account, or correct
-the setting. `has no account recorded`: the token was stored by 0.9.0 or older, or X did not name
-the account during `authorize`; run `authorize` again. `no token is stored`: run `authorize`.
+**`This server may act only as …, but …`** — the account pin (`X_MCP_EXPECT_USER`) refused the
+call; nothing was sent or charged. The refusal names neither the setting nor a command, so the
+model has nothing to relay; `doctor` prints the same verdict with both. `the stored token belongs
+to @…`: run `authorize` with the expected account, or correct the setting. `has no account
+recorded`: the token was stored by 0.9.0 or older, or X did not name the account during
+`authorize`; run `authorize` again. `no token is stored`: run `authorize`.
 
 **`Stored OAuth tokens could not be read (corrupt or unreadable token store)`** — the file
 is damaged or unreadable. Re-run `authorize`; it rewrites the store atomically.
@@ -263,7 +265,7 @@ within this session."* — `X_MCP_BUDGET_MODE=hard` refused a call that would pu
 - *"This call may cost up to $…, over the per-call ceiling of $…"* — `X_MCP_MAX_CALL_COST`
   refused this one call, in either mode and whatever is left in the budgets. Ask for less in
   one call (a smaller `max_results`, fewer references or posts), or raise the ceiling and
-  restart.
+  restart. The refusal names no setting: the model is only told to ask for less.
 
 ## 7. A tool is missing from `tools/list`
 
@@ -319,8 +321,9 @@ missing: add it and restart the server, or have the call use a listed form. See
 [docs/10 §5](10-operator-guide.md).
 
 **Secret scan refusals** (`X_MCP_BLOCK_PATTERNS`) are `kind: "policy"` with `check: "secret-scan"`.
-The message names the field and the rule: `operator pattern N` is the Nth entry of the setting. Take
-the match out of the text, or change that entry and restart the server. Nothing was sent or charged.
+The message names the field and the rule, never the setting: `operator pattern N` is the Nth entry
+of `X_MCP_BLOCK_PATTERNS`. Take the match out of the text, or change that entry and restart the
+server. Nothing was sent or charged.
 
 **`Refused by the local write check "url-posts"`** (`X_MCP_URL_POSTS=refuse`) — the text carries a
 URL or a word shaped like a domain ("node.js"). Remove it, or unset the variable and restart the

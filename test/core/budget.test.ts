@@ -460,7 +460,9 @@ test('COST-10: assertCallCost refuses above the ceiling and names the estimate a
   assert.match(refused.message, /nothing was sent or charged/);
   assert.match(refused.message, /A full page\./);
   assert.match(refused.message, /smaller `max_results`/);
-  assert.match(refused.message, /operator raise X_MCP_MAX_CALL_COST/);
+  // Q95, SEC-F10: the way out is asking for less; no setting, command or higher ceiling.
+  assert.doesNotMatch(refused.message, /X_MCP_|x-mcp-ai|npx|raise/);
+  assert.match(refused.message, /The ceiling is an operator-set limit/);
   assert.match(refused.message, /cannot be changed from within this session/);
 });
 

@@ -196,6 +196,13 @@ development chronology lives in `WORKLOG.md`.
 
 ### Changed
 
+- Refusals of the account pin, the outgoing secret scan and the per-call ceiling no longer name a
+  setting or a command, so the model has no ready sentence to relay to the operator (docs/04 §3.5).
+  The pin now says `This server may act only as …, but …` and that only the operator can sign in;
+  the scan says the field matches a rule of "the operator's secret scan"; the ceiling offers only
+  asking for less. `doctor` and startup errors still name the settings. `X_MCP_BLOCK_PATTERNS` is
+  now required to be marked secret in every manifest (head noun `PATTERNS`).
+
 - The three DM reads, the `x_dm_send` result and a refused `x_dm_send` say what the DM tools
   cannot reach: from 2027-01-01 00:00 UTC (for some chats earlier), new messages in a 1:1 chat
   between two accounts that both have X Chat keys are encrypted. The requests are unchanged.

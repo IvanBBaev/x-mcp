@@ -402,8 +402,8 @@ credits, not tiers, for post-2026-02-06 developers.)*
 - **COST-10 — A call above the per-call ceiling is refused** `P1` `[Q69]`
   With `X_MCP_MAX_CALL_COST` set, a read or a write whose estimate is above it fails with the
   typed `budget` error under `warn` and `hard` alike. Nothing is sent, and neither the session
-  budget nor the ledger moves. The message names the estimate, the ceiling and the way out. An
-  estimate exactly at the ceiling passes.
+  budget nor the ledger moves. The message names the estimate, the ceiling and the way out (ask
+  for less in one call), not the setting (Q95, SEC-F10). An estimate exactly at the ceiling passes.
 
 - **COST-11 — The ceiling compares the worst case the budget would reserve** `P1` `[Q69]`
   The full page of a list or search (after clamping, or the default size), every distinct
@@ -1913,7 +1913,8 @@ so every guard is the server's own.
   carries the account over and never invents one, so only `authorize` moves a file to version 2.
 
 - **PIN-3 — No account recorded** `P1` `[Q61]`
-  The refusal says so and names `authorize`; X is not asked. A malformed record counts as none and
+  The refusal says so and that only the operator can sign in again; X is not asked. Like every
+  pin refusal it names no setting and no command (Q95, SEC-F10); `doctor` names both (PIN-7). A malformed record counts as none and
   leaves the token usable without the pin. Signed out, `x_auth_status` still answers.
 
 - **PIN-4 — Accepted values** `P2` `[Q61]`
@@ -2087,8 +2088,8 @@ so a recipient passes only when the list proves it in the form the call used. No
   `abc`. Patterns alone do not turn the built-in set on.
 
 - **SCAN-6 — What the refusal says** `P1` `[Q67]`
-  The rule class and the field (`posts[1].text`), never the match, the text or the pattern. A pattern
-  is named by the position of its entry in the setting.
+  The rule class and the field (`posts[1].text`), never the match, the text, the pattern or the
+  setting (Q95, SEC-F10). A pattern is named by the position of its entry in the setting.
 
 - **SCAN-7 — What is scanned** `P1` `[Q67]`
   Every text and URL of `outbound`: posts, polls, threads, DMs, Article drafts, list names and
