@@ -71,6 +71,8 @@ the presence of the launcher and compiled entry point. This static check does
 not import the package, contact X or install anything. Exit
 code 1 indicates a mismatch. Exit code 2 means the arguments or files need
 attention. Without the option, the command checks the checkout alone.
+Both modes check the name, version, environment variables and transport
+of each advertised launch option. This server supports only local stdio.
 
 ### Guided setup
 

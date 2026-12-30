@@ -13,6 +13,8 @@ development chronology lives in `WORKLOG.md`.
 - `npm run gate:manifest -- --installed DIRECTORY` also compares an installed copy's
   package identity and compiled server version with `server.json`. It checks the
   launcher and compiled entry point without starting the installed copy.
+  The manifest check now verifies every listed package and flags remote transports
+  that the stdio server does not implement.
 
 - The agent skills over MCP: the server declares the MCP Skills extension
   (`io.modelcontextprotocol/skills`) and serves the four skills of `plugin/skills/` through

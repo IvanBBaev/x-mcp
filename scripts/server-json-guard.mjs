@@ -16,10 +16,10 @@
 //
 // WHAT IS CHECKED
 //
-//   1. Version lockstep — `server.json` `version`, `packages[0].version`, `package.json`
+//   1. Version lockstep — `server.json` `version`, `packages[*].version`, `package.json`
 //      `version` and `SERVER_VERSION` in `src/mcp/server.ts` (what the server reports in the
 //      MCP handshake) are one number written four times.
-//   2. Identity lockstep — `packages[0].identifier` is the npm package name, and the manifest
+//   2. Identity lockstep — `packages[*].identifier` is the npm package name, and the manifest
 //      `name` matches `package.json` `mcpName` (npm's own registry validation compares those
 //      two; a mismatch fails at publish time, which is the worst moment to find out).
 //   3. Transport shape — `stdio` with the `npx` runtime hint, from an `npm` registry package.
@@ -202,27 +202,30 @@ function checkInstalled(findings, requested, manifest, entry, ts) {
 
 // --- Checks -------------------------------------------------------------------------------
 
-function checkLockstep(findings, manifest, pkg, entry) {
+function checkLockstep(findings, manifest, pkg, entry, index, runtime) {
   const versions = [
     [`${MANIFEST} version`, manifest.version],
-    [`${MANIFEST} packages[0].version`, entry?.version],
+    [`${MANIFEST} packages[${index}].version`, entry?.version],
     [`${MANIFEST_PACKAGE} version`, pkg.version],
-    [`${SERVER} SERVER_VERSION`, serverVersion()],
+    [`${SERVER} SERVER_VERSION`, runtime],
   ];
   const distinct = new Set(versions.map(([, value]) => value));
-  if (distinct.size !== 1) {
+  if (distinct.size !== 1 || typeof runtime !== 'string' || !runtime) {
     findings.push(
       `version is not in lockstep: ${versions.map(([label, value]) => `${label}=${value ?? '(missing)'}`).join(', ')}`,
     );
   }
 
-  if (entry?.identifier !== pkg.name) {
+  if (typeof pkg.name !== 'string' || !pkg.name || entry?.identifier !== pkg.name) {
     findings.push(
-      `${MANIFEST} packages[0].identifier is "${entry?.identifier ?? '(missing)'}", ` +
+      `${MANIFEST} packages[${index}].identifier is "${entry?.identifier ?? '(missing)'}", ` +
         `the npm package is "${pkg.name}"`,
     );
   }
-  if (manifest.name !== pkg.mcpName) {
+}
+
+function checkRegistryName(findings, manifest, pkg) {
+  if (typeof pkg.mcpName !== 'string' || !pkg.mcpName || manifest.name !== pkg.mcpName) {
     findings.push(
       `${MANIFEST} name is "${manifest.name ?? '(missing)'}", ` +
         `${MANIFEST_PACKAGE} mcpName is "${pkg.mcpName ?? '(missing)'}" — npm rejects the ` +
@@ -246,29 +249,34 @@ function checkDescription(findings, manifest) {
   }
 }
 
-function checkTransport(findings, entry) {
-  if (entry?.transport?.type !== EXPECTED_TRANSPORT) {
+function checkTransport(findings, entry, index) {
+  const label = `${MANIFEST} packages[${index}]`;
+  if (entry.transport?.type !== EXPECTED_TRANSPORT) {
     findings.push(
-      `${MANIFEST} packages[0].transport.type is "${entry?.transport?.type ?? '(missing)'}", ` +
+      `${label}.transport.type is "${entry.transport?.type ?? '(missing)'}", ` +
         `this server only speaks "${EXPECTED_TRANSPORT}"`,
     );
   }
-  if (entry?.runtimeHint !== EXPECTED_RUNTIME_HINT) {
+  if (entry.runtimeHint !== EXPECTED_RUNTIME_HINT) {
     findings.push(
-      `${MANIFEST} packages[0].runtimeHint is "${entry?.runtimeHint ?? '(missing)'}", ` +
+      `${label}.runtimeHint is "${entry.runtimeHint ?? '(missing)'}", ` +
         `expected "${EXPECTED_RUNTIME_HINT}"`,
     );
   }
-  if (entry?.registryType !== EXPECTED_REGISTRY_TYPE) {
+  if (entry.registryType !== EXPECTED_REGISTRY_TYPE) {
     findings.push(
-      `${MANIFEST} packages[0].registryType is "${entry?.registryType ?? '(missing)'}", ` +
+      `${label}.registryType is "${entry.registryType ?? '(missing)'}", ` +
         `expected "${EXPECTED_REGISTRY_TYPE}"`,
     );
   }
 }
 
 function checkEnvironment(findings, warnings, entry, recognized) {
-  const vars = entry?.environmentVariables ?? [];
+  const vars = entry?.environmentVariables;
+  if (!Array.isArray(vars)) {
+    findings.push(`${MANIFEST} environmentVariables must be an array`);
+    return [];
+  }
   if (vars.length === 0) {
     findings.push(`${MANIFEST} lists no environment variables — the operator has nothing to set`);
     return vars;
@@ -328,13 +336,27 @@ function main() {
   const installed = args[1];
   const manifest = readJson(MANIFEST);
   const pkg = readJson(MANIFEST_PACKAGE);
-  const entry = Array.isArray(manifest.packages) ? manifest.packages[0] : undefined;
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    process.stderr.write('server-json-guard: FAIL — expected a server.json object\n');
+    return 1;
+  }
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
+    process.stderr.write('server-json-guard: FAIL — expected a package.json object\n');
+    return 1;
+  }
+  const packages = Array.isArray(manifest.packages) ? manifest.packages : [];
 
   const findings = [];
   const warnings = [];
 
-  if (entry === undefined) {
+  if (packages.length === 0) {
     findings.push(`${MANIFEST} has no packages[0] entry — nothing to publish`);
+  }
+  if (
+    manifest.remotes !== undefined &&
+    (!Array.isArray(manifest.remotes) || manifest.remotes.length > 0)
+  ) {
+    findings.push(`${MANIFEST} advertises remotes but this server only speaks stdio`);
   }
 
   const recognized = knownVars(readRepoFile(CONFIG));
@@ -346,8 +368,27 @@ function main() {
     );
   }
 
-  checkLockstep(findings, manifest, pkg, entry);
-  if (installed) {
+  checkRegistryName(findings, manifest, pkg);
+  checkDescription(findings, manifest);
+
+  // A second advertised launch option must satisfy the same checks as the first.
+  const runtime = serverVersion();
+  const vars = [];
+  for (const [index, entry] of packages.entries()) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      findings.push(`${MANIFEST} packages[${index}] must be an object`);
+      continue;
+    }
+    checkLockstep(findings, manifest, pkg, entry, index, runtime);
+    checkTransport(findings, entry, index);
+    const errors = [];
+    const notes = [];
+    const declared = checkEnvironment(errors, notes, entry, recognized);
+    for (const variable of declared) vars.push(variable);
+    for (const error of errors) findings.push(`packages[${index}]: ${error}`);
+    for (const note of notes) warnings.push(`packages[${index}]: ${note}`);
+  }
+  if (installed && packages.length) {
     let ts;
     try {
       ts = createRequire(import.meta.url)('typescript');
@@ -356,7 +397,7 @@ function main() {
       return 2;
     }
     try {
-      checkInstalled(findings, installed, manifest, entry, ts);
+      checkInstalled(findings, installed, manifest, packages[0], ts);
     } catch {
       process.stderr.write(
         'server-json-guard: cannot read installed package.json or build/src/mcp/server.js\n',
@@ -364,10 +405,6 @@ function main() {
       return 2;
     }
   }
-  checkDescription(findings, manifest);
-  checkTransport(findings, entry);
-  const vars = checkEnvironment(findings, warnings, entry, recognized);
-
   for (const warning of warnings) process.stdout.write(`server-json-guard: warning: ${warning}\n`);
 
   if (findings.length > 0) {
