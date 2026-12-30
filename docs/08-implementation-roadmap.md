@@ -628,6 +628,21 @@ documentation (<https://docs.x.com/x-api/posts/search/integrate/build-a-query>,
 limits, and the precedence change of 2026-12-04, under which `OR` binds before AND). Not yet tried
 in a real session (H3). `tools/list` +0 B, no new setting or dependency.
 
+**Resources shipped 2026-12-30 (queue Q74):** the server declares `resources` and lists
+`x-mcp://policy`, `x-mcp://spend`, `x-mcp://rate-limits`, `x-mcp://pricing` and
+`x-mcp://guide/search-operators` (`src/mcp/resources.ts`). Each reads state the tools already report
+(`x_auth_status`, `x_usage_get`, `x_rate_limit_status`) or the price table of `core/budget`; nothing
+is sent to X or charged. A resource whose reporting tool the policy denies is not listed, and the
+tool lists inside follow `tools/list`. The guide is the text of the `search-operators` skill,
+compiled in because the package does not ship `plugin/`. No templates and no `subscribe`. Cases:
+docs/07 §40 (RES-*). Sources, read 2026-12-30: the resources pages of revisions 2025-11-25 and
+2026-07-28 (<https://modelcontextprotocol.io/specification/2025-11-25/server/resources>,
+<https://modelcontextprotocol.io/specification/2026-07-28/server/resources>: the capability shape,
+the `audience` and `priority` annotations, `-32602` with `data.uri` for an unknown URI on
+2026-07-28, no `resources/subscribe` there) and the installed SDK 2.6.0 (`ResourceNotFoundError`,
+the `ttlMs: 0` / `cacheScope: "private"` defaults). Not yet tried in a real client (H3).
+`tools/list` +0 B, no new setting or dependency.
+
 **Surface growth past 49 tools — design proposed 2026-12-27 (queue Q52):**
 [decisions/0005](decisions/0005-surface-growth-past-49-tools.md). Proposed, awaiting owner. It
 measures three ways on: packages off by default (`X_MCP_PACKAGES`, 0 B on the default payload),
