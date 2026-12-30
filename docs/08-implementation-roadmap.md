@@ -676,6 +676,18 @@ that view). `X_MCP_REQUIRE_APPROVAL=all` adds about 51 B per listed write tool (
 `full` with the DM cells), which is outside the gate's default worst case. Not yet tried in a real
 Claude Code session (H3).
 
+**List followers, the third opt-in package, shipped 2026-12-31 (queue Q90):** `x_list_followers`
+(`GET /2/lists/{id}/followers`) in the `lists-extras` package, off unless `X_MCP_PACKAGES` names it.
+It takes `x_list_members`'s input and renders the same compact user page; `read:content`,
+`app+user`, billed `r:user` per user returned. Fact-check 2026-12-31: X's OpenAPI 2.175
+(`getListsFollowers`: user token with `users.read`, `tweet.read`, `list.read`, or an app-only bearer;
+`max_results` 1-100, default 100; `pagination_token`), the docs.x.com "Get List Followers"
+reference, and the rate-limits page, which has no row for the route (so it has a bucket of its own
+that learns from the headers). Built from the documented contract without a live call. Open for H2:
+a real response and the route's rate limit. Demo mode has no canned list followers. Cases: docs/07
+§46 (LFOL-1..5). `tools/list` +0 B on the standard set; `all` +1,670 B wire, +732 B model-visible
+(83,654 B / 45,176 B, 54 tools).
+
 **DM extras, the second opt-in package, shipped 2026-12-30 (queue Q89):** `x_dm_group_create`
 (`POST /2/dm_conversations`) and `x_dm_event_delete` (`DELETE /2/dm_events/{event_id}`) in the
 `dm-extras` package, off unless `X_MCP_PACKAGES` names it, and `write:dm` like `x_dm_send`.
