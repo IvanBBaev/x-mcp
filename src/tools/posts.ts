@@ -31,7 +31,13 @@ import type {
 import { WRITE_AMBIGUITY } from '../api/http.js';
 import { CONTENT_MANAGE_USD, POST_DELETE_USD } from '../core/budget.js';
 import { POST_INCLUDE_GROUPS, describeInclude, selectGroups } from '../core/include/index.js';
-import { XError, forbiddenError, notFoundError, validationError } from '../core/errors.js';
+import {
+  XError,
+  apiError,
+  forbiddenError,
+  notFoundError,
+  validationError,
+} from '../core/errors.js';
 import {
   RAW_MAX_RESULTS,
   billableUnits,
@@ -43,7 +49,7 @@ import {
 } from '../core/render.js';
 import type { RawSingleResponse } from '../core/render.js';
 import { batchCost } from '../core/pagecost.js';
-import { parsePostId } from '../core/resolve.js';
+import { NUMERIC_ID_RE, parsePostId } from '../core/resolve.js';
 import { defineTool } from '../core/tooldef.js';
 import { DRY_RUN_DESC } from './params.js';
 import { withSelfServeRemovalNote } from './self-serve.js';
@@ -840,9 +846,8 @@ const THREAD_COST_NOTE =
  * call instead of N manual `x_post_create` calls. Built on `x_post_create`'s own internals
  * unchanged — post 1 standalone, each following post replies to the previous id, and EVERY
  * post goes through the same per-post rate/cost/policy checks (no bypass). A mid-thread
- * failure is reported, not thrown (REND-2 precedent): the result lists what already
- * published and where it stopped, so the agent resumes by calling it again with
- * `reply_to_id` set to the last published id (POST-9); nothing already posted is auto-deleted. Gated at `write:content`,
+ * failure returns the confirmed posts and where the thread stopped (POST-9). Verify
+ * uncertain receipts before resuming. No posted item is auto-deleted. Gated at `write:content`,
  * the same cell as `x_post_create` — callable only from the `publish` preset and above.
  */
 export const xThreadCreate = defineTool({
@@ -850,8 +855,8 @@ export const xThreadCreate = defineTool({
   title: THREAD_TITLE,
   description:
     'X (Twitter): post a thread — posts[] (2-25), each replying to the previous. ' +
-    'Same per-post checks as x_post_create. On failure: returns posts published so far ' +
-    'plus the failed index; resume with reply_to_id = the last id. Never auto-deletes.',
+    'Same per-post checks as x_post_create. On failure, check confirmed posts and the failed ' +
+    'index. Verify any uncertain posts on X before resuming. Never auto-deletes.',
   policy: 'write:content',
   availability: 'user-only',
   scopes: ['tweet.read', 'tweet.write', 'users.read'],
@@ -891,8 +896,25 @@ export const xThreadCreate = defineTool({
   },
   handler: async (input, ctx) => {
     const posts: { id: string; url: string }[] = [];
+    // A 2xx without an ID may already have published this post. Resuming at
+    // the last confirmed ID could duplicate it or fork the thread (POST-9).
+    const missingReceipt = (index: number, cause?: XError) => {
+      const error = apiError(
+        `X reported success without a usable post ID. Post ${index + 1} may already be live. ` +
+          'Do not retry. Check the post on X and confirm its ID before resuming.',
+        cause && { cause, data: cause.data },
+      ).toPayload().error;
+      return {
+        data: { ok: false, posts, failed_at: index, error },
+        summary: `Thread stopped at post ${index + 1}/${input.posts.length}: ${error.message}`,
+      };
+    };
     // Validated by the schema; parsePostId only normalizes a status URL to its id here.
     let replyToId = input.reply_to_id !== undefined ? parsePostId(input.reply_to_id) : undefined;
+    // A new post cannot reuse a parent or earlier receipt. Compare decimal IDs exactly
+    // even with leading zeroes, but keep the original strings in receipts and replies.
+    const seen = new Set<bigint>();
+    if (replyToId !== undefined) seen.add(BigInt(replyToId));
     for (const [index, post] of input.posts.entries()) {
       const text = threadPostText(post);
       let res: RawSingleResponse<RawCreatedPost>;
@@ -900,6 +922,9 @@ export const xThreadCreate = defineTool({
         res = await createPost(ctx.http, threadPostParams(post, replyToId));
       } catch (err) {
         if (!XError.is(err)) throw err;
+        // The HTTP client reports a non-JSON success body as an API error.
+        const status = err.data.http_status ?? 0;
+        if (err.kind === 'api' && status >= 200 && status < 300) return missingReceipt(index, err);
         // Reuses x_post_create's own failure mapping (POST-2/3/4/7/9/10/11, NET-4) unchanged:
         // `hasReplyTo` is true from the second post on, so POST-9 thread-resume guidance
         // rides on the mapped error exactly as it would for a standalone reply failure.
@@ -913,7 +938,11 @@ export const xThreadCreate = defineTool({
           summary: `Thread stopped at post ${index + 1}/${input.posts.length}: ${mapped.message}${resume}`,
         };
       }
-      const id = res.data?.id ?? '';
+      const id = res?.data?.id;
+      if (typeof id !== 'string' || !NUMERIC_ID_RE.test(id)) return missingReceipt(index);
+      const key = BigInt(id);
+      if (seen.has(key)) return missingReceipt(index);
+      seen.add(key);
       posts.push({ id, url: postUrl(id) });
       replyToId = id;
     }

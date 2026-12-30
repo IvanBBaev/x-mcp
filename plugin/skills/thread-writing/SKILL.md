@@ -26,8 +26,9 @@ Posting needs a policy that allows `write:content` (the `publish` preset or wide
 5. After the user approves the final text, call `x_thread_create` once with `posts` = the
    approved posts in order, and `reply_to_id` when the thread continues an existing post. A
    single post goes through `x_post_create` instead.
-6. If the result has `ok: false`, the posts before `failed_at` are live. Offer to resume by
-   calling `x_thread_create` again with `reply_to_id` = the last live post's id and the remaining
+6. If the result has `ok: false`, the posts before `failed_at` are live. If X reported success
+   without a usable ID, verify that post on X before resuming. When it is live, use its ID
+   and skip it. Offer to resume with `reply_to_id` = the last live post's id and the remaining
    posts only. After a network error or a 5xx, a post may have gone out anyway: check with
    `x_timeline_user` and `user` "me" before sending it again.
 7. Report the ids of the posted thread and the session total from `meta.session_total_usd`.

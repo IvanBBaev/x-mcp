@@ -181,6 +181,9 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- `x_thread_create` stops if X reports success without a usable post ID. It keeps earlier
+  receipts and asks you to verify the post before resuming, so a later reply cannot use a
+  broken ID or duplicate a post that may already be live.
 - The `x_media_upload` output schema now accepts direct message images, GIFs and
   videos so validating clients can use their upload receipts with `x_dm_send`.
 - A missing upload receipt or a reply for a different media ID no longer

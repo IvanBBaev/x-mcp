@@ -5,6 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 
 import { WRITE_AMBIGUITY, createHttpClient } from '../../src/api/http.js';
 import { mapHttpError } from '../../src/api/errors.js';
@@ -20,11 +21,12 @@ import {
 } from '../../src/tools/posts.js';
 import { CONTENT_MANAGE_USD, POST_DELETE_USD, createSessionBudget } from '../../src/core/budget.js';
 import { createBudgetGate } from '../../src/mcp/gates.js';
+import { renderStructuredResult, toolOutputSchema } from '../../src/mcp/structured.js';
 import { XError, apiError } from '../../src/core/errors.js';
 import { createRegistry } from '../../src/core/registry.js';
 import type { Registry } from '../../src/core/registry.js';
 import type { ErrorClass } from '../../src/core/errors.js';
-import type { AnyToolDef, ToolContext } from '../../src/core/tooldef.js';
+import type { AnyToolDef, ToolContext, XApiRequest } from '../../src/core/tooldef.js';
 import type { BatchResult, CompactPost } from '../../src/core/render-shapes.js';
 import { UNTRUSTED_CONTENT_NOTE } from '../../src/core/render.js';
 import type { RawListResponse, RawTweet } from '../../src/core/render.js';
@@ -1570,6 +1572,121 @@ test('POST-1 / delta audit 09 F1: a whitespace-only thread post is refused befor
     xErrorOf('validation', /Post 25 of 25 is whitespace-only/),
   );
   assert.equal(budgetChecks(), 0);
+});
+
+test('POST-9: verify the post before resuming after a 2xx without a reply ID', async () => {
+  const schema: Record<string, unknown> | undefined = toolOutputSchema('x_thread_create');
+  assert.ok(schema);
+  const validate = new AjvJsonSchemaValidator().getValidator(schema);
+  const mock = mockHttp();
+  try {
+    for (const body of [
+      '',
+      'null',
+      'not JSON',
+      '{"data":{}}',
+      '{"data":{"id":"  "}}',
+      '{"data":{"id":"200"}}',
+      '{"data":{"id":1900000000000000201}}',
+      '{"data":{"id":{"toString":false}}}',
+      '{"data":{"id":"https://x.com/i/status/201"}}',
+      '{"data":{"id":"123456789012345678901"}}',
+    ]) {
+      const request = { path: '/2/tweets', method: 'POST' };
+      mock.pool.intercept(request).reply(201, { data: { id: '200' } });
+      mock.pool.intercept(request).reply(201, body);
+      const { http, ports } = contextFor(mock);
+      const attempts: unknown[] = [];
+      const out = await xThreadCreate.handler(
+        { posts: ['one', 'two', 'three'] },
+        {
+          ports,
+          http: {
+            send<T>(req: XApiRequest): Promise<T> {
+              attempts.push(req.body);
+              return http.send<T>(req);
+            },
+          },
+        },
+      );
+      assert.deepEqual(attempts, [
+        { text: 'one' },
+        { text: 'two', reply: { in_reply_to_tweet_id: '200' } },
+      ]);
+      const data = out.data as {
+        ok: boolean;
+        posts: { id: string; url: string }[];
+        failed_at: number;
+        error: { kind: string; message: string; retryable: boolean };
+      };
+      assert.equal(data.ok, false);
+      assert.equal(data.failed_at, 1);
+      assert.deepEqual(data.posts, [{ id: '200', url: 'https://x.com/i/status/200' }]);
+      assert.equal(data.error.kind, 'api');
+      assert.equal(data.error.retryable, false);
+      assert.match(data.error.message, /Post 2 may already be live.*Do not retry.*confirm its ID/);
+      assert.equal(out.summary, `Thread stopped at post 2/3: ${data.error.message}`);
+      assert.doesNotMatch(out.summary, /reply_to_id|posts from index/);
+      const meta = { cost_usd: 0, session_total_usd: 0 };
+      const verdict = validate(renderStructuredResult({ ...out, meta }).structuredContent);
+      assert.ok(verdict.valid, verdict.errorMessage);
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('POST-9: a thread cannot reuse its starting parent or an earlier receipt', async () => {
+  assert.match(xThreadCreate.description, /Verify .* before resuming/);
+  assert.doesNotMatch(xThreadCreate.description, /resume with reply_to_id = the last id/);
+  const mock = mockHttp();
+  try {
+    const input = xThreadCreate.input.parse({
+      posts: ['one', 'two', 'three', 'four'],
+      reply_to_id: 'https://x.com/someone/status/300',
+    });
+    for (const ids of [
+      ['300'],
+      ['301', '0300'],
+      ['1900000000000000201', '1900000000000000202', '1900000000000000201'],
+    ]) {
+      for (const id of ids) {
+        mock.pool.intercept({ path: '/2/tweets', method: 'POST' }).reply(201, { data: { id } });
+      }
+      const { http, ports } = contextFor(mock);
+      let attempts = 0;
+      const out = await xThreadCreate.handler(input, {
+        ports,
+        http: {
+          send<T>(req: XApiRequest): Promise<T> {
+            attempts++;
+            return http.send<T>(req);
+          },
+        },
+      });
+      const data = out.data as {
+        ok: boolean;
+        posts: { id: string; url: string }[];
+        failed_at: number;
+        error: { retryable: boolean };
+      };
+      assert.equal(attempts, ids.length);
+      assert.equal(data.ok, false);
+      assert.equal(data.failed_at, ids.length - 1);
+      assert.deepEqual(
+        data.posts,
+        ids.slice(0, -1).map((id) => ({ id, url: `https://x.com/i/status/${id}` })),
+      );
+      assert.equal(data.error.retryable, false);
+      assert.ok(out.summary);
+      assert.match(out.summary, /may already be live.*Do not retry.*confirm its ID/);
+      assert.doesNotMatch(out.summary, /reply_to_id|posts from index/);
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
 });
 
 test('x_thread_create: a mid-thread failure reports published posts, failed_at, and POST-9 resume guidance without throwing', async () => {

@@ -196,6 +196,7 @@ test('prompts: steps are numbered and conditional clauses follow the arguments g
   );
   const bare = await getText('x_thread_draft', { notes: 'n' }, { X_MCP_POLICY: 'publish' });
   assert.doesNotMatch(bare, /reply_to_id = the reply_to_id argument/);
+  assert.match(bare, /without a usable post ID, verify the post on X before resuming/);
 
   const digest = await getText('x_topic_digest', { query: 'mcp lang:en', since_id: '' });
   assert.match(digest, /x_post_counts_recent[\s\S]*x_search_recent/);
