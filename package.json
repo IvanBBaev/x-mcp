@@ -25,7 +25,8 @@
   },
   "files": [
     "build/src",
-    "bin"
+    "bin",
+    "plugin/skills"
   ],
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",

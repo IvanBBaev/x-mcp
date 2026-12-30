@@ -452,6 +452,12 @@ not listed, and the tool lists inside follow `tools/list`.
 
 In Claude Code, type `@` to pick one. Details: [`docs/13-compatibility.md`](docs/13-compatibility.md) §2.
 
+The server also serves its four agent skills (`mention-triage`, `thread-writing`,
+`cost-aware-research`, `search-operators`) over the MCP Skills extension (`skills/list`,
+`skills/get`, files under `skill://<name>/`). They are the `plugin/skills/` files the npm package
+ships, the same ones the Claude Code plugin loads. A client without the extension sees each
+`SKILL.md` as an ordinary resource. A skill whose tools the policy all denies is not served.
+
 ## Prompts
 
 The server lists ready-made workflow prompts (`prompts/list`) over the existing tools — no

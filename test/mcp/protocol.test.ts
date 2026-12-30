@@ -53,6 +53,14 @@ const DOCUMENTED_VERSIONS = [
   '2024-10-07',
 ] as const;
 
+/** What the composed server declares: the Q75 skills extension rides on the Q74 resources. */
+const SERVER_CAPABILITIES = {
+  tools: {},
+  prompts: {},
+  resources: {},
+  extensions: { 'io.modelcontextprotocol/skills': {} },
+};
+
 /** Methods the server does not advertise a capability for — every one must be `-32601`. */
 // The resources themselves are advertised since Q74 (test/mcp/resources.test.ts); subscribing
 // to one is not.
@@ -154,7 +162,7 @@ for (const version of DOCUMENTED_VERSIONS) {
       // The echo is the whole contract: a client that asked for an older version must be
       // told it got that version, not the newest one the server happens to know.
       assert.equal(result.protocolVersion, version);
-      assert.deepEqual(result.capabilities, { tools: {}, prompts: {}, resources: {} });
+      assert.deepEqual(result.capabilities, SERVER_CAPABILITIES);
       assert.deepEqual(result.serverInfo, { name: SERVER_NAME, version: SERVER_VERSION });
       assert.equal(typeof result.instructions, 'string');
 
@@ -193,7 +201,7 @@ test('MCP-9: an unrecognised protocol version is answered with the newest one, n
       assert.equal(handshake.error, undefined, `${requested} must not be refused`);
       const result = handshake.result as InitializeResult;
       assert.equal(result.protocolVersion, LATEST_PROTOCOL_VERSION, requested);
-      assert.deepEqual(result.capabilities, { tools: {}, prompts: {}, resources: {} });
+      assert.deepEqual(result.capabilities, SERVER_CAPABILITIES);
     } finally {
       await peer.close();
       await mock.close();

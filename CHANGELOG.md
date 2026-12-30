@@ -10,6 +10,15 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- The agent skills over MCP: the server declares the MCP Skills extension
+  (`io.modelcontextprotocol/skills`) and serves the four skills of `plugin/skills/` through
+  `skills/list`, `skills/get` and `resources/read` (`skill://<name>/SKILL.md`), with the sizes and
+  digests a host verifies. The npm package and the Desktop bundle now ship `plugin/skills/`, and
+  the server reads it at startup, so the skill files are the single source: the text of
+  `x-mcp://guide/search-operators` is now read from the `search-operators` skill instead of being
+  compiled in. A skill whose tools the policy all denies is not served. Nothing is sent to X or
+  charged. 0 B of `tools/list`.
+
 - MCP resources: `x-mcp://policy`, `x-mcp://spend`, `x-mcp://rate-limits`, `x-mcp://pricing` and
   `x-mcp://guide/search-operators`. They carry the policy matrix, the local spend estimate, the
   rate-limit table, the price table and the search query syntax, so a user can attach them

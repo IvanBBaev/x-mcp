@@ -2282,10 +2282,11 @@ revisions 2025-11-25 and 2026-07-28 (`modelcontextprotocol.io/specification/<rev
   is on, the day and month totals of `x_usage_get`. `pricing` is the class table the budget
   charges from, the per-operation prices and the URL-post price `x_post_create` quotes.
 
-- **RES-6 — The guide is the skill** `P2` `[Q74]`
+- **RES-6 — The guide is the skill** `P2` `[Q74]` `[Q75]`
   The text of `x-mcp://guide/search-operators` equals the body of
   `plugin/skills/search-operators/SKILL.md`, so the plugin guard's price check (PLUGIN-10) covers
-  it too. The npm package does not ship `plugin/`, so the text is compiled in.
+  it too. Since Q75 the package ships the folder and the guide is read from it at startup, not
+  compiled in; without the folder the guide is not listed and reads as unknown.
 
 - **RES-7 — Demo mode is marked** `P1` `[Q74]`
   Under `X_MCP_DEMO=1` every JSON resource opens with a `demo` note saying the figures come from
@@ -2298,3 +2299,55 @@ revisions 2025-11-25 and 2026-07-28 (`modelcontextprotocol.io/specification/<rev
 Not covered: a real client attaching a resource (H3); update notifications for `spend` and
 `rate-limits` (`subscriptions/listen` on 2026-07-28), which are not built; resources per post or
 user (templates), which would be paid reads.
+
+## 41. SKILLS — Agent skills over MCP *(Q75, Phase 4)*
+
+`[Q75]` = the Q75 item. The server serves the four skills of `plugin/skills/` (Q63) over the MCP
+Skills extension (`src/mcp/skills.ts`). The npm package and the `.mcpb` bundle ship the folder,
+and the server reads it once at startup: the files are the single source, no skill text is in the
+code. No tool changes (0 B `tools/list`). Spec read 2026-12-30: SEP-2640
+(`modelcontextprotocol.io/seps/2640`, Final) and the extension spec (`github.com/modelcontextprotocol/ext-skills`,
+`specification/beta/skills.mdx`, Beta).
+
+- **SKILLS-1 — Declared beside `resources`** `P2` `[Q75]`
+  The capability is `extensions: {"io.modelcontextprotocol/skills": {}}` (no `directoryRead`) next
+  to `resources: {}`, on 2025-11-25 and on 2026-07-28. The extension asks nothing of the client:
+  a client calls the methods after it sees the declaration. Without the folder nothing is
+  declared and one stderr line says the extension is off.
+
+- **SKILLS-2 — The shipped folder, as the SDK builds it** `P1` `[Q75]`
+  `skills/list` returns exactly the entries the SDK's strict catalog loader builds from
+  `plugin/skills/` (frontmatter, every file's size and `sha256` digest), sorted by URI. The SDK's
+  `SkillsClient` verifies every `SKILL.md` it reads back against its entry, and the text equals
+  the file on disk. package.json `files` lists `plugin/skills`.
+
+- **SKILLS-3 — `skills/get` and bad params** `P2` `[Q75]`
+  A served `SKILL.md` URI returns its entry. An unknown or hidden URI, a URI that is not a
+  `SKILL.md`, and any `cursor` on `skills/list` (one page, never a `nextCursor`) are `-32602`.
+
+- **SKILLS-4 — Ordinary resources for a client without the extension** `P2` `[Q75]`
+  `resources/list` lists each served skill's `SKILL.md` after the x-mcp:// resources (name,
+  description, `text/markdown`, size), and `resources/read` returns it as text. A `skill://` URI
+  that no served entry lists is `-32602` with `data.uri` (RES-4).
+
+- **SKILLS-5 — Policy-aware** `P1` `[Q75]`
+  A skill is served while at least one tool its `SKILL.md` names is listed and allowed. A skill
+  whose tools are all denied or hidden is not listed in either list, `skills/get` does not know
+  it, and its files read as unknown.
+
+- **SKILLS-6 — Local only** `P1` `[Q75]`
+  Listing, getting and reading skills sends nothing to X, charges nothing and takes no
+  rate-limit slot.
+
+- **SKILLS-7 — Revision 2026-07-28** `P2` `[Q75]`
+  A 2026-07-28 client lists, gets and reads the same skills; `skills/list` and `skills/get` carry
+  `ttlMs: 0` and `cacheScope: "private"`, which the extension requires there.
+
+- **SKILLS-8 — A broken skill fails loudly** `P2` `[Q75]`
+  A skill the strict loader refuses (here a frontmatter name that is not its folder's) makes
+  `skills/list` a `-32603` error instead of serving it; a folder without `SKILL.md` is not a skill.
+  The plugin guard (PLUGIN-8) catches this before a release.
+
+Not covered: a real host loading the skills (H3), and whether Claude Code with the plugin shows a
+plugin skill and the same skill over MCP twice; `resources/directory/read`; reloading the folder
+while the server runs.

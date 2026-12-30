@@ -7,6 +7,8 @@
 // tool result (`isError: true`), exactly as docs/02 §5 specifies.
 
 import { SdkError, SdkErrorCode, Server } from '@modelcontextprotocol/server';
+import type { ServerContext } from '@modelcontextprotocol/server';
+import { z } from 'zod';
 import type {
   CallToolResult,
   ClientCapabilities,
@@ -35,6 +37,14 @@ import { promptListing, renderPrompt } from './prompts.js';
 import { readResource, resourceListing } from './resources.js';
 import type { ResourceDeps } from './resources.js';
 import { requestCapabilities } from './rounds.js';
+import {
+  SKILLS_EXTENSION_ID,
+  getSkill,
+  isSkillUri,
+  listSkills,
+  readSkillFile,
+  skillResources,
+} from './skills.js';
 import type { InputRounds } from './rounds.js';
 import { toolInputSchema } from './schema.js';
 import { renderStructuredResult, toolOutputSchema } from './structured.js';
@@ -171,6 +181,18 @@ function signInChannel(
   };
 }
 
+/** Params of `skills/list` (paginated) and `skills/get` (SEP-2640); `_meta` passes through. */
+const ListSkillsParams = z.object({ cursor: z.string().optional() });
+const GetSkillParams = z.object({ uri: z.string() });
+
+/**
+ * The caching fields a 2026-07-28 skills result must carry (the extension's rule; the SDK adds
+ * them to core results only). The same defaults as the SDK's: nothing is cached.
+ */
+function skillCacheFields(ctx: ServerContext): { ttlMs?: number; cacheScope?: 'private' } {
+  return requestCapabilities(ctx) === undefined ? {} : { ttlMs: 0, cacheScope: 'private' };
+}
+
 /** Render a typed XError as a structured tool error result (docs/02 §5 — never a crash). */
 function renderError(error: XError): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: JSON.stringify(error.toPayload()) }] };
@@ -190,6 +212,10 @@ export function buildMcpServer(deps: McpServerDeps): Server {
         tools: {},
         prompts: {},
         ...(deps.resources === undefined ? {} : { resources: {} }),
+        // Q75 — the skills extension needs `resources` (SEP-2640), so it rides on them.
+        ...(deps.resources?.skills === undefined
+          ? {}
+          : { extensions: { [SKILLS_EXTENSION_ID]: {} } }),
       },
       instructions: INSTRUCTIONS,
       requestState: { verify: deps.rounds.verify },
@@ -318,17 +344,45 @@ export function buildMcpServer(deps: McpServerDeps): Server {
   // resources/list + resources/read (queue Q74) — local state and reference text, filtered by
   // the same policy view. No `subscribe`, no `listChanged`: the list is fixed for the session,
   // and the contents are read fresh on every request. No templates, so an empty template list.
+  // Q75: the served skills' `SKILL.md` files are listed after the x-mcp:// resources, and a
+  // `skill://` URI reads a file of a served skill.
   const resources = deps.resources;
   if (resources !== undefined) {
-    server.setRequestHandler('resources/list', (): ListResourcesResult => ({
-      resources: resourceListing(resources.registry),
+    const skills = resources.skills;
+    server.setRequestHandler('resources/list', async (): Promise<ListResourcesResult> => ({
+      resources: [
+        ...resourceListing(resources),
+        ...(skills === undefined ? [] : await skillResources(skills, resources.registry)),
+      ],
     }));
     server.setRequestHandler('resources/templates/list', (): ListResourceTemplatesResult => ({
       resourceTemplates: [],
     }));
-    server.setRequestHandler('resources/read', (request): ReadResourceResult =>
-      readResource(resources, request.params.uri),
-    );
+    server.setRequestHandler('resources/read', async (request): Promise<ReadResourceResult> => {
+      const uri = request.params.uri;
+      if (skills !== undefined && isSkillUri(uri)) {
+        return await readSkillFile(skills, resources.registry, uri);
+      }
+      return readResource(resources, uri);
+    });
+
+    // skills/list + skills/get (queue Q75, SEP-2640) — the shipped skills, under the same
+    // policy view. The methods are custom requests on the low-level server, so they are
+    // registered with their params schemas and carry their own 2026-07-28 caching fields.
+    if (skills !== undefined) {
+      server.setRequestHandler(
+        'skills/list',
+        { params: ListSkillsParams },
+        async (params, ctx) => ({
+          ...(await listSkills(skills, resources.registry, params.cursor)),
+          ...skillCacheFields(ctx),
+        }),
+      );
+      server.setRequestHandler('skills/get', { params: GetSkillParams }, async (params, ctx) => ({
+        ...(await getSkill(skills, resources.registry, params.uri)),
+        ...skillCacheFields(ctx),
+      }));
+    }
   }
 
   return server;

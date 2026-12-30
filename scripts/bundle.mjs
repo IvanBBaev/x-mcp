@@ -13,6 +13,7 @@
 //                                                     load the ESM build)
 //   bin/x-mcp-ai.cjs                                  the entry point (Node-version guard)
 //   build/src/**/*.{js,json}                          the compiled server, no tests, no maps
+//   plugin/skills/**                                  the agent skills the server serves (Q75)
 //   node_modules/<production closure>                 exactly the non-dev packages of
 //                                                     package-lock.json, minus the files
 //                                                     `mcpb pack` excludes by default (maps,
@@ -44,6 +45,7 @@ const METADATA_FILES = ['manifest.json', 'package.json', 'LICENSE', 'README.md']
 const ENTRY_POINT = 'bin/x-mcp-ai.cjs';
 const BUILD_DIR = 'build/src';
 const BUILD_EXTENSIONS = new Set(['.js', '.json']);
+const SKILLS_DIR = 'plugin/skills';
 
 /**
  * Files dropped from the dependency closure: the `mcpb pack` default exclusions that can occur
@@ -147,6 +149,10 @@ function collectFiles() {
   for (const file of walk(BUILD_DIR, {
     filter: (f) => BUILD_EXTENSIONS.has(path.extname(f)),
   })) {
+    files.add(file);
+  }
+  if (!fs.existsSync(path.join(ROOT, SKILLS_DIR))) fail(`missing ${SKILLS_DIR}`);
+  for (const file of walk(SKILLS_DIR, { filter: (f) => !path.basename(f).startsWith('.') })) {
     files.add(file);
   }
 

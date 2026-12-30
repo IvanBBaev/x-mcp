@@ -19,7 +19,6 @@ import { parseConfig } from '../../src/core/config.js';
 import type { LedgerEntry, LedgerStore } from '../../src/core/ledger.js';
 import type { WriteCountEntry } from '../../src/core/writerate.js';
 import type { Composition, ComposeOverrides } from '../../src/mcp/compose.js';
-import { SEARCH_OPERATORS_GUIDE } from '../../src/mcp/guides.js';
 import { RESOURCES } from '../../src/mcp/resources.js';
 import { composeServer } from '../helpers/compose.js';
 import { mockHttp } from '../helpers/index.js';
@@ -87,8 +86,11 @@ async function harness(
   };
 }
 
+/** The x-mcp:// resources listed; the skills' `skill://` rows are test/mcp/skills.test.ts's. */
 async function listed(h: Harness): Promise<string[]> {
-  return (await h.client.listResources()).resources.map((resource) => resource.uri);
+  return (await h.client.listResources()).resources
+    .map((resource) => resource.uri)
+    .filter((uri) => uri.startsWith('x-mcp://'));
 }
 
 function textOf(result: ReadResourceResult, uri: string): string {
@@ -126,7 +128,9 @@ function dataOf(result: CallToolResult): unknown {
 test('RES-1: the server declares resources without subscribe or listChanged and lists five', async () => {
   const h = await harness();
   assert.deepEqual(h.client.getServerCapabilities()?.resources, {});
-  const { resources } = await h.client.listResources();
+  const resources = (await h.client.listResources()).resources.filter((resource) =>
+    resource.uri.startsWith('x-mcp://'),
+  );
   assert.deepEqual(
     resources.map((resource) => resource.uri),
     ALL,
@@ -311,15 +315,22 @@ test('RES-5: pricing is the table the budget charges from', async () => {
 
 // --- RES-6: the guide is the skill ---------------------------------------------------
 
-test('RES-6: the search-operators guide is the body of the search-operators skill', async () => {
+test('RES-6: the search-operators guide is the body of the shipped search-operators skill', async () => {
   const skill = readFileSync(join(ROOT, 'plugin/skills/search-operators/SKILL.md'), 'utf8');
   const body = skill.replace(/^---\n[\s\S]*?\n---\n\n?/, '').replace(/\n$/, '');
-  assert.equal(SEARCH_OPERATORS_GUIDE, body);
+  assert.ok(body.startsWith('# X search operators\n'));
   const h = await harness();
   const uri = 'x-mcp://guide/search-operators';
   const result = await h.client.readResource({ uri });
   assert.equal(result.contents[0]?.mimeType, 'text/markdown');
-  assert.equal(textOf(result, uri), SEARCH_OPERATORS_GUIDE);
+  assert.equal(textOf(result, uri), body);
+  await h.close();
+});
+
+test('RES-6: without the skills folder the guide is not listed and reads as unknown', async () => {
+  const h = await harness({}, { skillsDir: null });
+  assert.deepEqual(await listed(h), ALL.slice(0, 4));
+  await rejectsUnknown(h, 'x-mcp://guide/search-operators');
   await h.close();
 });
 

@@ -16,6 +16,14 @@ import { PROMPTS } from '../../src/mcp/prompts.js';
 import { composeServer } from '../helpers/compose.js';
 import { mockHttp } from '../helpers/index.js';
 
+/** What the composed server declares: the Q75 skills extension rides on the Q74 resources. */
+const SERVER_CAPABILITIES = {
+  tools: {},
+  prompts: {},
+  resources: {},
+  extensions: { 'io.modelcontextprotocol/skills': {} },
+};
+
 const ALL_PROMPTS = [
   'x_mentions_triage',
   'x_thread_draft',
@@ -96,7 +104,7 @@ async function rejectsInvalid(
 
 test('prompts: the server advertises the prompts capability without listChanged', async () => {
   const { client } = await connect();
-  assert.deepEqual(client.getServerCapabilities(), { tools: {}, prompts: {}, resources: {} });
+  assert.deepEqual(client.getServerCapabilities(), SERVER_CAPABILITIES);
   await client.close();
 });
 

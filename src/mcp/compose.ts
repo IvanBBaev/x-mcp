@@ -82,6 +82,7 @@ import { createBudgetGate, createPolicyGate, createRateLimitGate } from './gates
 import { createProgressBridge, mediaProgressListener } from './progress.js';
 import { createInputRounds } from './rounds.js';
 import { buildMcpServer } from './server.js';
+import { SHIPPED_SKILLS_DIR, readSkillFolder } from './skills.js';
 import { createSessionProvider } from './session.js';
 import { assertOutputSchemaCoverage } from './structured.js';
 
@@ -207,6 +208,11 @@ export interface ComposeOverrides {
    * writes. Default: `process.stderr`, one line each. Tests capture it here.
    */
   readonly logSink?: LogSink;
+  /**
+   * Q75 — the skills folder served over the skills extension and read for the search guide.
+   * Default: the shipped `plugin/skills/`. `null`: no skills (and no guide).
+   */
+  readonly skillsDir?: string | null;
 }
 
 /** Everything the entrypoint (and the integrator) needs a handle on. */
@@ -643,6 +649,16 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
     lookup: createHandleLookup(invokerFor('x_user_get')),
   };
   const rounds = createInputRounds({ clock, random });
+  // Q75 — the shipped skills, read once for every connection. A package without the folder is
+  // broken, not configured: say so once, and serve no skills.
+  const skillsDir = overrides.skillsDir === undefined ? SHIPPED_SKILLS_DIR : overrides.skillsDir;
+  const skills =
+    skillsDir === null
+      ? undefined
+      : readSkillFolder(skillsDir, (name) => registry.get(name) !== undefined);
+  if (skillsDir !== null && skills === undefined) {
+    warn(`skills: no skill found in ${skillsDir}; the skills extension is off`);
+  }
   const createServer = (): Server =>
     buildMcpServer({
       registry,
@@ -661,6 +677,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
         ...(ledger !== undefined ? { ledger } : {}),
         ...(writeRate !== undefined ? { writeRate } : {}),
         ...(demo !== undefined ? { demo: true } : {}),
+        ...(skills !== undefined ? { skills } : {}),
       },
     });
 

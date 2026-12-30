@@ -14,6 +14,10 @@
 // follow the `tools/list` view (a tool `X_MCP_HIDE_DENIED` hides is not named). The policy is
 // fixed at startup, so the list is stable for the session (no `listChanged`, no `subscribe`).
 //
+// The guide's text is the body of the shipped `plugin/skills/search-operators/SKILL.md` (Q75),
+// read at startup; without that folder the guide is not listed. The skill files themselves are
+// served beside these under `skill://` (src/mcp/skills.ts).
+//
 // An unknown or hidden URI is the SDK's `ResourceNotFoundError`: `-32602` with `data.uri`, the
 // code revision 2026-07-28 requires and earlier SDK releases already sent. The SDK fills the
 // 2026-07-28 caching fields with `ttlMs: 0` and `cacheScope: "private"`, which is right for
@@ -42,7 +46,7 @@ import type { Registry } from '../core/registry.js';
 import type { AnyToolDef, CostClass } from '../core/tooldef.js';
 import type { WriteRateGuard } from '../core/writerate.js';
 import type { AuthSessionProvider } from '../tools/auth.js';
-import { SEARCH_OPERATORS_GUIDE } from './guides.js';
+import type { SkillSet } from './skills.js';
 
 /** Everything the resources read. All of it is the read side of state the tools report too. */
 export interface ResourceDeps {
@@ -55,6 +59,11 @@ export interface ResourceDeps {
   readonly writeRate?: Pick<WriteRateGuard, 'snapshot'>;
   /** Demo mode (Q73): every JSON resource says so, as every tool result does. */
   readonly demo?: true;
+  /**
+   * The shipped skills folder (Q75): served over the skills extension, and the source of the
+   * guide's text. Absent → no skills and no guide.
+   */
+  readonly skills?: SkillSet;
 }
 
 interface ResourceDef {
@@ -70,6 +79,8 @@ interface ResourceDef {
    * Empty: always listed (public prices).
    */
   readonly reportedBy: readonly string[];
+  /** The skill whose `SKILL.md` body is the text (Q75); listed only while it was shipped. */
+  readonly skill?: string;
   readonly read: (deps: ResourceDeps) => string;
 }
 
@@ -298,22 +309,26 @@ export const RESOURCES: readonly ResourceDef[] = [
     mimeType: 'text/markdown',
     annotations: { audience: ['assistant'], priority: 0.7 },
     reportedBy: SEARCH_TOOLS,
-    read: () => SEARCH_OPERATORS_GUIDE,
+    skill: 'search-operators',
+    read: (deps) => deps.skills?.body('search-operators') ?? '',
   },
 ];
 
-/** The resources listed under the registry's policy view. */
-export function listedResources(registry: Registry): readonly ResourceDef[] {
-  const allowed = new Set(allowedTools(registry).map((tool) => tool.name));
+/** The resources listed under the registry's policy view (and, for the guide, the skills). */
+export function listedResources(
+  deps: Pick<ResourceDeps, 'registry' | 'skills'>,
+): readonly ResourceDef[] {
+  const allowed = new Set(allowedTools(deps.registry).map((tool) => tool.name));
   return RESOURCES.filter(
     (resource) =>
-      resource.reportedBy.length === 0 || resource.reportedBy.some((name) => allowed.has(name)),
+      (resource.skill === undefined || deps.skills?.body(resource.skill) !== undefined) &&
+      (resource.reportedBy.length === 0 || resource.reportedBy.some((name) => allowed.has(name))),
   );
 }
 
 /** The MCP `resources/list` projection. */
-export function resourceListing(registry: Registry): Resource[] {
-  return listedResources(registry).map((resource) => ({
+export function resourceListing(deps: Pick<ResourceDeps, 'registry' | 'skills'>): Resource[] {
+  return listedResources(deps).map((resource) => ({
     uri: resource.uri,
     name: resource.name,
     title: resource.title,
@@ -325,7 +340,7 @@ export function resourceListing(registry: Registry): Resource[] {
 
 /** The MCP `resources/read` result; an unknown or hidden URI is `ResourceNotFoundError`. */
 export function readResource(deps: ResourceDeps, uri: string): ReadResourceResult {
-  const resource = listedResources(deps.registry).find((candidate) => candidate.uri === uri);
+  const resource = listedResources(deps).find((candidate) => candidate.uri === uri);
   if (resource === undefined) throw new ResourceNotFoundError(uri, `Unknown resource: ${uri}`);
   return {
     contents: [{ uri: resource.uri, mimeType: resource.mimeType, text: resource.read(deps) }],
