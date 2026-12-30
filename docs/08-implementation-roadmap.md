@@ -676,8 +676,21 @@ that view). `X_MCP_REQUIRE_APPROVAL=all` adds about 51 B per listed write tool (
 `full` with the DM cells), which is outside the gate's default worst case. Not yet tried in a real
 Claude Code session (H3).
 
+**Opt-in tool packages shipped 2026-12-30 (queue Q84):** the owner accepted
+[decisions/0005](decisions/0005-surface-growth-past-49-tools.md) option (a) on 2026-12-30.
+`src/core/packages.ts` splits the surface into the twelve standard packages, always registered,
+and opt-in packages, registered only when the new `X_MCP_PACKAGES` names them (`all` or names).
+The setting only adds; a standard package name stops the start (Q-2). A call to a tool of an off
+package is a typed `policy` refusal naming the package, with no unlock hint (Q-5, SEC-F10). The
+context gate measures `X_MCP_PACKAGES=all` against caps of its own, 120,000 B wire and 66,000 B
+model-visible, plus its own count baseline (Q-3). `x_api_request` is deferred, `GET` only if ever
+built (Q-4). "Full surface" in the 1.0 checklist now means "the default set is listed, everything
+catalogued is buildable". `doctor` prints the enabled packages; docs:gen builds with `all` and
+marks each package standard or opt-in. Cases: docs/07 §43 (PKG-1..4). No opt-in package ships
+yet: `tools/list` +0 B on both caps.
+
 **Surface growth past 49 tools — design proposed 2026-12-27 (queue Q52):**
-[decisions/0005](decisions/0005-surface-growth-past-49-tools.md). Proposed, awaiting owner. It
+[decisions/0005](decisions/0005-surface-growth-past-49-tools.md). Accepted 2026-12-30, built as Q84 (above). It
 measures three ways on: packages off by default (`X_MCP_PACKAGES`, 0 B on the default payload),
 one governed `GET`-only passthrough tool built from X's OpenAPI document (about 1.3 kB wire and
 1.1 kB model-visible, but a per-call policy cell, price and bucket, a frozen-contract change), and
@@ -786,7 +799,7 @@ Order: the Q33 fixes should reach the commit that is tagged 0.9.0.
 | npm trusted publisher, then the `v0.9.0` tag | 0.9.0 on npm and the registry; the `.mcpb` bundle on a release for the first time |
 | H2 live session with the one-off probes (docs/14 §7, Q32, Q51), then H3 in Claude Code (interactive), Claude Desktop (`.mcpb`) and one of VS Code or Cursor | Recorded fixtures, the billing fixture, the request names of DRIFT-7, write confirmation and sign-in seen in a client; then H4 can start |
 | [decisions/0003](decisions/0003-streamable-http-transport.md) (HTTP transport): accept the recommendation to defer, or name a use case | Closes the open record |
-| [decisions/0005](decisions/0005-surface-growth-past-49-tools.md) (surface past 49 tools): packages off by default, a passthrough tool, or two more tools; its questions Q-1 to Q-5 | New packages without spending the default budget; the build is a separate queue item |
+| The `all` caps of the context gate (120,000 B wire, 66,000 B model-visible, Q84): set at 1.5 times the standard caps; confirm or name other figures | How much opt-in surface fits before the next deliberate decision |
 | Context budget: what to spend the 4,129 B on that are free after Q50 | A credit balance in `x_usage_get` (`GET /2/usage/credits`), or trends, whose cut in [decisions/0002](decisions/0002-remaining-catalogued-tools.md) rested on a WOEID table that `GET /2/trends/locations` now replaces |
 | Repository settings: Dependabot alerts and security updates; a ruleset for `v*` tags and against force-pushes on `main` | Advisories for development dependencies; a publish can start only from an owner's tag |
 | Housekeeping: GitHub milestones for Phases 1 and 2 are still open; stale branches of closed pull requests | — |
