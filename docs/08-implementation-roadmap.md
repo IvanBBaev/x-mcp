@@ -660,6 +660,22 @@ the installed SDK 2.6.0 (`SkillsExtension`, `SkillsClient`). Not yet tried in a 
 whether Claude Code shows a plugin skill and the same skill over MCP twice is open. `tools/list`
 +0 B, no new setting or dependency.
 
+**Client `_meta` hints for Claude Code shipped 2026-12-30 (queue Q76):** `src/core/clienthints.ts`
+adds three tool `_meta` keys to `tools/list`. `anthropic/maxResultSizeChars: 100000` goes on the
+eight post-page reads, whose full 100-post page passes Claude Code's default 50,000 characters, so
+the page stays in the conversation instead of a file. `anthropic/alwaysLoad: true` goes on
+`x_auth_status`, the first call the server instructions ask for, so it loads upfront under tool
+search. `anthropic/requiresUserInteraction: true` is opt-in through the new `X_MCP_REQUIRE_APPROVAL`
+(`all` or write cells) and goes only on the listed, allowed tools of those cells; Claude Code then
+prompts on every call, in every permission mode. These are hints only and other clients ignore
+them. Cases: docs/07 §42 (HINT-1..5). Source, read 2026-12-30:
+<https://code.claude.com/docs/en/mcp> ("Require approval for a specific tool", "Raise the limit
+for a specific tool": hard ceiling 500,000; "Mark a tool to load upfront or stay deferred").
+`tools/list` +422 B on the wire (76,597 → 77,019 B), model-visible +0 B (`_meta` is not part of
+that view). `X_MCP_REQUIRE_APPROVAL=all` adds about 51 B per listed write tool (+1,071 B under
+`full` with the DM cells), which is outside the gate's default worst case. Not yet tried in a real
+Claude Code session (H3).
+
 **Surface growth past 49 tools — design proposed 2026-12-27 (queue Q52):**
 [decisions/0005](decisions/0005-surface-growth-past-49-tools.md). Proposed, awaiting owner. It
 measures three ways on: packages off by default (`X_MCP_PACKAGES`, 0 B on the default payload),
