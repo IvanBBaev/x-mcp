@@ -67,6 +67,7 @@ import { createDemoLedgerStore, createDemoWriteCountStore } from '../demo/stores
 import { createDemoTransport } from '../demo/transport.js';
 import { archiveTools } from '../tools/archive.js';
 import { createAuthTools } from '../tools/auth.js';
+import { communitiesTools } from '../tools/communities.js';
 import { gateByAvailability } from '../tools/availability.js';
 import { gateByPackage } from '../core/packages.js';
 import type { ToolPackage } from '../core/packages.js';
@@ -171,6 +172,10 @@ const TOOL_BUCKETS: Readonly<Record<string, string | null>> = {
   // gets its own bucket that learns from the response headers.
   x_article_draft_create: 'articles-draft',
   x_article_publish: 'articles-publish',
+  // Q88 communities (opt-in package): lookup and search are separate X rate-limit families
+  // (300 / 15 min per app and per user each, docs.x.com rate-limits page, 2026-12-30).
+  x_community_search: 'communities-search',
+  x_community_get: 'communities-lookup',
 };
 
 /** Test seams: override any port; production passes nothing and gets the real adapters. */
@@ -599,6 +604,8 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
         ...(writeRate !== undefined ? { writeRate } : {}),
       }),
     },
+    // Opt-in packages (registered only when X_MCP_PACKAGES names them).
+    { name: 'communities', tools: communitiesTools },
   ];
   const tools = packages.flatMap((pkg) => pkg.tools);
   for (const tool of tools) {

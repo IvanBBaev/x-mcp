@@ -1,11 +1,15 @@
 # 03 — Tool catalog
 
-**49 tools in 12 packages** (the frozen tool-name contract other tasks build against).
+**51 tools in 13 packages** (the frozen tool-name contract other tasks build against): 49 in the
+twelve standard packages, which are always registered, and 2 in the opt-in `communities` package,
+registered only when `X_MCP_PACKAGES` names it ([ADR 0005](decisions/0005-surface-growth-past-49-tools.md),
+docs/10 §6.7).
 
-- **All 49 are unconditional** — always registered once their phase has shipped. The one
+- **All 51 are unconditional** — always registered once their phase has shipped (an opt-in
+  package's tools once the operator turns the package on). The one
   conditional entry, `x_usage_get`, was resolved **GO on 2026-07-31** (WP-3.11 / T-317)
   on the T-010 fact-check in docs/01 §3.5; it now ships as a normal Phase-3 tool.
-- Phase 3 has shipped, so a **default deployment registers all 49**. A deployment held
+- Phase 3 has shipped, so a **default deployment registers all 49 standard tools**. A deployment held
   at Phase 1+2 registers **14** (6 Phase-1 reads + 8 Phase-2 auth/write tools);
   `X_MCP_AVAILABILITY` gates nothing further, because no shipped tool is `pilot`,
   `premium-user`, or `enterprise`.
@@ -13,9 +17,10 @@
 > Count reconciliation (T-019, closed 2026-08-09 by [decisions/0002](decisions/0002-remaining-catalogued-tools.md)):
 > the reviews and roadmap once quoted "~46 full / ~28 typical" against a 50-row design
 > catalogue. That catalogue was a *design* surface; the shipped surface is
-> **49 / 49 / ~14** (rows / unconditional / registered at Phase 1+2). The three bookmark-folder
+> **51 / 51 / ~14** (rows / unconditional / registered at Phase 1+2; 49 of the rows are standard). The three bookmark-folder
 > tools (Q10, 2026-11-20) are the first post-catalogue additions; the two news reads (Q11,
-> 2026-11-20) the second; the two Article writes (Q12, 2026-11-20) the third. The nine rows
+> 2026-11-20) the second; the two Article writes (Q12, 2026-11-20) the third; the two
+> Communities reads (Q88, 2026-12-30), the first opt-in package, the fourth. The nine rows
 > that never became tools were cut, not deferred — see
 > [Deliberate omissions](#deliberate-omissions).
 > **Availability note:** full-archive search/counts are `app+user` and profile search is
@@ -31,7 +36,7 @@
 
 ### Registered surface
 
-**49 of the 49 catalogued tools are registered today**, in 12 registry packages
+**51 of the 51 catalogued tools are registered today**, in 13 registry packages
 (`src/tools/<package>.ts`). Per-tool detail — titles, input fields, scopes, MCP hints — is
 in the generated [`reference/tools.md`](reference/tools.md).
 
@@ -49,8 +54,13 @@ in the generated [`reference/tools.md`](reference/tools.md).
 | `dm` | 4 | `x_dm_events_list`, `x_dm_conversation_events_list`, `x_dm_participant_events_list`, `x_dm_send` |
 | `archive` | 2 | `x_search_archive`, `x_post_counts_archive` |
 | `usage` | 1 | `x_usage_get` |
+| `communities` *(opt-in)* | 2 | `x_community_search`, `x_community_get` |
 
-Callable tools per `X_MCP_POLICY` preset (denied tools stay registered and refuse the call):
+An *(opt-in)* package is registered only when `X_MCP_PACKAGES` names it; the standard set is
+49 tools in 12 packages.
+
+Callable tools per `X_MCP_POLICY` preset over the standard packages (denied tools stay
+registered and refuse the call):
 
 | `read-only` | `engage` | `publish` | `manage` | `full` | `full` + DM allow |
 |--:|--:|--:|--:|--:|--:|
@@ -292,6 +302,19 @@ Split into two tools (corner case MEDIA-3); `alt_text` is folded into upload (fo
 |---|---|---|---|---|---|
 | `x_media_upload` | write:content | user-only | w:action | P3 | X (Twitter): upload image/GIF/video from a local file path via the dedicated v2 chunked path (`POST /2/media/upload` INIT→APPEND→FINALIZE; platform review FINDING-6). Optional `alt_text` (accessibility). Optional `media_category` overrides the category derived from the sniffed type; `dm_image` / `dm_gif` / `dm_video` upload media for `x_dm_send` (MEDIA-8, Q21). A category the file cannot be sent as is refused locally (MEDIA-9). The local size cap is the one of the category sent: image 5 MiB, GIF 15 MiB, video 512 MiB, Post and DM alike. Returns `{media_id, processing_state}` for `x_post_create` or `x_dm_send` |
 | `x_media_status` | read:content | user-only | local | P3 | X (Twitter): poll async media processing STATUS by `media_id` until `succeeded`/`failed` (for video/large uploads) |
+
+## communities — Communities *(opt-in package)*
+
+Off unless `X_MCP_PACKAGES` names `communities` (or says `all`); off, the tools are not listed and
+a call is refused as not enabled (docs/07 PKG-3). Contract: X's OpenAPI 2.175 and the docs.x.com
+Communities pages, fetched 2026-12-30 (docs/07 §44 COMM). Both tools bill "Community: Read",
+$0.005 per community returned, the same rate as a list read, so their cost class is `r:list`
+(COMM-4). Posting into a community (`community_id` on `x_post_create`) is not part of this package.
+
+| Tool | Class | Availability | Cost | Phase | What it does |
+|---|---|---|---|---|---|
+| `x_community_search` | read:content | user-only | r:list | P3 | X (Twitter): search Communities by keyword — `{query}` (1–4096 characters), `max_results` 10–100 (X's default 10), `page_token`. Compact `{id, url, name, description, member_count, access, join_policy, created_at}` items; text sanitized and marked untrusted. X's spec lists only user-token security for this endpoint, so under an app-only bearer the call is refused locally before any charge (COMM-5) |
+| `x_community_get` | read:content | app+user | r:list | P3 | X (Twitter): one Community by `community` — an id (1–19 digits) or an `x.com/i/communities/<id>` URL, refused at validation otherwise (COMM-2). Same compact shape, plus `is_private` when X sends it (COMM-6); a data-less `200` is a typed `not-found` (COMM-3). Billed as one community |
 
 ## Deliberate omissions
 

@@ -13,6 +13,7 @@ import { test } from 'node:test';
 
 import * as archive from '../src/api/endpoints/archive.js';
 import * as auth from '../src/api/endpoints/auth.js';
+import * as communities from '../src/api/endpoints/communities.js';
 import * as dm from '../src/api/endpoints/dm.js';
 import * as engagement from '../src/api/endpoints/engagement.js';
 import * as graph from '../src/api/endpoints/graph.js';
@@ -31,6 +32,7 @@ import type { RequestDeclaration, Schema } from './helpers/schema.js';
 const MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   archive,
   auth,
+  communities,
   dm,
   engagement,
   graph,
@@ -279,6 +281,12 @@ const CALLS: Readonly<Record<string, readonly Call[]>> = {
     (http) => search.searchNews(http, { query: 'x', maxResults: 50, maxAgeHours: 24 }),
   ],
   'search.getNews': [(http) => search.getNews(http, POST)],
+  'communities.searchCommunities': [
+    (http) => communities.searchCommunities(http, { query: 'x' }),
+    (http) =>
+      communities.searchCommunities(http, { query: 'x', maxResults: 50, nextToken: PAGE_CURSOR }),
+  ],
+  'communities.getCommunity': [(http) => communities.getCommunity(http, POST)],
   'timelines.homeTimeline': [
     (http) => timelines.homeTimeline(http, { userId: USER }),
     (http) =>

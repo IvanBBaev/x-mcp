@@ -884,7 +884,13 @@ ship in **opt-in packages**, which are off until you name them
 ```
 
 - **Values:** `all` (every opt-in package), or comma-separated opt-in package names. Unset means
-  the standard packages only. **No opt-in package ships yet**, so today `all` adds nothing.
+  the standard packages only.
+- **Opt-in packages today:**
+
+  | Package | Tools | Needs |
+  |---|---|---|
+  | `communities` | `x_community_search` (search Communities by keyword), `x_community_get` (one Community by id or URL) | Search needs `oauth2` user context; under `app-only` it is refused before any charge. Both bill $0.005 per community returned. |
+
 - **It only adds.** A standard package name does not narrow the surface: it stops the start, as
   an unknown name, an empty list or `all` mixed with names do. To shrink what the model sees,
   use a policy preset with `X_MCP_HIDE_DENIED=1` (§6.5).

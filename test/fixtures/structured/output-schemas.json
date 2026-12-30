@@ -402,6 +402,126 @@
         }
       }
     },
+    "x_community_get": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/compact_community"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": ["data"],
+      "$defs": {
+        "compact_community": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "member_count": {
+              "type": "number"
+            },
+            "access": {
+              "type": "string"
+            },
+            "join_policy": {
+              "type": "string"
+            },
+            "is_private": {
+              "type": "boolean"
+            },
+            "created_at": {
+              "type": "string"
+            }
+          },
+          "required": ["id"]
+        }
+      }
+    },
+    "x_community_search": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/compact_community"
+                  }
+                },
+                "result_count": {
+                  "type": "number"
+                },
+                "next_token": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": ["items", "result_count"]
+            },
+            {
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": ["data"],
+      "$defs": {
+        "compact_community": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "member_count": {
+              "type": "number"
+            },
+            "access": {
+              "type": "string"
+            },
+            "join_policy": {
+              "type": "string"
+            },
+            "is_private": {
+              "type": "boolean"
+            },
+            "created_at": {
+              "type": "string"
+            }
+          },
+          "required": ["id"]
+        }
+      }
+    },
     "x_dm_conversation_events_list": {
       "type": "object",
       "properties": {

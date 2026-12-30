@@ -642,6 +642,27 @@ const COMPACT_NEWS: SchemaNode = {
 
 const NEWS_DEFS: Readonly<Record<string, SchemaNode>> = { compact_news: COMPACT_NEWS };
 
+/** One compact Community (Q88, tools/communities `CompactCommunity`); only `id` is guaranteed. */
+const COMPACT_COMMUNITY: SchemaNode = {
+  type: 'object',
+  properties: {
+    id: STR,
+    url: STR,
+    name: STR,
+    description: STR,
+    member_count: NUM,
+    access: STR,
+    join_policy: STR,
+    is_private: BOOL,
+    created_at: STR,
+  },
+  required: ['id'],
+};
+
+const COMMUNITY_DEFS: Readonly<Record<string, SchemaNode>> = {
+  compact_community: COMPACT_COMMUNITY,
+};
+
 /** A page of compact lists or the raw envelope — `x_lists_owned`. */
 const LIST_PAGE_OR_RAW = compactOrRaw(pageOf({ $ref: '#/$defs/compact_list' }));
 
@@ -745,6 +766,12 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, OutputSchema>> = deepF
     properties: { article_id: STR, post_id: STR, url: STR },
     required: ['article_id', 'post_id', 'url'],
   }),
+  // Opt-in communities package (Q88): a page of communities, and one community by id.
+  x_community_search: envelope(
+    compactOrRaw(pageOf({ $ref: '#/$defs/compact_community' })),
+    COMMUNITY_DEFS,
+  ),
+  x_community_get: envelope(compactOrRaw({ $ref: '#/$defs/compact_community' }), COMMUNITY_DEFS),
 });
 
 /** The static `outputSchema` for one tool, or `undefined` for an unknown name. */

@@ -41,6 +41,7 @@ import {
   renderStructuredResult,
   toolOutputSchema,
 } from '../../src/mcp/structured.js';
+import { renderCommunity } from '../../src/tools/communities.js';
 import type { UsageReport } from '../../src/tools/usage.js';
 
 import { composeServer } from '../helpers/compose.js';
@@ -53,10 +54,15 @@ const META_WARN: ResultMeta = { ...META, budget_warning: 'session credit 90% con
 // --- The SERVED contract (Q09) -----------------------------------------------------
 // `meta` is not declared in any outputSchema (review 13 c1); conformance of a result that
 // carries it rests on the open schema root. Prove that against what tools/list really
-// serves, with the validator SDK clients run on every structured result.
+// serves, with the validator SDK clients run on every structured result. Every opt-in package
+// is on (Q84), so the opt-in tools are served and checked too.
 
 async function servedOutputSchemas(): Promise<ReadonlyMap<string, Record<string, unknown>>> {
-  const config = parseConfig({ X_MCP_AUTH_MODE: 'app-only', X_MCP_BEARER_TOKEN: 'AAAA' });
+  const config = parseConfig({
+    X_MCP_AUTH_MODE: 'app-only',
+    X_MCP_BEARER_TOKEN: 'AAAA',
+    X_MCP_PACKAGES: 'all',
+  });
   const composition = composeServer(config);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'structured-test', version: '0.0.0' });
@@ -223,11 +229,13 @@ test('REND-11: budget_warning in meta flows through the shared payload unchanged
 // --- Coverage: every registered tool advertises a schema (fail-at-startup) --------
 
 test('REND-11/T-310: every tool the real composition registers has an outputSchema', () => {
-  const config = parseConfig({ X_MCP_AUTH_MODE: 'app-only', X_MCP_BEARER_TOKEN: 'AAAA' });
-  const names = composeServer(config)
+  const base = { X_MCP_AUTH_MODE: 'app-only', X_MCP_BEARER_TOKEN: 'AAAA' };
+  const standard = composeServer(parseConfig(base)).registry.listForMcp();
+  assert.equal(standard.length, 49, 'the standard packages register 49 tools');
+  const names = composeServer(parseConfig({ ...base, X_MCP_PACKAGES: 'all' }))
     .registry.listForMcp()
     .map((tool) => tool.name);
-  assert.equal(names.length, 49, 'the Phase-1/2/3/4 catalog registers 49 tools');
+  assert.equal(names.length, 51, 'every package, opt-in ones included, registers 51 tools');
   assertOutputSchemaCoverage(names); // must not throw
   for (const name of names) {
     const schema = toolOutputSchema(name);
@@ -774,6 +782,30 @@ test('REND-11/Q11: news pages, single stories and their raw envelopes conform', 
   assertConforms('x_news_get', loadFixture<object>('search/news-get.json'));
 });
 
+// --- Q88: communities (docs/07 §44 COMM) ---------------------------------------------
+
+test('REND-11/Q88: community pages, single communities and their raw envelopes conform', () => {
+  const community = renderCommunity({
+    id: '1497665467432206336',
+    name: 'Open Source Builders',
+    member_count: 48211,
+    access: 'Public',
+    join_policy: 'Open',
+    is_private: false,
+    created_at: '2022-02-26T20:31:07.000Z',
+  });
+  assertConforms(
+    'x_community_search',
+    buildPage([community], { untrusted: true, nextToken: 'next-page' }),
+  );
+  assertConforms('x_community_search', buildPage([], { untrusted: true }));
+  assertConforms('x_community_search', loadFixture<object>('communities/search-page.json'));
+  // A drifted record (DRIFT-1) keeps only its id.
+  assertConforms('x_community_get', renderCommunity({}));
+  assertConforms('x_community_get', community);
+  assertConforms('x_community_get', loadFixture<object>('communities/get.json'));
+});
+
 // --- Q12: articles (docs/07 §19 ART) -------------------------------------------------
 
 test('REND-11/Q12: article draft and publish results conform', () => {
@@ -798,7 +830,7 @@ test('REND-11/Q12: article draft and publish results conform', () => {
 // serves must have gone through `assertConforms` above at least once.
 
 test('Q09/REND-11: real structuredContent with meta conforms to EVERY served outputSchema', () => {
-  assert.equal(SERVED.size, 49);
+  assert.equal(SERVED.size, 51);
   const unchecked = [...SERVED.keys()].filter((name) => !VALIDATED_WITH_META.has(name)).sort();
   assert.deepEqual(unchecked, [], 'tools with no real-render conformance check');
 });

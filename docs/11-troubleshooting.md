@@ -282,7 +282,8 @@ Three different mechanisms, in order of likelihood:
    (1) or (2), not this.
 4. **Opt-in packages.** A tool of an opt-in package is registered only when `X_MCP_PACKAGES`
    names its package (or says `all`). Off, it is absent from the listing, and a call to it
-   returns `kind: "policy"` saying its package is not enabled. No opt-in package ships yet.
+   returns `kind: "policy"` saying its package is not enabled. The opt-in packages are listed in
+   docs/10 §6.7 (today: `communities`).
 
 Distinguishing the two failure modes at call time: a **policy** denial returns
 `kind: "policy"` naming the blocked cell; an absent tool returns a typed `validation`

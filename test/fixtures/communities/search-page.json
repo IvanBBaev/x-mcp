@@ -1,0 +1,22 @@
+{
+  "_provenance": "Synthetic: hand-written to the OpenAPI 2.175 200 response schema for GET /2/communities/search (searchCommunities, SearchCommunitiesResponse; fetched 2026-12-30) with every community.fields value the spec enumerates. The `access` and `join_policy` values are guesses: the spec types both as plain strings with no enum. Fictional communities, NOT a live capture (pending the H2 live fixture capture). Authored 2026-12-30. Exercises: x_community_search.",
+  "data": [
+    {
+      "id": "1497665467432206336",
+      "name": "Open Source Builders",
+      "description": "A place for people who build and maintain open-source software.",
+      "created_at": "2022-02-26T20:31:07.000Z",
+      "member_count": 48211,
+      "access": "Public",
+      "join_policy": "Open"
+    },
+    {
+      "id": "1497665467432206337",
+      "name": "Rust Learners",
+      "member_count": 912
+    }
+  ],
+  "meta": {
+    "next_token": "7140dibdnow9c7btw4b0r3wq1uq3z1lmzjvmfl9ylgdew"
+  }
+}

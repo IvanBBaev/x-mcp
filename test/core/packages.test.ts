@@ -1,6 +1,7 @@
 // PKG-* — tool packages off by default (queue Q84, ADR 0005, docs/07 §43). The parser and the
 // partition are pure; the refusal is the registry's; the composed server proves the standard
-// surface does not move. No opt-in package ships yet, so the opt-in cases inject a catalog.
+// surface does not move. The parser and partition cases inject a catalog; the shipped one
+// holds `communities` (Q88, test/tools/communities.test.ts).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,12 +76,12 @@ test('PKG-1: the parser takes all or opt-in names and refuses standard and unkno
   assert.deepEqual(parsePackages('trends', optIn), {
     error: 'X_MCP_PACKAGES entry "trends" is not "all" or an opt-in package (communities, spaces)',
   });
-  // Today's catalog: nothing to add yet, and the error says so.
-  assert.deepEqual(OPT_IN_PACKAGES, []);
-  assert.deepEqual(parsePackages('all'), { packages: [] });
+  // The shipped catalog, and the error lists it.
+  assert.deepEqual(OPT_IN_PACKAGES, ['communities']);
+  assert.deepEqual(parsePackages('all'), { packages: ['communities'] });
   assert.match(
     (parsePackages('spaces') as { error: string }).error,
-    /not "all" or an opt-in package \(none yet\)/,
+    /not "all" or an opt-in package \(communities\)/,
   );
 });
 
@@ -89,8 +90,9 @@ test('PKG-1: X_MCP_PACKAGES is off when blank, takes all, and a bad value stops 
     assert.equal(Object.hasOwn(parseConfig(env), 'packages'), false);
   }
   const all = parseConfig({ X_MCP_PACKAGES: ' all ' });
-  assert.deepEqual(all.packages, []);
+  assert.deepEqual(all.packages, ['communities']);
   assert.deepEqual(all.warnings, []);
+  assert.deepEqual(parseConfig({ X_MCP_PACKAGES: 'communities' }).packages, ['communities']);
   assertFatal(() => parseConfig({ X_MCP_PACKAGES: ',' }), /X_MCP_PACKAGES has no entries/);
   // It only adds: a standard package is not a way to narrow the surface (ADR 0005 Q-2).
   for (const name of STANDARD_PACKAGES) {
@@ -100,8 +102,8 @@ test('PKG-1: X_MCP_PACKAGES is off when blank, takes all, and a bad value stops 
     );
   }
   assertFatal(
-    () => parseConfig({ X_MCP_PACKAGES: 'communities' }),
-    /X_MCP_PACKAGES entry "communities" is not "all" or an opt-in package/,
+    () => parseConfig({ X_MCP_PACKAGES: 'spaces' }),
+    /X_MCP_PACKAGES entry "spaces" is not "all" or an opt-in package/,
   );
 });
 
@@ -162,7 +164,7 @@ test('PKG-3: a call to a tool of an off package is refused as not enabled, with 
   assert.match(unknown.message, /Unknown tool "x_nope"/);
 });
 
-test('PKG-4: the composed server registers the standard packages, and all adds nothing yet', async () => {
+test('PKG-4: the composed server registers the standard packages, and all adds only the opt-in ones', async () => {
   const listed = async (env: Record<string, string>): Promise<string[]> => {
     const mock = mockHttp();
     const composition = composeServer(parseConfig({ ...APP_ONLY, ...env }), {
@@ -191,5 +193,10 @@ test('PKG-4: the composed server registers the standard packages, and all adds n
   const standard = await listed({});
   assert.equal(standard.length, 49);
   assert.ok(postsTools.every((tool) => standard.includes(tool.name)));
-  assert.deepEqual(await listed({ X_MCP_PACKAGES: 'all' }), standard);
+  // The standard listing does not move: `all` appends the opt-in tools after it.
+  assert.deepEqual(await listed({ X_MCP_PACKAGES: 'all' }), [
+    ...standard,
+    'x_community_search',
+    'x_community_get',
+  ]);
 });

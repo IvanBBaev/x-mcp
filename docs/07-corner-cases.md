@@ -2395,9 +2395,9 @@ the DM cells: +1,071 B). It is not part of the context gate's measured worst cas
 
 `[Q84]` = the Q84 item. The mechanism of [ADR 0005](decisions/0005-surface-growth-past-49-tools.md)
 option (a), accepted 2026-12-30 (`src/core/packages.ts`). The twelve standard packages are always
-registered; an opt-in package is registered only when `X_MCP_PACKAGES` names it. No opt-in package
-ships yet, so the cases below run against an injected catalog where they need one. `tools/list`
-+0 B on both caps: the standard listing does not change.
+registered; an opt-in package is registered only when `X_MCP_PACKAGES` names it. The parser and
+partition cases run against an injected catalog; the first shipped opt-in package is
+`communities` (§44). `tools/list` +0 B on both caps: the standard listing does not change.
 
 - **PKG-1 — `X_MCP_PACKAGES` parses or stops the start** `P1` `[Q84]`
   Blank means none. `all` means every opt-in package. Otherwise the value is comma-separated
@@ -2419,10 +2419,61 @@ ships yet, so the cases below run against an injected catalog where they need on
   SEC-F10). Any other unknown name keeps `Unknown tool "<name>".`
 
 - **PKG-4 — The standard surface does not move** `P1` `[Q84]`
-  The composed server lists the same 49 tools with the setting unset and with `all`, until the
-  first opt-in package lands. The context gate measures the standard set against the 80,000 B /
+  The composed server lists the same 49 standard tools, in the same order, with the setting unset
+  and with `all`; `all` only appends the opt-in packages' tools after them. The context gate measures the standard set against the 80,000 B /
   44,000 B caps and the tool-count baseline, and `all` against its own caps and baseline
   (`scripts/context-gate.mjs`).
 
-Not covered: a real opt-in package (Q88–Q91 add the first ones, each with its own composed-server
-test). `x_api_request` (ADR 0005 option (b)) is deferred and not built.
+Not covered here: each opt-in package has its own composed-server test (§44 COMM-1).
+`x_api_request` (ADR 0005 option (b)) is deferred and not built.
+
+## 44. COMM — Communities *(Q88, Phase 4, opt-in package)*
+
+`[Q88]` = the Q88 item. The first opt-in package (§43, ADR 0005): `x_community_search` and
+`x_community_get` (`src/tools/communities.ts`). Contract: X's OpenAPI 2.175 (`searchCommunities`,
+`getCommunitiesById`), the docs.x.com Communities lookup and search introductions, the pricing
+page and the rate-limits page, all fetched 2026-12-30. No live call was made; both fixtures are
+hand-written, pending the H2 live capture. `tools/list` +0 B on the standard set; with
+`X_MCP_PACKAGES=all` +2,453 B wire and +1,210 B model-visible, 51 tools.
+
+- **COMM-1 — Off unless named** `P1` `[Q88]`
+  With `X_MCP_PACKAGES` unset the server lists the 49 standard tools and a call to a communities
+  tool is the PKG-3 `policy` refusal naming the package. With `communities` or `all` both tools
+  are listed after the standard ones. Both are `read:content` reads, so `read-only` allows them.
+
+- **COMM-2 — Locally-invalid input is refused before any charge** `P3` `[Q88]`
+  An empty or over-4,096-character `query`, a non-integer `max_results`, an unknown key, and a
+  `community` that is not a 1-19 digit id or an `x.com/i/communities/<id>` URL (`twitter.com`,
+  `www.`, `mobile.` accepted; a list URL or another host is not) fail in the zod schema: the
+  budget is never checked and no request is sent. `max_results` is clamped into 10-100 with a
+  note (PAGE-3); `raw: true` caps the wire at 25 (REND-10).
+
+- **COMM-3 — Community text is untrusted; a missing community is typed** `P3` `[Q88]`
+  `name`, `description`, `access` and `join_policy` are sanitized and capped per field, and every
+  non-empty result carries the untrusted-content note (REND-6). The spec marks no field
+  required: a field that is absent, of the wrong type or not finite is omitted, and `url` is
+  built from the id only when the id is 1-19 digits (DRIFT-1). A `200` on
+  `GET /2/communities/{id}` that carries only `errors[]` is a typed `not-found` (REND-2).
+
+- **COMM-4 — Billed per community at the list-read rate** `P3` `[Q88]`
+  The pricing page bills "Community: Read" at $0.005 per resource, the rate of `r:list`. Search
+  reserves a full page (default 10, the spec's default) and bills the communities returned; an
+  empty page is free. Lookup bills one.
+
+- **COMM-5 — Search needs a user token** `P3` `[Q88]`
+  The spec lists only `OAuth2UserToken` and `UserToken` security for `GET /2/communities/search`,
+  and a bearer as well for `GET /2/communities/{id}`. Search is therefore `user-only`: under an
+  app-only bearer it is the AUTH-17 `auth` refusal, before the charge and with no request; lookup
+  is `app+user`. Open point for H2: the docs' search example sends a bearer, and the rate-limits
+  page gives search a per-app limit, so X may accept an app-only bearer after all.
+
+- **COMM-6 — `is_private` is read, never asked for** `P3` `[Q88]`
+  The docs' lookup introduction lists an `is_private` response field that the spec's
+  `community.fields` enum lacks. Requests ask for every enumerated field and nothing else
+  (DRIFT-7); a boolean `is_private` in a response is kept in the compact shape. The values of
+  `access` and `join_policy` are not enumerated anywhere: they pass through as sanitized text.
+
+Not covered: real responses (H2), the cursor parameter (`next_token` is sent; the spec also
+lists `pagination_token`), demo mode (it has no canned communities, so a call there is the demo's
+"not available in demo mode" refusal), and posting into a community (`community_id` on
+`x_post_create`, catalogue X4).

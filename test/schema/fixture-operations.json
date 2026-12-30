@@ -7,6 +7,8 @@
   "bookmarks/folder-create.json": "POST /2/users/{id}/bookmarks/folders",
   "bookmarks/folder-posts.json": "GET /2/users/{id}/bookmarks/folders/{folder_id}",
   "bookmarks/folders.json": "GET /2/users/{id}/bookmarks/folders",
+  "communities/get.json": "GET /2/communities/{id}",
+  "communities/search-page.json": "GET /2/communities/search",
   "dm/events-empty.json": "GET /2/dm_events",
   "dm/events-page.json": "GET /2/dm_events",
   "dm/send-created.json": "POST /2/dm_conversations/with/{participant_id}/messages",

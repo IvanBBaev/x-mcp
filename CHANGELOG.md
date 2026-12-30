@@ -10,6 +10,15 @@ development chronology lives in `WORKLOG.md`.
 
 ### Added
 
+- The first opt-in tool package, `communities` (`X_MCP_PACKAGES=communities` or `all`):
+  `x_community_search` searches Communities by keyword, with paging; `x_community_get` reads one
+  Community by id or `x.com/i/communities/<id>` URL. Both return a compact, sanitized
+  `{id, url, name, description, member_count, access, join_policy, created_at}` and bill $0.005
+  per community returned. Search needs user context: under an app-only bearer it is refused
+  before any charge. `tools/list` +0 B on the standard set; +2,453 B wire and +1,210 B
+  model-visible with `all` (51 tools). The generated docs count presets over the standard set and
+  mark opt-in packages.
+
 - Opt-in tool packages ([ADR 0005](docs/decisions/0005-surface-growth-past-49-tools.md),
   accepted 2026-12-30). The twelve standard packages are always registered; a new package can
   ship off by default and is registered only when the new `X_MCP_PACKAGES` names it (`all`, or

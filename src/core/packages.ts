@@ -36,11 +36,8 @@ export const STANDARD_PACKAGES: readonly string[] = Object.freeze([
   'usage',
 ]);
 
-/**
- * The opt-in packages, in registration order. Off unless `X_MCP_PACKAGES` names them. Empty
- * until the first opt-in package lands (queue Q88–Q91).
- */
-export const OPT_IN_PACKAGES: readonly string[] = Object.freeze([]);
+/** The opt-in packages, in registration order. Off unless `X_MCP_PACKAGES` names them. */
+export const OPT_IN_PACKAGES: readonly string[] = Object.freeze(['communities']);
 
 /** The keyword that turns every opt-in package on. */
 export const ALL_PACKAGES = 'all';

@@ -169,21 +169,9 @@ const looksLikeToolDef = (value) =>
  * ToolDef array, a bare ToolDef, or a `create*Tools(deps)` factory; factories are called with
  * a stub because a ToolDef is pure data and its handler is never invoked here.
  */
-async function derivePackages(toolNames) {
-  const modules = [
-    'auth',
-    'posts',
-    'users',
-    'search',
-    'engagement',
-    'timelines',
-    'graph',
-    'lists',
-    'media',
-    'dm',
-    'archive',
-    'usage',
-  ];
+async function derivePackages(toolNames, catalog) {
+  // Every package core/packages knows, standard and opt-in (Q84, Q88), in registration order.
+  const modules = [...catalog.STANDARD_PACKAGES, ...catalog.OPT_IN_PACKAGES];
   const stub = makeStub();
   const packageOf = new Map();
   const conflicts = [];
@@ -347,18 +335,25 @@ function schemaFields(schema, prefix = '', depth = 0) {
 
 async function loadSurface() {
   const build = await loadBuild();
-  const compose = (policy, allow) =>
-    build.compose.composeServer(
+  // `packages: false` composes the STANDARD set, which a server lists with `X_MCP_PACKAGES`
+  // unset: the preset and prose counts the README and the operator guide quote (Q88).
+  const compose = (policy, allow, packages = true) => {
+    const { X_MCP_PACKAGES, ...standardEnv } = BASE_ENV;
+    return build.compose.composeServer(
       build.config.parseConfig({
-        ...BASE_ENV,
+        ...(packages ? { ...standardEnv, X_MCP_PACKAGES } : standardEnv),
         X_MCP_POLICY: policy,
         ...(allow === undefined ? {} : { X_MCP_POLICY_ALLOW: allow }),
       }),
     );
+  };
 
   const { registry } = compose('full', DM_CELLS);
   const defs = registry.all();
-  const { packageOf, conflicts, unmapped } = await derivePackages(defs.map((def) => def.name));
+  const { packageOf, conflicts, unmapped } = await derivePackages(
+    defs.map((def) => def.name),
+    build.packages,
+  );
 
   const tools = defs.map((def) => ({
     name: def.name,
@@ -395,28 +390,35 @@ async function loadSurface() {
     entry.tools.push(tool);
   }
 
+  // Preset counts are those of the standard set: an opt-in package is off by default.
   const presets = [];
   for (const preset of build.policy.POLICY_PRESETS) {
-    const scoped = compose(preset).registry;
+    const scoped = compose(preset, undefined, false).registry;
     const list = scoped.listForMcp();
     const callable = list.filter((entry) => !entry.denied).length;
     presets.push({ name: preset, allow: null, callable, denied: scoped.size - callable });
   }
-  const withDm = registry.listForMcp().filter((entry) => !entry.denied).length;
+  const standardRegistry = compose('full', DM_CELLS, false).registry;
+  const withDm = standardRegistry.listForMcp().filter((entry) => !entry.denied).length;
   presets.push({
     name: 'full',
     allow: DM_CELLS,
     callable: withDm,
-    denied: registry.size - withDm,
+    denied: standardRegistry.size - withDm,
   });
 
   // The DM surface, derived from the cells rather than from tool names: `read:dm` /
   // `write:dm` are in no preset, so docs quote this count on its own (docs/10 §6.4).
-  const dmTools = defs.filter((def) => def.policy.endsWith(':dm')).length;
+  const dmTools = standardRegistry.all().filter((def) => def.policy.endsWith(':dm')).length;
 
   // The standard set, which a server lists with `X_MCP_PACKAGES` unset (server.json quotes it).
   const standard = packages.filter((entry) => !entry.optIn);
   const standardSize = standard.reduce((sum, entry) => sum + entry.tools.length, 0);
+  if (standardSize !== standardRegistry.size) {
+    conflicts.push(
+      `the standard packages hold ${standardSize} tools, a server without X_MCP_PACKAGES lists ${standardRegistry.size}`,
+    );
+  }
 
   return {
     tools,
@@ -505,8 +507,9 @@ function renderReference(surface) {
     '',
     '## Policy presets',
     '',
-    'Callable = tools whose policy cell the preset grants. Denied tools stay registered and',
-    'annotated; they refuse the call (POL-7). DM cells are in no preset, not even `full`.',
+    'Callable = tools whose policy cell the preset grants, counted over the standard packages',
+    '(an opt-in package adds its tools to the cells they are in). Denied tools stay registered',
+    'and annotated; they refuse the call (POL-7). DM cells are in no preset, not even `full`.',
     '',
     ...renderPresetTable(surface),
     '',
@@ -544,7 +547,8 @@ function renderReadmeRegion(surface) {
       const readOnly = tool.policy.startsWith('read:') ? '✅' : '';
       const user = tool.availability === 'user-only' ? '✅' : '';
       lines.push(
-        `| ${entry.name} | ${code(tool.name)} | ${tool.policy} | ${readOnly} | ${user} | ` +
+        `| ${entry.name}${entry.optIn ? ' (opt-in)' : ''} | ${code(tool.name)} | ${tool.policy} | ` +
+          `${readOnly} | ${user} | ` +
           `${cell(tool.summary)} |`,
       );
     }
@@ -584,11 +588,15 @@ function renderCatalogRegion(surface, catalog) {
     '|---|--:|---|',
     ...surface.packages.map(
       (entry) =>
-        `| ${code(entry.name)} | ${entry.tools.length} | ` +
+        `| ${code(entry.name)}${entry.optIn ? ' *(opt-in)*' : ''} | ${entry.tools.length} | ` +
         `${entry.tools.map((tool) => code(tool.name)).join(', ')} |`,
     ),
     '',
-    'Callable tools per `X_MCP_POLICY` preset (denied tools stay registered and refuse the call):',
+    'An *(opt-in)* package is registered only when `X_MCP_PACKAGES` names it; the standard set is',
+    `${surface.standard.size} tools in ${surface.standard.packages} packages.`,
+    '',
+    'Callable tools per `X_MCP_POLICY` preset over the standard packages (denied tools stay',
+    'registered and refuse the call):',
     '',
     `| ${presets.join(' | ')} |`,
     `|${presets.map(() => '--:').join('|')}|`,
@@ -730,7 +738,7 @@ function checkOperatorGuide(surface, guideText, findings) {
     guideText,
     /\|\s*Callable tools \(of (\d+)\)\s*\|/,
     'the §6.3 table header',
-    [[surface.size, 'the registered tool count']],
+    [[surface.standard.size, 'the standard tool count']],
   );
   checkPresetTable(findings, GUIDE, guideText, surface);
 
@@ -743,7 +751,7 @@ function checkOperatorGuide(surface, guideText, findings) {
     'the §6.4 DM note',
     [
       [surface.dmTools, 'the DM-cell tool count'],
-      [withDm?.callable ?? surface.size, 'full + DM allow callable'],
+      [withDm?.callable ?? surface.standard.size, 'full + DM allow callable'],
     ],
   );
 }
@@ -858,7 +866,8 @@ function checkSemantics(surface, catalog, catalogText, readme, findings) {
 
   // D5 — prose counts.
   const rowCount = [catalog.rows.length, 'the catalog row count'];
-  const toolCount = [surface.size, 'the registered tool count'];
+  // The README quotes what a default server lists: the standard set (Q88).
+  const toolCount = [surface.standard.size, 'the standard tool count'];
   const prose = stripRegion(catalogText);
   checkCounts(findings, CATALOG, prose, /\*\*(\d+) tools in (\d+) packages\*\*/, 'the header', [
     rowCount,
@@ -895,9 +904,12 @@ function checkSemantics(surface, catalog, catalogText, readme, findings) {
     toolCount,
   ]);
   for (const match of readmeText.matchAll(/\*\*(\d+) tools across (\d+) packages\*\*/g)) {
-    if (Number(match[1]) !== surface.size || Number(match[2]) !== surface.packages.length) {
+    if (
+      Number(match[1]) !== surface.standard.size ||
+      Number(match[2]) !== surface.standard.packages
+    ) {
       findings.push(
-        `${README}: stale count in "${match[0]}" — the registry has ${surface.size} tools in ${surface.packages.length} packages`,
+        `${README}: stale count in "${match[0]}" — the standard set has ${surface.standard.size} tools in ${surface.standard.packages} packages`,
       );
     }
   }

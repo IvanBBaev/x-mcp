@@ -2,6 +2,8 @@
   "archive.searchArchive": "GET /2/tweets/search/all",
   "archive.countsArchive": "GET /2/tweets/counts/all",
   "auth.getMe": "GET /2/users/me",
+  "communities.searchCommunities": "GET /2/communities/search",
+  "communities.getCommunity": "GET /2/communities/{id}",
   "dm.dmEventsList": "GET /2/dm_events",
   "dm.dmConversationEvents": "GET /2/dm_conversations/{id}/dm_events",
   "dm.dmParticipantEvents": "GET /2/dm_conversations/with/{participant_id}/dm_events",
