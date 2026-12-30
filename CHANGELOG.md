@@ -181,6 +181,8 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- The `x_media_upload` output schema now accepts direct message images, GIFs and
+  videos so validating clients can use their upload receipts with `x_dm_send`.
 - A missing upload receipt or a reply for a different media ID no longer
   reports a ready attachment. Check the original ID with `x_media_status`.
   Unusable initialization IDs stop the upload before its first segment.

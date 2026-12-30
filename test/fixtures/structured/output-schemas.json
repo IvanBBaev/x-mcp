@@ -1421,7 +1421,7 @@
             },
             "media_category": {
               "type": "string",
-              "enum": ["tweet_image", "tweet_gif", "tweet_video"]
+              "enum": ["tweet_image", "tweet_gif", "tweet_video", "dm_image", "dm_gif", "dm_video"]
             },
             "size_bytes": {
               "type": "number"

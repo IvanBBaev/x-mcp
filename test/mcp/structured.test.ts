@@ -519,6 +519,33 @@ test('REND-11: Wave-3 write confirmations conform to their schemas', () => {
   assertConforms('x_dm_send', { sent: true });
 });
 
+test('MEDIA-8: upload receipts accept post and direct message media but reject unsupported categories', () => {
+  const receipt = {
+    media_id: '7100',
+    processing_state: 'succeeded',
+    size_bytes: 12_345,
+    segments: 1,
+  };
+  for (const prefix of ['tweet', 'dm']) {
+    for (const [kind, media_type] of Object.entries({
+      image: 'image/png',
+      gif: 'image/gif',
+      video: 'video/mp4',
+    })) {
+      assertConforms('x_media_upload', {
+        ...receipt,
+        media_type,
+        media_category: prefix + '_' + kind,
+      });
+    }
+  }
+
+  const schema = SERVED.get('x_media_upload');
+  assert.ok(schema !== undefined);
+  const data = { ...receipt, media_type: 'video/mp4', media_category: 'amplify_video' };
+  assert.equal(AJV.getValidator(schema)({ data, meta: META }).valid, false);
+});
+
 test('REND-11/MEDIA-3: media upload and status result shapes conform', () => {
   assertConforms('x_media_upload', {
     media_id: '7100',

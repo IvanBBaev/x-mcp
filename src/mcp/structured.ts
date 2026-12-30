@@ -28,6 +28,7 @@
 
 import type { CallToolResult, Tool } from '@modelcontextprotocol/server';
 
+import { MEDIA_CATEGORIES } from '../api/endpoints/media.js';
 import type { ToolResult } from '../core/registry.js';
 
 /** The wire type tools/list advertises: a JSON Schema object (SDK passthrough shape). */
@@ -494,7 +495,7 @@ const MEDIA_UPLOAD_DATA: SchemaNode = {
     media_key: STR,
     processing_state: STR,
     media_type: STR,
-    media_category: { type: 'string', enum: ['tweet_image', 'tweet_gif', 'tweet_video'] },
+    media_category: { type: 'string', enum: [...MEDIA_CATEGORIES] },
     size_bytes: NUM,
     segments: NUM,
     expires_after_secs: NUM,
