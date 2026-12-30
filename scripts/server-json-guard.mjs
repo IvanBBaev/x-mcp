@@ -1,7 +1,7 @@
 // MCP-registry manifest guard (WP-0.8, the 1.0 acceptance checklist in docs/08 §9).
 // Companion to scripts/docs-gen.mjs, scripts/context-gate.mjs and scripts/coverage-guard.mjs
-// — same house style: Node stdlib only, `process.stdout.write` for output, a non-zero exit on
-// a real finding.
+// — Node stdlib for the checkout check, `process.stdout.write` for output, a non-zero exit
+// on a real finding. Only --installed needs the checkout's TypeScript parser.
 //
 //   node scripts/server-json-guard.mjs
 //   node scripts/server-json-guard.mjs --installed /path/to/node_modules/x-mcp-ai
@@ -64,6 +64,7 @@
 
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import process from 'node:process';
 import { URL } from 'node:url';
@@ -112,18 +113,79 @@ function serverVersion() {
   return /^export const SERVER_VERSION = '([^']+)';$/m.exec(readRepoFile(SERVER))?.[1];
 }
 
-// The optional package directory may be outside the checkout. Read just the
-// metadata and the compiled version declaration. Never load the installed code.
-function readInstalled(directory, relative) {
-  const file = join(directory, relative);
-  if (!fs.statSync(file).isFile()) throw new Error('Expected a regular file');
-  return fs.readFileSync(file, 'utf8');
+// Use fixed package-relative paths. Never load the installed code or follow
+// an entry-point path supplied by installed metadata.
+const LAUNCHER = 'bin/x-mcp-ai.cjs';
+const ENTRY_POINT = 'build/src/index.js';
+
+// The package itself can be linked by a workspace. Reject links within it so an
+// unrelated file cannot stand in for a missing piece of the installed package.
+function installedFile(directory, relative) {
+  let file = directory;
+  let stat;
+  for (const part of relative.split('/')) {
+    file = join(file, part);
+    stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat || stat.isSymbolicLink()) return undefined;
+  }
+  return stat.isFile() ? { file, size: stat.size } : undefined;
 }
 
-function checkInstalled(findings, directory, manifest, entry) {
+function readInstalled(directory, relative) {
+  const source = installedFile(directory, relative);
+  if (!source) throw new Error('Expected a regular file');
+  return fs.readFileSync(source.file, 'utf8');
+}
+
+// Inspect the exported constant without evaluating any installed code. A line
+// in a comment or a template literal is not a version declaration.
+function installedVersion(compiled, ts) {
+  const file = ts.createSourceFile(
+    'server.js',
+    compiled,
+    ts.ScriptTarget.ESNext,
+    false,
+    ts.ScriptKind.JS,
+  );
+  if (file.parseDiagnostics.length) return undefined;
+  let version;
+  for (const statement of file.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    const list = statement.declarationList;
+    for (const { name, initializer } of list.declarations) {
+      if (!ts.isIdentifier(name) || name.text !== 'SERVER_VERSION') continue;
+      if (
+        version !== undefined ||
+        !(list.flags & ts.NodeFlags.Const) ||
+        !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ||
+        !initializer ||
+        !ts.isStringLiteral(initializer)
+      ) {
+        return undefined;
+      }
+      version = initializer.text;
+    }
+  }
+  return version;
+}
+
+function checkInstalled(findings, requested, manifest, entry, ts) {
+  // Resolve the original path before join() can collapse a missing or linked
+  // component followed by ".." and inspect a different installation.
+  const directory = fs.realpathSync.native(requested);
   const pkg = JSON.parse(readInstalled(directory, MANIFEST_PACKAGE));
   const compiled = readInstalled(directory, 'build/src/mcp/server.js');
-  const runtime = /^export const SERVER_VERSION = (['"])([^'"\r\n]+)\1;$/m.exec(compiled)?.[2];
+  const runtime = installedVersion(compiled, ts);
+  const bin = typeof pkg?.bin === 'string' ? pkg.bin : pkg?.bin?.[entry?.identifier];
+  if (typeof bin !== 'string' || bin.replace(/^\.\//, '') !== LAUNCHER) {
+    findings.push('installed package bin does not name the expected npx launcher');
+  }
+  if (pkg?.type !== 'module') findings.push('installed package type must be module');
+  for (const relative of [LAUNCHER, ENTRY_POINT]) {
+    if (!installedFile(directory, relative)?.size) {
+      findings.push(`installed package is missing a non-empty ${relative}`);
+    }
+  }
   // An installed manifest need not be trusted. Report field names without
   // echoing values, local paths, parser diagnostics or any file contents.
   for (const [field, value, expected] of [
@@ -286,8 +348,15 @@ function main() {
 
   checkLockstep(findings, manifest, pkg, entry);
   if (installed) {
+    let ts;
     try {
-      checkInstalled(findings, installed, manifest, entry);
+      ts = createRequire(import.meta.url)('typescript');
+    } catch {
+      process.stderr.write('server-json-guard: --installed needs TypeScript in the checkout\n');
+      return 2;
+    }
+    try {
+      checkInstalled(findings, installed, manifest, entry, ts);
     } catch {
       process.stderr.write(
         'server-json-guard: cannot read installed package.json or build/src/mcp/server.js\n',
@@ -318,4 +387,4 @@ function main() {
   return 0;
 }
 
-process.exit(main());
+process.exitCode = main();

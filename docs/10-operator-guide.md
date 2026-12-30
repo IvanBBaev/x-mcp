@@ -63,7 +63,12 @@ npm run gate:manifest -- --installed /path/to/project/node_modules/x-mcp-ai
 
 The check compares the installed package name, MCP name and version with
 `server.json`. It also reads the version declared by the installed JavaScript
-server. It does not import the package, contact X or install anything. Exit
+server. Installed checks use the checkout's TypeScript development dependency
+to read the exported version constant. The package directory may be a workspace
+link. The checked files inside it must be regular files without symlinked path
+components. The guard checks the module type, the `npx` launcher mapping and
+the presence of the launcher and compiled entry point. This static check does
+not import the package, contact X or install anything. Exit
 code 1 indicates a mismatch. Exit code 2 means the arguments or files need
 attention. Without the option, the command checks the checkout alone.
 
