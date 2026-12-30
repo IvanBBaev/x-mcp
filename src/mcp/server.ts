@@ -22,6 +22,7 @@ import type {
   ReadResourceResult,
 } from '@modelcontextprotocol/server';
 
+import { toolMeta } from '../core/clienthints.js';
 import { CONFIRM_TIMEOUT_MS } from '../core/confirm.js';
 import type { ConfirmChannel } from '../core/confirm.js';
 import { XError } from '../core/errors.js';
@@ -30,7 +31,7 @@ import type { WaitingSignInChannel } from '../core/signin.js';
 import { InputNeeded } from '../core/inputneeded.js';
 import type { Ports } from '../core/ports.js';
 import type { Registry } from '../core/registry.js';
-import type { EndpointInvoker } from '../core/tooldef.js';
+import type { EndpointInvoker, PolicyClass } from '../core/tooldef.js';
 import type { ResolveCache } from '../core/resolve.js';
 import type { ProgressBridge } from './progress.js';
 import { promptListing, renderPrompt } from './prompts.js';
@@ -91,6 +92,11 @@ export interface McpServerDeps {
    * `resources` capability and no resource handler (a bare adapter in a test).
    */
   readonly resources?: ResourceDeps;
+  /**
+   * The write cells whose tools carry Claude Code's approval hint (`X_MCP_REQUIRE_APPROVAL`,
+   * Q76). Absent → none.
+   */
+  readonly requireApproval?: readonly PolicyClass[];
 }
 
 /**
@@ -228,17 +234,23 @@ export function buildMcpServer(deps: McpServerDeps): Server {
   // denied-description suffix or hide-denied drop (POL-7), JSON-Schema inputs (MCP-2),
   // and the T-310 output schemas (REND-11). Advertising and rendering are wired in the
   // same change on purpose: the SDK client caches an advertised outputSchema and then
-  // REQUIRES structuredContent on every non-error result for that tool.
+  // REQUIRES structuredContent on every non-error result for that tool. Q76: the Claude Code
+  // `_meta` hints come last (core/clienthints), on the tools that have one.
   server.setRequestHandler('tools/list', (): ListToolsResult => {
     return {
       tools: deps.registry.listForMcp().map((tool) => {
         const outputSchema = toolOutputSchema(tool.name);
+        const meta = toolMeta(
+          { name: tool.name, policy: tool.def.policy, denied: tool.denied },
+          deps.requireApproval,
+        );
         return {
           name: tool.name,
           description: tool.description,
           inputSchema: toolInputSchema(tool.def),
           ...(outputSchema !== undefined ? { outputSchema } : {}),
           annotations: tool.annotations,
+          ...(meta !== undefined ? { _meta: meta } : {}),
         };
       }),
     };

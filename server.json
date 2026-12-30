@@ -182,6 +182,12 @@
           "format": "string"
         },
         {
+          "name": "X_MCP_REQUIRE_APPROVAL",
+          "description": "Claude Code only: all, or comma-separated write cells whose tools Claude Code asks about on every call (the anthropic/requiresUserInteraction hint). Other clients ignore it.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "X_MCP_DM_ALLOW",
           "description": "Who may get a DM: comma-separated account ids, @handles, 1:1 conversation ids (42-77) or group:<conversation id>. Unset = no limit.",
           "isRequired": false,

@@ -231,6 +231,7 @@ X_MCP_AUTH_MODE=oauth2 X_MCP_CLIENT_ID=… node build/src/index.js authorize
 | `X_MCP_WRITE_COUNTER_FILE` | OS-resolved | | Path of the write counter (`~` expanded). Setting it alone counts write calls, uncapped. |
 | `X_MCP_CONFIRM_WRITES` | | | Write cells (or `all`) the client must confirm with the human over elicitation before anything is sent or charged. `after-read` = every write once a read has returned content from X. Unset = off. |
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | | Client without form elicitation: `refuse` (fail closed) \| `proceed` (unconfirmed, one stderr warning). |
+| `X_MCP_REQUIRE_APPROVAL` | | | Claude Code only: write cells (or `all`) whose tools carry the `anthropic/requiresUserInteraction` hint, so Claude Code asks before every call, also in `auto` and bypass-permissions mode. Other clients ignore it. Unset = off. |
 | `X_MCP_DM_ALLOW` | | | Who may get a DM: comma-separated account ids, `@handles`, 1:1 conversation ids (`42-77`), `group:<conversation id>`. Anyone else is refused before any request or charge. Unset = no limit beyond the policy. |
 | `X_MCP_URL_POSTS` | `allow` | | `refuse` = a post, thread or Article draft whose text carries a URL ($0.20 instead of $0.015) is refused before anything is sent or charged. DMs are not covered. |
 | `X_MCP_DEMO` | `0` | | `1` = demo mode: canned, invented data instead of X. Nothing is sent, no token is needed or read, and every result starts with `[demo]`. |

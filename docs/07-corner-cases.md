@@ -2351,3 +2351,42 @@ code. No tool changes (0 B `tools/list`). Spec read 2026-12-30: SEP-2640
 Not covered: a real host loading the skills (H3), and whether Claude Code with the plugin shows a
 plugin skill and the same skill over MCP twice; `resources/directory/read`; reloading the folder
 while the server runs.
+
+## 42. HINT — Client `_meta` hints for Claude Code *(Q76, Phase 4)*
+
+`[Q76]` = the Q76 item. Three tool `_meta` keys that Claude Code reads from `tools/list`
+(`src/core/clienthints.ts`). Other clients ignore them. `_meta` is outside the model-visible
+view, so model-visible `tools/list` +0 B; the default listing grows by 422 B on the wire. Read
+2026-12-30: `code.claude.com/docs/en/mcp` ("Require approval for a specific tool", "Raise the
+limit for a specific tool", "Mark a tool to load upfront or stay deferred").
+
+- **HINT-1 — `X_MCP_REQUIRE_APPROVAL` parses or stops the start** `P1` `[Q76]`
+  Blank means off. `all` means every write cell. Otherwise the value is comma-separated write
+  cells, and duplicates are dropped. An unknown cell, a read cell, an empty list, or `all` mixed
+  with cells stops the start with a reason.
+
+- **HINT-2 — The approval hint on the named cells only** `P1` `[Q76]`
+  A listed tool of a named, allowed write cell carries `"anthropic/requiresUserInteraction":
+  true`. Claude Code then shows the permission prompt on every call, also in `auto` and
+  `bypassPermissions` mode. Other write tools, every read, and a tool that the policy denies
+  carry no such hint, because a denied call is refused anyway. With the setting off, no tool
+  carries it.
+
+- **HINT-3 — Large reads keep a full page inline** `P2` `[Q76]`
+  The eight post-page reads (`x_search_recent`, `x_search_archive`, the three timelines,
+  `x_list_timeline`, `x_bookmarks_list`, `x_bookmark_folder_posts`) carry
+  `"anthropic/maxResultSizeChars": 100000`. That is above Claude Code's default of 50,000
+  characters and below its ceiling of 500,000. No other tool carries it, and every name in the
+  list is a registered tool.
+
+- **HINT-4 — `x_auth_status` loads upfront** `P2` `[Q76]`
+  `x_auth_status` carries `"anthropic/alwaysLoad": true` under every preset. It is the call the
+  server instructions ask for first. No other tool carries the key.
+
+- **HINT-5 — Nothing else changes** `P1` `[Q76]`
+  A tool without a hint has no `_meta` key. The hints do not change a call: a flagged tool runs,
+  is charged and is refused exactly as before, and no hint is sent on a result.
+
+Not covered: Claude Code's behaviour on these keys (H3). The approval hint with
+`X_MCP_REQUIRE_APPROVAL=all` adds about 51 B per listed write tool (21 tools under `full` with
+the DM cells: +1,071 B). It is not part of the context gate's measured worst case.

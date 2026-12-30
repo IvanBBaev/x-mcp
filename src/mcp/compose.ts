@@ -667,6 +667,7 @@ export function composeServer(config: Config, overrides: ComposeOverrides = {}):
       rounds,
       resolveCache: resolver.cache,
       progress,
+      ...(config.requireApproval !== undefined ? { requireApproval: config.requireApproval } : {}),
       // Q74 — the resources read the same state as the auth and usage tools, never X.
       resources: {
         registry,

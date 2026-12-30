@@ -77,6 +77,7 @@ src/
     audit.ts          #   write-audit event shape and id extraction (Q16)
     writerate.ts      #   persisted write-rate guard over a WriteCountStore seam (Q19)
     confirm.ts        #   human confirmation of writes: message, refusals (Q18)
+    clienthints.ts    #   Claude Code `_meta` hints on tools/list entries (Q76)
     signin.ts         #   in-session sign-in gate: single-flight, refusals (Q23)
     inputneeded.ts    #   signal that ends a call with a question (MCP 2026-07-28, Q44)
   api/                # the X API adapter (the only module that talks HTTP)
@@ -179,6 +180,7 @@ lists an `X_MCP_*` variable defers to this one.
 | `X_MCP_WRITE_COUNTER_FILE` | resolved (`<config dir>/x-mcp/write-counter.jsonl`) | Path of the append-only write counter; setting it alone counts write calls without a cap |
 | `X_MCP_CONFIRM_WRITES` | — (off) | `all` or comma-separated write cells whose real calls the human confirms over MCP elicitation (form mode) before the charge and the first request; `after-read`, alone or in the list, covers every write cell once a read has returned content from X; a read or unknown cell, or `all` with anything else, is fatal ([07 §24](07-corner-cases.md) CONFIRM-*) |
 | `X_MCP_CONFIRM_FALLBACK` | `refuse` | What a covered call does when the client did not declare form elicitation: `refuse` (typed `policy` refusal, fail closed) \| `proceed` (unconfirmed, one stderr warning per process); ignored with a warning when `X_MCP_CONFIRM_WRITES` is unset |
+| `X_MCP_REQUIRE_APPROVAL` | — (off) | `all` or comma-separated write cells whose listed, allowed tools carry `_meta["anthropic/requiresUserInteraction"]: true` in `tools/list` (`src/core/clienthints.ts`): Claude Code then prompts on every call, in every permission mode. A hint only; other clients ignore it and the server enforces nothing with it. A read cell, an unknown cell or `all` mixed with cells is fatal ([07 §42](07-corner-cases.md) HINT-*) |
 | `X_MCP_DM_ALLOW` | — (off) | Who may get a DM: comma-separated numeric account ids, `@handles`, 1:1 conversation ids (`42-77`) and `group:<conversation id>`, at most 1000; a malformed value is fatal. A recipient the list does not cover in the form the call uses is a typed `policy` refusal before any request or charge; nothing is looked up ([07 §35](07-corner-cases.md) DMALLOW-*) |
 | `X_MCP_URL_POSTS` | `allow` | `refuse`: a post, a thread or an Article draft whose text carries a URL (COST-4 detection) is a typed `policy` refusal before anything is counted, asked or charged; DMs are not covered; any other value is fatal ([07 §38](07-corner-cases.md) URLP-*) |
 | `X_MCP_DEMO` | `0` | `1` = demo mode: canned data from `src/demo/`, no X transport, no token store, no ledger or audit file; every result is marked `[demo]`. Startup-only; printed at every log level and by `doctor` ([07 §39](07-corner-cases.md) DEMO-*) |

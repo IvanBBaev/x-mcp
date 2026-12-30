@@ -36,6 +36,7 @@ import { parseExpectedUser } from './accountpin.js';
 import { parseBlockPatterns } from './guards/secrets.js';
 import type { BlockPatterns } from './guards/secrets.js';
 import type { ExpectedUser } from './accountpin.js';
+import { parseRequireApproval } from './clienthints.js';
 import { CONFIRM_FALLBACKS, parseConfirmWrites } from './confirm.js';
 import type { ConfirmWritesConfig } from './confirm.js';
 import { CREDENTIAL_DOMAIN, isCredentialEgressHost } from './egress.js';
@@ -122,6 +123,7 @@ const KNOWN_VARS: ReadonlySet<string> = new Set([
   'X_MCP_WRITE_COUNTER_FILE',
   'X_MCP_CONFIRM_WRITES',
   'X_MCP_CONFIRM_FALLBACK',
+  'X_MCP_REQUIRE_APPROVAL',
   'X_MCP_DM_ALLOW',
   'X_MCP_URL_POSTS',
   'X_MCP_DEMO',
@@ -239,6 +241,11 @@ export interface Config {
    * `X_MCP_CONFIRM_FALLBACK`, default `refuse`.
    */
   readonly confirmWrites?: ConfirmWritesConfig;
+  /**
+   * The write cells whose tools carry Claude Code's `anthropic/requiresUserInteraction` hint
+   * (`X_MCP_REQUIRE_APPROVAL`; Q76, docs/07 HINT-*). Absent → no tool carries it.
+   */
+  readonly requireApproval?: readonly PolicyClass[];
   /** Who may get a DM (`X_MCP_DM_ALLOW`; Q66, docs/07 DMALLOW-*). Absent → no check. */
   readonly dmAllow?: DmAllowList;
   /** Whether a post, thread or Article draft may carry a URL (Q65); default `allow`. */
@@ -613,6 +620,14 @@ function confirmWritesField() {
   });
 }
 
+/** `X_MCP_REQUIRE_APPROVAL` — `all` or write cells (Q76, HINT-1); one legible reason. */
+function requireApprovalField() {
+  return z.string().superRefine((v, ctx) => {
+    const result = parseRequireApproval(v);
+    if ('error' in result) ctx.addIssue({ code: 'custom', message: result.error });
+  });
+}
+
 /** Positive integer milliseconds for `X_MCP_TIMEOUT_MS`. */
 function timeoutField() {
   return z.string().refine((v) => /^\d+$/.test(v) && Number(v) > 0, {
@@ -650,6 +665,7 @@ const EnvObject = z.object({
   X_MCP_WRITE_COUNTER_FILE: z.string().optional(),
   X_MCP_CONFIRM_WRITES: confirmWritesField().optional(),
   X_MCP_CONFIRM_FALLBACK: enumField(CONFIRM_FALLBACKS).optional(),
+  X_MCP_REQUIRE_APPROVAL: requireApprovalField().optional(),
   X_MCP_DM_ALLOW: dmAllowField().optional(),
   X_MCP_URL_POSTS: enumField(URL_POSTS_MODES).default('allow'),
   X_MCP_DEMO: flag().default('0'),
@@ -962,6 +978,7 @@ export function parseConfig(
     X_MCP_WRITE_COUNTER_FILE: norm(env.X_MCP_WRITE_COUNTER_FILE),
     X_MCP_CONFIRM_WRITES: normTrim(env.X_MCP_CONFIRM_WRITES),
     X_MCP_CONFIRM_FALLBACK: normTrim(env.X_MCP_CONFIRM_FALLBACK),
+    X_MCP_REQUIRE_APPROVAL: normTrim(env.X_MCP_REQUIRE_APPROVAL),
     X_MCP_DM_ALLOW: normTrim(env.X_MCP_DM_ALLOW),
     X_MCP_URL_POSTS: normTrim(env.X_MCP_URL_POSTS),
     X_MCP_DEMO: normTrim(env.X_MCP_DEMO),
@@ -1093,6 +1110,11 @@ export function parseConfig(
     parsedConfirm !== undefined && 'cells' in parsedConfirm
       ? { ...parsedConfirm, fallback: d.X_MCP_CONFIRM_FALLBACK ?? 'refuse' }
       : undefined;
+  // Q76 — the Claude Code approval hint is opt-in: `X_MCP_REQUIRE_APPROVAL` names its cells.
+  const parsedApproval =
+    d.X_MCP_REQUIRE_APPROVAL === undefined
+      ? undefined
+      : parseRequireApproval(d.X_MCP_REQUIRE_APPROVAL);
   const dmAllow = d.X_MCP_DM_ALLOW === undefined ? undefined : parseDmAllow(d.X_MCP_DM_ALLOW);
   const profile: ProfileSelection | undefined =
     d.X_MCP_PROFILES_FILE !== undefined && profileName !== undefined
@@ -1212,6 +1234,9 @@ export function parseConfig(
     ...(blockPatterns !== undefined && !('error' in blockPatterns) ? { blockPatterns } : {}),
     ...(demo ? { demo } : {}),
     ...(confirmWrites !== undefined ? { confirmWrites } : {}),
+    ...(parsedApproval !== undefined && 'cells' in parsedApproval
+      ? { requireApproval: parsedApproval.cells }
+      : {}),
     ...(dmAllow !== undefined && 'list' in dmAllow ? { dmAllow: dmAllow.list } : {}),
     urlPosts: d.X_MCP_URL_POSTS,
     ...(profile !== undefined ? { profile } : {}),

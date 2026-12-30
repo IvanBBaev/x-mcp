@@ -88,8 +88,11 @@
 // tools that return posts (+208 B): +358 B, model-visible +150 B: **76,229 bytes**. Q57 then added the
 // `conversation` group to that `include` (+68 B, model-visible +68 B): **76,297 bytes**. Q59 then added
 // `include` to x_user_get (+170 B) and the same loose `extra` key to the compact user (+130 B, 5
-// tools): +300 B, model-visible +170 B: **76,597 bytes** — ~3,403 B of
-// headroom. The
+// tools): +300 B, model-visible +170 B: **76,597 bytes**. Q76 then added Claude Code's `_meta`
+// hints, `anthropic/maxResultSizeChars` on the eight post-page reads and `anthropic/alwaysLoad` on
+// x_auth_status (+422 B, model-visible +0 B: the view leaves `_meta` out): **77,019 bytes** —
+// ~2,981 B of headroom. Its opt-in `X_MCP_REQUIRE_APPROVAL=all` adds about 51 B per allowed write
+// tool (+1,071 B under `full` with the DM cells, 77,298 B); opt-ins are not measured here. The
 // nine remaining design-catalogue rows were already cut for the same reason (docs/decisions/
 // 0002); landing anything else means trimming descriptions first, or raising the cap as a
 // deliberate, reviewable act — state in the PR what grew and why the agent should pay for it.
@@ -133,7 +136,7 @@ const BUILD = new URL('build/src/', REPO);
 const BUDGET_BYTES = 80_000;
 
 /** The measurement this budget was set from — printed so drift against it is visible. */
-const BASELINE_BYTES = 76_597;
+const BASELINE_BYTES = 77_019;
 
 /** The enforced cap, in UTF-8 bytes, on the model-visible view (header, Q13 / e1). */
 const MODEL_VISIBLE_BUDGET_BYTES = 44_000;

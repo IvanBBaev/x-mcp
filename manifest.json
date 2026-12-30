@@ -51,6 +51,7 @@
         "X_MCP_WRITE_COUNTER_FILE": "${user_config.write_counter_file}",
         "X_MCP_CONFIRM_WRITES": "${user_config.confirm_writes}",
         "X_MCP_CONFIRM_FALLBACK": "${user_config.confirm_fallback}",
+        "X_MCP_REQUIRE_APPROVAL": "${user_config.require_approval}",
         "X_MCP_DM_ALLOW": "${user_config.dm_allow}",
         "X_MCP_URL_POSTS": "${user_config.url_posts}",
         "X_MCP_DEMO": "${user_config.demo}",
@@ -235,6 +236,12 @@
       "type": "string",
       "title": "Confirmation fallback",
       "description": "When the client cannot ask: refuse (fail closed) or proceed (unconfirmed, with a warning). Empty = refuse.",
+      "default": ""
+    },
+    "require_approval": {
+      "type": "string",
+      "title": "Always ask in Claude Code",
+      "description": "Claude Code only: all, or write cells (write:dm,destructive:content) whose tools Claude Code asks about on every call, in every permission mode. Other clients ignore it. Empty = off.",
       "default": ""
     },
     "dm_allow": {

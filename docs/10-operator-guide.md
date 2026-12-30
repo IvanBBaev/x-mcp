@@ -620,6 +620,24 @@ the model passed — the post text, the DM, the ids:
   ([13 §7.2](13-compatibility.md)). Before relying on it, make one covered call (a DM to
   yourself, say) and check the dialog appears and that declining refuses the call.
 
+**Always ask in Claude Code (opt-in).** `X_MCP_REQUIRE_APPROVAL` takes the same values as
+`X_MCP_CONFIRM_WRITES` without `after-read`: `all`, or write cells such as
+`write:dm,destructive:content`. The listed, allowed tools of those cells carry Claude Code's
+`anthropic/requiresUserInteraction` hint in `tools/list`. Claude Code then shows its own
+permission prompt on every call of those tools, also in `auto` and bypass-permissions mode, and
+offers no "don't ask again". A run with nobody to answer (`claude -p`) denies the call.
+
+- **A hint, not a check.** The server enforces nothing with it. Other clients ignore it, so use
+  `X_MCP_CONFIRM_WRITES` where the server itself must ask. In Claude Code the two can be combined.
+- **Denied tools carry no hint.** The policy refuses them anyway.
+- **Malformed values stop the start**, like `X_MCP_CONFIRM_WRITES`.
+
+Two more hints are always on and change only how Claude Code handles results and loading. The
+post-page reads (search, the timelines, the list timeline, bookmarks) keep a result up to
+100,000 characters in the conversation; past Claude Code's default of 50,000 it would save the
+result to a file. This value applies to these tools whatever `MAX_MCP_OUTPUT_TOKENS` says.
+`x_auth_status` loads upfront when Claude Code defers tools behind tool search.
+
 **Allowed DM recipients (opt-in).** `X_MCP_DM_ALLOW` lists who may get a DM. It narrows
 `write:dm` (§6.4) and does not grant it. Example: `42,@some_user,42-77,group:900`.
 

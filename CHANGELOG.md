@@ -16,6 +16,14 @@ development chronology lives in `WORKLOG.md`.
   The manifest check now verifies every listed package and flags remote transports
   that the stdio server does not implement.
 
+- Claude Code hints in `tools/list`: the eight post-page reads carry
+  `_meta["anthropic/maxResultSizeChars"]: 100000`, so a full page stays in the conversation
+  instead of a file. `x_auth_status` carries `_meta["anthropic/alwaysLoad"]: true`, so it loads
+  upfront under tool search. New opt-in `X_MCP_REQUIRE_APPROVAL` (`all` or write cells) puts
+  `_meta["anthropic/requiresUserInteraction"]: true` on those cells' allowed tools, and Claude
+  Code then asks before every call in every permission mode. Other clients ignore the keys.
+  `tools/list` +422 B on the wire, model-visible +0 B.
+
 - The agent skills over MCP: the server declares the MCP Skills extension
   (`io.modelcontextprotocol/skills`) and serves the four skills of `plugin/skills/` through
   `skills/list`, `skills/get` and `resources/read` (`skill://<name>/SKILL.md`), with the sizes and

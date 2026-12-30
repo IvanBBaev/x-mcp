@@ -1035,6 +1035,34 @@ test('URLP-1: allow is the default, refuse turns the rule on, anything else is f
   }
 });
 
+// --- Q76: Claude Code approval hint (docs/07 §42 HINT-1) ---------------------------------
+
+test('HINT-1: X_MCP_REQUIRE_APPROVAL is off when blank, takes all or write cells, else is fatal', () => {
+  for (const env of [{}, { X_MCP_REQUIRE_APPROVAL: '' }, { X_MCP_REQUIRE_APPROVAL: ' ' }]) {
+    assert.equal(Object.hasOwn(parseConfig(env), 'requireApproval'), false);
+  }
+  const cells = parseConfig({ X_MCP_REQUIRE_APPROVAL: ' write:dm, destructive:content,write:dm ' });
+  assert.deepEqual(cells.requireApproval, ['write:dm', 'destructive:content']);
+  assert.deepEqual(cells.warnings, []);
+  const all = parseConfig({ X_MCP_REQUIRE_APPROVAL: 'all' });
+  assert.ok((all.requireApproval?.length ?? 0) > 2);
+  assert.ok(all.requireApproval?.every((c) => !c.startsWith('read:')));
+  assertFatal(
+    () => parseConfig({ X_MCP_REQUIRE_APPROVAL: ',' }),
+    /X_MCP_REQUIRE_APPROVAL has no entries/,
+  );
+  assertFatal(
+    () => parseConfig({ X_MCP_REQUIRE_APPROVAL: 'all,write:dm' }),
+    /X_MCP_REQUIRE_APPROVAL is "all" or a list of write cells, not both/,
+  );
+  for (const value of ['read:dm', 'write:everything', 'after-read']) {
+    assertFatal(
+      () => parseConfig({ X_MCP_REQUIRE_APPROVAL: value }),
+      new RegExp(`X_MCP_REQUIRE_APPROVAL entry "${value}" is not "all" or a write cell`),
+    );
+  }
+});
+
 // --- Coverage-audit gaps (2026-12-22): LEDGER-10 ---------------------------------------
 
 test('LEDGER-10: a negative daily or monthly cap is a fatal error naming the variable', () => {
