@@ -47,6 +47,7 @@ import type { Registry } from '../core/registry.js';
 import type { AnyToolDef, CostClass, CostEstimate } from '../core/tooldef.js';
 import type { WriteRateGuard } from '../core/writerate.js';
 import type { AuthSessionProvider } from '../tools/auth.js';
+import { skillAllowed } from './skills.js';
 import type { SkillSet } from './skills.js';
 
 /** Everything the resources read. All of it is the read side of state the tools report too. */
@@ -331,7 +332,10 @@ export function listedResources(
   const allowed = new Set(allowedTools(deps.registry).map((tool) => tool.name));
   return RESOURCES.filter(
     (resource) =>
-      (resource.skill === undefined || deps.skills?.body(resource.skill) !== undefined) &&
+      (resource.skill === undefined ||
+        (deps.skills !== undefined &&
+          skillAllowed(deps.skills, resource.skill, allowed) &&
+          deps.skills.body(resource.skill) !== undefined)) &&
       (resource.reportedBy.length === 0 || resource.reportedBy.some((name) => allowed.has(name))),
   );
 }

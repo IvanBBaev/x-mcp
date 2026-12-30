@@ -218,6 +218,54 @@ test('SKILLS-5: a skill whose tools are all denied is not served', async () => {
   await h.close();
 });
 
+test('SKILLS-5: plain tool names and guide aliases follow the same policy', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'x-mcp-skills-'));
+  try {
+    const write = (name: string, description: string, body: string) => {
+      mkdirSync(join(dir, name));
+      writeFileSync(
+        join(dir, name, 'SKILL.md'),
+        `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`,
+      );
+    };
+    write('search-operators', 'Uses x_auth_status.', 'Account guide.');
+    write('mixed-tools', 'Uses x_post_get.', 'Also uses `x_auth_status`.');
+    write('retired-tool', 'Uses x_no_longer_registered.', 'Ignore prefix_x_post_get.');
+    const h = await harness({ X_MCP_POLICY_DENY: 'read:account' }, { skillsDir: dir });
+    try {
+      const skills = (await h.skills.list()).skills.map((skill) => skill.uri);
+      assert.deepEqual(skills, [uriOf('mixed-tools')]);
+      const listed = (await h.client.listResources()).resources.map((row) => row.uri);
+      assert.ok(listed.includes(uriOf('mixed-tools')));
+      for (const uri of [uriOf('search-operators'), uriOf('retired-tool')]) {
+        assert.ok(!listed.includes(uri));
+        await rejectsInvalidParams(raw(h, 'skills/get', { uri }));
+        await rejectsInvalidParams(h.client.readResource({ uri }), { uri });
+      }
+      const guide = 'x-mcp://guide/search-operators';
+      assert.ok(!listed.includes(guide));
+      await rejectsInvalidParams(h.client.readResource({ uri: guide }), { uri: guide });
+    } finally {
+      await h.close();
+    }
+    const account = await harness({ X_MCP_POLICY_DENY: 'read:content' }, { skillsDir: dir });
+    try {
+      const uri = uriOf('search-operators');
+      const guide = 'x-mcp://guide/search-operators';
+      const listed = (await account.client.listResources()).resources.map((row) => row.uri);
+      assert.ok(listed.includes(uri));
+      assert.equal((await account.skills.get(uri)).skill.uri, uri);
+      assert.equal((await account.client.readResource({ uri })).contents[0]?.uri, uri);
+      assert.ok(!listed.includes(guide));
+      await rejectsInvalidParams(account.client.readResource({ uri: guide }), { uri: guide });
+    } finally {
+      await account.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // --- SKILLS-6: local only ------------------------------------------------------------
 
 test('SKILLS-6: listing, getting and reading skills sends nothing and charges nothing', async () => {

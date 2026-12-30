@@ -59,9 +59,9 @@ export interface SkillSet {
   tools(name: string): readonly string[];
 }
 
-/** The tool names a skill names: every backticked `x_…` identifier. */
+/** Match the plugin guard's tool tokens in both frontmatter and markdown. */
 function namedTools(text: string): string[] {
-  return [...new Set([...text.matchAll(/`(x_[a-z0-9_]+)`/g)].map((match) => match[1] ?? ''))];
+  return [...new Set(text.match(/\bx_[a-z0-9_]+\b/g) ?? [])];
 }
 
 /** The markdown after the `---` frontmatter block, without the blank line after it. */
@@ -139,6 +139,11 @@ function folderOf(skill: Skill): string {
   return decodeURIComponent(skill.uri.slice(SKILL_SCHEME.length).split('/')[0] ?? '');
 }
 
+/** Both the skill and any guide backed by it need at least one available tool. */
+export function skillAllowed(set: SkillSet, name: string, allowed: ReadonlySet<string>): boolean {
+  return set.tools(name).some((tool) => allowed.has(tool));
+}
+
 /** The entries the registry's policy view serves (at least one named tool allowed). */
 export async function servedSkills(set: SkillSet, registry: Registry): Promise<readonly Skill[]> {
   const allowed = new Set(
@@ -147,10 +152,7 @@ export async function servedSkills(set: SkillSet, registry: Registry): Promise<r
       .filter((tool) => !tool.denied)
       .map((tool) => tool.name),
   );
-  return (await set.entries()).filter((skill) => {
-    const named = set.tools(folderOf(skill));
-    return named.length === 0 || named.some((name) => allowed.has(name));
-  });
+  return (await set.entries()).filter((skill) => skillAllowed(set, folderOf(skill), allowed));
 }
 
 /** `skills/list`: one page with every served skill; this server never issues a cursor. */
