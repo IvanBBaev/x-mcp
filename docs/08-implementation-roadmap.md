@@ -676,6 +676,17 @@ that view). `X_MCP_REQUIRE_APPROVAL=all` adds about 51 B per listed write tool (
 `full` with the DM cells), which is outside the gate's default worst case. Not yet tried in a real
 Claude Code session (H3).
 
+**No unlock hint in the newer controls' refusals, 2026-12-31 (queue Q95):** the account pin, the
+outgoing secret scan and the per-call ceiling no longer name a setting or a command in a refusal
+the model reads (docs/04 §3.5, SEC-F10). The pin has two wordings from one verdict: the model's
+(`This server may act only as …`, the operator has to sign in) and `doctor`'s, which keeps
+`X_MCP_EXPECT_USER` and `authorize`; the ceiling offers only asking for less. The URL rule, the
+kill switch, the DM allowlist and the opt-in packages already complied and are pinned by tests.
+`SECURITY.md` lists the newer controls. `PATTERNS` joins the credential head nouns, which closes
+the manifest guards' warning and makes the secret marking of `X_MCP_BLOCK_PATTERNS` required.
+`tools/list` +0 B. Not covered: the confirmation refusal still names `X_MCP_CONFIRM_WRITES` and,
+when the client cannot ask, `X_MCP_CONFIRM_FALLBACK=proceed` (owner decision).
+
 **List followers, the third opt-in package, shipped 2026-12-31 (queue Q90):** `x_list_followers`
 (`GET /2/lists/{id}/followers`) in the `lists-extras` package, off unless `X_MCP_PACKAGES` names it.
 It takes `x_list_members`'s input and renders the same compact user page; `read:content`,
