@@ -35,7 +35,7 @@ import { validationError } from '../core/errors.js';
 import { toIso } from '../core/render.js';
 import { sanitizePlatformText } from '../core/sanitize.js';
 import { getUsage } from '../api/endpoints/usage.js';
-import type { RawDailyUsage, RawUsageResponse } from '../api/endpoints/usage.js';
+import type { RawClientAppUsage, RawDailyUsage, RawUsageResponse } from '../api/endpoints/usage.js';
 
 // --- INT-6 dependency seam (wired by the composition root, T-130) ----------------------
 
@@ -201,16 +201,21 @@ function clampDays(requested: number): { value: number; note?: string } {
   return { value: requested };
 }
 
+/** A malformed breakdown must not discard the totals or unrelated rows (DRIFT-1). */
+function usageRows<T>(value: unknown): readonly (T | null)[] | undefined {
+  return Array.isArray(value) ? (value as readonly (T | null)[]) : undefined;
+}
+
 /**
  * The project's daily series in either shape (DRIFT-5): the `{project_id, usage[]}` object of
  * X's OpenAPI document or a bare array. Anything else is an absent breakdown, not a failure.
  */
 function dailySeries(
   daily: NonNullable<RawUsageResponse['data']>['daily_project_usage'],
-): readonly RawDailyUsage[] {
+): readonly (RawDailyUsage | null)[] {
   if (typeof daily !== 'object' || daily === null) return [];
   const series: unknown = 'usage' in daily ? daily.usage : daily;
-  return Array.isArray(series) ? (series as readonly RawDailyUsage[]) : [];
+  return usageRows<RawDailyUsage>(series) ?? [];
 }
 
 // --- Rendering ------------------------------------------------------------------------
@@ -223,15 +228,21 @@ function renderPlatform(res: RawUsageResponse): PlatformUsage {
 
   const daily: UsageDaily[] = [];
   for (const day of dailySeries(data?.daily_project_usage)) {
+    // new Date(null) invents an epoch day, and coercing an object can throw.
+    if (typeof day?.date !== 'string' && typeof day?.date !== 'number') continue;
     const date = toIso(day.date); // REND-9: ISO-8601 UTC.
     if (date === undefined) continue;
     daily.push({ date, posts_read: toCount(day.usage) ?? 0 });
   }
 
   const byApp: UsageByApp[] = [];
-  for (const app of data?.daily_client_app_usage ?? []) {
-    if (app.client_app_id === undefined) continue;
-    const total = (app.usage ?? []).reduce((sum, day) => sum + (toCount(day.usage) ?? 0), 0);
+  for (const app of usageRows<RawClientAppUsage>(data?.daily_client_app_usage) ?? []) {
+    if (typeof app?.client_app_id !== 'string' || app.client_app_id.trim() === '') continue;
+    // An omitted series defaults to empty. An explicit null is a malformed breakdown.
+    const days = app.usage === undefined ? [] : usageRows<RawDailyUsage>(app.usage);
+    if (days === undefined) continue;
+    const total = days.reduce((sum, day) => sum + (toCount(day?.usage) ?? 0), 0);
+    if (!Number.isFinite(total)) continue;
     byApp.push({ client_app_id: app.client_app_id, posts_read: total });
   }
 

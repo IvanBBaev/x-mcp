@@ -213,6 +213,8 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- `x_usage_get` keeps project totals and valid daily and app rows when a usage breakdown
+  contains malformed entries. A missing date no longer appears as January 1, 1970.
 - `x_post_create` keeps a successful write and its URL pricing note when X returns an empty
   response or an unusable ID. It returns an empty ID and the base status URL in that case.
 - `x_thread_create` stops if X reports success without a usable post ID. It keeps earlier

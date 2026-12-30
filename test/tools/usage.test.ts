@@ -542,6 +542,73 @@ test('REND-9 / DRIFT-1: malformed daily and per-app entries are skipped or zeroe
   await http.close();
 });
 
+test('DRIFT-1: malformed breakdown rows do not hide usage totals or intact siblings', async () => {
+  const http = mockHttp();
+  const response = {
+    data: {
+      project_usage: '15',
+      project_cap: '100',
+      daily_project_usage: {
+        usage: [
+          null,
+          { date: null, usage: '4' },
+          { date: { toString: false }, usage: '7' },
+          { date: '2026-07-19', usage: '11' },
+        ],
+      },
+      daily_client_app_usage: [
+        null,
+        { client_app_id: 7, usage: [] },
+        { client_app_id: ' ', usage: [] },
+        { client_app_id: 'invalid', usage: { count: '9' } },
+        { client_app_id: 'unavailable', usage: null },
+        { client_app_id: 'overflow', usage: [{ usage: '1e308' }, { usage: '1e308' }] },
+        { client_app_id: 'app-1', usage: [{ usage: '2' }, null, { usage: 3 }] },
+        { client_app_id: 'app-2', usage: [{ usage: '10' }] },
+      ],
+    },
+  };
+  http.pool
+    .intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS })
+    .reply(200, response)
+    .times(2);
+  const tool = usageTool({ budget: fakeBudget(0.02) });
+  const ctx = makeCtx(http);
+  const out = await tool.handler({}, ctx);
+  assert.equal(out.summary, '15 of 100 posts read (15%); local session estimate $0.02.');
+  assert.deepEqual((out.data as UsageReport).platform, {
+    posts_read: 15,
+    cap: 100,
+    percent_used: 15,
+    daily: [{ date: '2026-07-19T00:00:00.000Z', posts_read: 11 }],
+    by_app: [
+      { client_app_id: 'app-1', posts_read: 5 },
+      { client_app_id: 'app-2', posts_read: 10 },
+    ],
+  });
+  assert.deepEqual((await tool.handler({ raw: true }, ctx)).data, response);
+  http.assertDone();
+  await http.close();
+});
+
+test('DRIFT-1: a non-array app breakdown leaves the project series intact', async () => {
+  const http = mockHttp();
+  http.pool.intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS }).reply(200, {
+    data: {
+      project_usage: '3',
+      daily_project_usage: [null, { date: '2026-07-18', usage: '3' }],
+      daily_client_app_usage: { usage: [] },
+    },
+  });
+  const out = await usageTool({ budget: fakeBudget(0) }).handler({}, makeCtx(http));
+  assert.deepEqual((out.data as UsageReport).platform, {
+    posts_read: 3,
+    daily: [{ date: '2026-07-18T00:00:00.000Z', posts_read: 3 }],
+  });
+  http.assertDone();
+  await http.close();
+});
+
 // --- Q15: the persisted ledger block (docs/07 §21 LEDGER-1/2) ---------------------------
 
 test('LEDGER-1: no ledger configured → no spend_ledger block and the summary is unchanged', async () => {
