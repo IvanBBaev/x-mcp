@@ -643,6 +643,23 @@ the `audience` and `priority` annotations, `-32602` with `data.uri` for an unkno
 the `ttlMs: 0` / `cacheScope: "private"` defaults). Not yet tried in a real client (H3).
 `tools/list` +0 B, no new setting or dependency.
 
+**Skills over MCP shipped 2026-12-30 (queue Q75):** owner decision: the npm package ships
+`plugin/skills/` (package.json `files`, and the `.mcpb` bundle), and the server serves the folder
+as the single source, so no skill text is duplicated in code (`src/mcp/guides.ts` is gone; the
+search guide resource reads the skill's body). `src/mcp/skills.ts` reads the folder once at
+startup, builds the entries with the SDK's catalog loader (`SkillsExtension.load`, strict) and
+answers `skills/list`, `skills/get` and `skill://` reads on the low-level server, which takes no
+`extensions` option; the capability is `extensions: {"io.modelcontextprotocol/skills": {}}` beside
+`resources`. Policy-aware like the prompts: a skill whose named tools are all denied is not
+served. Cases: docs/07 §41 (SKILLS-1..8). Sources, read 2026-12-30: SEP-2640
+(<https://modelcontextprotocol.io/seps/2640>, Final, merged 2026-09-13), the extension spec
+(<https://github.com/modelcontextprotocol/ext-skills>, `specification/beta/skills.mdx`, Beta:
+server-side declaration only, clients call the methods after seeing it, a server that declares it
+also declares `resources`, `-32602` for an unknown skill, `ttlMs`/`cacheScope` on 2026-07-28) and
+the installed SDK 2.6.0 (`SkillsExtension`, `SkillsClient`). Not yet tried in a real client (H3);
+whether Claude Code shows a plugin skill and the same skill over MCP twice is open. `tools/list`
++0 B, no new setting or dependency.
+
 **Surface growth past 49 tools — design proposed 2026-12-27 (queue Q52):**
 [decisions/0005](decisions/0005-surface-growth-past-49-tools.md). Proposed, awaiting owner. It
 measures three ways on: packages off by default (`X_MCP_PACKAGES`, 0 B on the default payload),
