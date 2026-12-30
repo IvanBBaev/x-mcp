@@ -1436,6 +1436,53 @@ test('x_post_create: a degraded 201 without a body id still resolves, never cras
   await mock.close();
 });
 
+test('NET-4: post creation keeps its URL price even without a usable receipt', async () => {
+  const schema: Record<string, unknown> | undefined = toolOutputSchema('x_post_create');
+  assert.ok(schema);
+  const validate = new AjvJsonSchemaValidator().getValidator(schema);
+  const text = 'see https://example.com';
+  const longId = '1900000000000000201';
+  const cases: [string, string][] = [
+    ['', ''],
+    ['null', ''],
+    ['{"data":null}', ''],
+    ['{"data":{"id":1900000000000000201}}', ''],
+    ['{"data":{"id":{"toString":false}}}', ''],
+    ['{"data":{"id":"  "}}', ''],
+    ['{"data":{"id":"https://x.com/i/status/42"}}', ''],
+    ['{"data":{"id":"123456789012345678901"}}', ''],
+    [JSON.stringify({ data: { id: longId } }), longId],
+  ];
+  const mock = mockHttp();
+  try {
+    for (const [body, id] of cases) {
+      mock.pool.intercept({ path: '/2/tweets', method: 'POST' }).reply(201, body);
+      const { http, ports } = contextFor(mock);
+      let sends = 0;
+      const ctx: ToolContext = {
+        ports,
+        http: {
+          send<T>(req: XApiRequest): Promise<T> {
+            sends += 1;
+            return http.send<T>(req);
+          },
+        },
+      };
+      const out = await xPostCreate.handler({ text }, ctx);
+      assert.equal(sends, 1);
+      const url = `https://x.com/i/status/${id}`;
+      assert.deepEqual(out.data, { id, url, note: createCostFor(text).note });
+      assert.equal(out.summary, `Post created: ${url}`);
+      const meta = { cost_usd: 0.2, session_total_usd: 0.2 };
+      const verdict = validate(renderStructuredResult({ ...out, meta }).structuredContent);
+      assert.ok(verdict.valid, verdict.errorMessage);
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
 test('NET-4: an api error WITHOUT an http_status is not treated as write-ambiguous', async () => {
   // isAmbiguousWriteFailure keys on `http_status >= 500`; when the status is absent the
   // outcome is NOT unknown-outcome territory, so the error must pass through unchanged —

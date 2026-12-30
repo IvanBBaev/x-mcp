@@ -499,6 +499,14 @@ function createParams(input: z.infer<typeof createInput>): CreatePostParams {
   };
 }
 
+/** An empty 201 has no receipt. A JSON number may already have lost precision. */
+function createdPostId(
+  res: RawSingleResponse<RawCreatedPost> | null | undefined,
+): string | undefined {
+  const id = res?.data?.id;
+  return typeof id === 'string' && NUMERIC_ID_RE.test(id) ? id : undefined;
+}
+
 /**
  * `x_post_create` — create a post (docs/03 posts §; POST-1..4/6/7/9, COST-4, NET-4).
  * The cost is a RESOLVER, not a static class: a URL in the text raises the per-post
@@ -552,7 +560,7 @@ export const xPostCreate = defineTool({
       throw err;
     }
 
-    const id = res.data?.id ?? '';
+    const id = createdPostId(res) ?? '';
     const url = postUrl(id);
     // COST-4: the RESULT restates the raised URL-post price distinctly from the base
     // price (the budget meta shows only the number; this explains why it is higher).
@@ -938,8 +946,8 @@ export const xThreadCreate = defineTool({
           summary: `Thread stopped at post ${index + 1}/${input.posts.length}: ${mapped.message}${resume}`,
         };
       }
-      const id = res?.data?.id;
-      if (typeof id !== 'string' || !NUMERIC_ID_RE.test(id)) return missingReceipt(index);
+      const id = createdPostId(res);
+      if (id === undefined) return missingReceipt(index);
       const key = BigInt(id);
       if (seen.has(key)) return missingReceipt(index);
       seen.add(key);

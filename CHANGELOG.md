@@ -189,6 +189,8 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- `x_post_create` keeps a successful write and its URL pricing note when X returns an empty
+  response or an unusable ID. It returns an empty ID and the base status URL in that case.
 - `x_thread_create` stops if X reports success without a usable post ID. It keeps earlier
   receipts and asks you to verify the post before resuming, so a later reply cannot use a
   broken ID or duplicate a post that may already be live.
