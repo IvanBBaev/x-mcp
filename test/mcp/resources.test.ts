@@ -186,6 +186,7 @@ test('RES-3: the guide is listed only while a search or count tool is allowed', 
   const pricing = await readJson(h, 'x-mcp://pricing');
   const tools = Object.keys(pricing.tools as Record<string, string>);
   for (const name of SEARCH_TOOLS) assert.ok(!tools.includes(name), name);
+  assert.deepEqual(pricing.per_call_usd, {});
   assert.ok(tools.includes('x_auth_status'));
   await h.close();
 });
@@ -308,6 +309,15 @@ test('RES-5: pricing is the table the budget charges from', async () => {
   assert.equal(tools.x_post_create, 'w:post');
   assert.equal(tools.x_like_set, 'w:action');
   assert.equal(tools.x_rate_limit_status, 'local');
+  const recent = h.composition.registry.get('x_post_counts_recent');
+  const archive = h.composition.registry.get('x_post_counts_archive');
+  assert.ok(recent !== undefined && typeof recent.cost === 'string');
+  assert.ok(archive !== undefined && typeof archive.cost === 'function');
+  assert.deepEqual(pricing.per_call_usd, {
+    x_post_counts_recent: priceOf(recent.cost),
+    x_post_counts_archive: priceOf(archive.cost({ query: 'example' })),
+  });
+  assert.match(String(pricing.note), /per_call_usd once per request/);
   const operations = Object.values(pricing.operations as Record<string, number>);
   assert.ok(operations.length > 0 && operations.every((usd) => usd > 0));
   await h.close();

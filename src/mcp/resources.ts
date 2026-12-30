@@ -39,11 +39,12 @@ import {
   MUTE_DELETE_USD,
   POST_DELETE_USD,
   USER_INTERACTION_CREATE_USD,
+  priceOf,
 } from '../core/budget.js';
 import type { SessionBudget, SpendByTool } from '../core/budget.js';
 import type { SpendLedger } from '../core/ledger.js';
 import type { Registry } from '../core/registry.js';
-import type { AnyToolDef, CostClass } from '../core/tooldef.js';
+import type { AnyToolDef, CostClass, CostEstimate } from '../core/tooldef.js';
 import type { WriteRateGuard } from '../core/writerate.js';
 import type { AuthSessionProvider } from '../tools/auth.js';
 import type { SkillSet } from './skills.js';
@@ -210,12 +211,11 @@ const OPERATIONS: Readonly<Record<string, number>> = {
 /** A post whose text carries a URL (COST-4); the same figure `x_post_create` quotes. */
 const URL_POST_USD = 0.2;
 
-/** The class a tool is charged under: its static class, or its resolver's base class. */
-function costClassOf(tool: AnyToolDef): CostClass | undefined {
-  if (typeof tool.cost !== 'function') return tool.cost;
+/** Keep the resolver's override as well as the base class for flat-rate count calls. */
+function probeCost(tool: AnyToolDef): CostEstimate | undefined {
+  if (typeof tool.cost !== 'function') return { class: tool.cost };
   try {
-    const probed = tool.cost({ ids: [], users: [] });
-    return probed.class;
+    return tool.cost({ ids: [], users: [] });
   } catch {
     return undefined;
   }
@@ -228,8 +228,16 @@ function readPricing(deps: ResourceDeps): string {
     classes[cls] = { usd: price, per: PRICED_PER[cls] };
   }
   const tools: Record<string, string> = {};
+  const perCall: Record<string, number> = {};
   for (const tool of allowedTools(deps.registry)) {
-    tools[tool.name] = costClassOf(tool) ?? 'dynamic';
+    const cost = probeCost(tool);
+    tools[tool.name] = cost?.class ?? 'dynamic';
+    if (
+      cost !== undefined &&
+      (tool.name === 'x_post_counts_recent' || tool.name === 'x_post_counts_archive')
+    ) {
+      perCall[tool.name] = priceOf(cost);
+    }
   }
   return json(deps, {
     currency: 'USD',
@@ -237,10 +245,12 @@ function readPricing(deps: ResourceDeps): string {
     operations: OPERATIONS,
     url_post_usd: URL_POST_USD,
     tools,
+    per_call_usd: perCall,
     note:
       "List prices of X's pay-per-use plan as this server estimates them, before any call. " +
-      'Reads are counted per resource returned and a page is reserved in full before it is ' +
-      `read; writes per request; a post whose text carries a URL costs $${URL_POST_USD.toFixed(2)}. ` +
+      'Post counts use per_call_usd once per request, regardless of the number of buckets. ' +
+      'For paginated reads we reserve a full page and settle on the resources returned. ' +
+      `A post whose text carries a URL costs $${URL_POST_USD.toFixed(2)}. ` +
       'w:action tools are priced by their operation. Every tool result reports what it was ' +
       'charged in meta.cost_usd.',
   });
