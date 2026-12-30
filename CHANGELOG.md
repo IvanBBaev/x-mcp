@@ -189,6 +189,8 @@ development chronology lives in `WORKLOG.md`.
 - A rejected upload progress notification no longer creates an unhandled rejection.
 - Upload and status results now omit malformed optional media keys, expiry times and progress
   hints. A confirmed media ID remains available, and invalid delays no longer appear in polling advice.
+- `x_dm_send` still reports a successful send when a receipt includes a blank or non-string
+  conversation or event ID. The result keeps any usable ID and omits the malformed one.
 
 ## [0.9.0] - 2026-12-25
 

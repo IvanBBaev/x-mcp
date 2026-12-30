@@ -8,6 +8,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 
 import { mapHttpError } from '../../src/api/errors.js';
 import { WRITE_AMBIGUITY, createHttpClient } from '../../src/api/http.js';
@@ -32,6 +33,7 @@ import { UNTRUSTED_CONTENT_NOTE } from '../../src/core/render.js';
 import { ZERO_RESULTS_NOTE } from '../../src/core/render-shapes.js';
 import type { CompactDm, Page } from '../../src/core/render-shapes.js';
 import type { AnyToolDef, ToolContext } from '../../src/core/tooldef.js';
+import { renderStructuredResult, toolOutputSchema } from '../../src/mcp/structured.js';
 import {
   DM_BODIES_OMITTED_NOTE,
   DM_RETENTION_NOTE,
@@ -422,6 +424,45 @@ test('x_dm_send: a 2xx confirmation without the documented envelope still report
   assert.equal(out.summary, `Sent DM. ${DM_XCHAT_NOTE}`);
   mock.assertDone();
   await mock.close();
+});
+
+test('DRIFT-1: malformed receipt IDs cannot invalidate a successful DM send', async () => {
+  const schema: Record<string, unknown> | undefined = toolOutputSchema('x_dm_send');
+  assert.ok(schema);
+  const validate = new AjvJsonSchemaValidator().getValidator(schema);
+  const mock = mockHttp();
+  try {
+    for (const { data, expected, summary } of [
+      {
+        data: { dm_conversation_id: null, dm_event_id: '19' },
+        expected: { sent: true, event_id: '19' },
+        summary: 'Sent DM.',
+      },
+      {
+        data: { dm_conversation_id: '9-777', dm_event_id: 19 },
+        expected: { sent: true, conversation_id: '9-777' },
+        summary: 'Sent DM to conversation 9-777.',
+      },
+      {
+        data: { dm_conversation_id: { toString: false }, dm_event_id: '   ' },
+        expected: { sent: true },
+        summary: 'Sent DM.',
+      },
+    ]) {
+      mock.pool
+        .intercept({ path: '/2/dm_conversations/with/777/messages', method: 'POST' })
+        .reply(201, { data });
+      const out = await xDmSend.handler({ participant: '777', text: 'ping' }, contextFor(mock));
+      assert.deepEqual(out.data, expected);
+      assert.equal(out.summary, `${summary} ${DM_XCHAT_NOTE}`);
+      const meta = { cost_usd: 0, session_total_usd: 0 };
+      const verdict = validate(renderStructuredResult({ ...out, meta }).structuredContent);
+      assert.ok(verdict.valid, verdict.errorMessage);
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
 });
 
 // These four checks are validated by sendInput's schema (superRefine), which runs at

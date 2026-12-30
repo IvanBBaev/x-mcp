@@ -519,6 +519,12 @@ async function deliver(
   }
 }
 
+// A successful send can lack either ID. The response contract gives us
+// opaque strings, so never coerce a number or an object into an identifier.
+function receiptId(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
 /** The one target of a send, as the local write checks see it (core/guards). */
 function recipientsOf(input: z.infer<typeof sendInput>): Outbound['recipients'] {
   if (input.conversation_id !== undefined) {
@@ -580,8 +586,8 @@ export const xDmSend = defineTool({
     }
 
     // DRIFT-1: tolerate a 2xx confirmation without the documented envelope.
-    const conversationId = res.data?.dm_conversation_id;
-    const eventId = res.data?.dm_event_id;
+    const conversationId = receiptId(res.data?.dm_conversation_id);
+    const eventId = receiptId(res.data?.dm_event_id);
     const sent =
       conversationId !== undefined ? `Sent DM to conversation ${conversationId}.` : 'Sent DM.';
     return {
