@@ -213,6 +213,8 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- `x_usage_get` now labels a missing or invalid project read count as unknown, even when
+  X returns the cap or a daily breakdown. A measured zero still shows as zero.
 - `x_usage_get` keeps project totals and valid daily and app rows when a usage breakdown
   contains malformed entries. A missing date no longer appears as January 1, 1970.
 - `x_post_create` keeps a successful write and its URL pricing note when X returns an empty

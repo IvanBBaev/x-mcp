@@ -425,6 +425,87 @@ test('DRIFT-1: a degraded 200 with no errors[] at all (or an empty error object)
   await http.close();
 });
 
+test('DRIFT-1: an absent project count stays unknown beside a real cap and daily series', async () => {
+  const http = mockHttp();
+  const response = {
+    data: {
+      project_cap: '100',
+      project_id: '13',
+      daily_project_usage: [{ date: '2026-07-18', usage: '7' }],
+    },
+    errors: [{ title: `No${RLO}count`, detail: { toString: false } }],
+  };
+  http.pool
+    .intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS })
+    .reply(200, response)
+    .times(2);
+  const tool = usageTool({ budget: fakeBudget(0.02) });
+  const ctx = makeCtx(http);
+  const out = await tool.handler({}, ctx);
+  const report = out.data as UsageReport;
+  assert.equal(out.summary, 'platform usage unknown; local session estimate $0.02.');
+  assert.match(report.note, /UNKNOWN, not zero/);
+  assert.match(report.note, /platform\.posts_read field uses 0 as a placeholder/);
+  assert.match(report.note, /Platform reason: Nocount /);
+  assert.deepEqual(report.platform, {
+    project_id: '13',
+    posts_read: 0,
+    cap: 100,
+    daily: [{ date: '2026-07-18T00:00:00.000Z', posts_read: 7 }],
+  });
+  assert.deepEqual((await tool.handler({ raw: true }, ctx)).data, response);
+  http.assertDone();
+  await http.close();
+});
+
+test('DRIFT-1: missing envelopes and unusable cycle counts preserve the local estimate', async () => {
+  const http = mockHttp();
+  const tool = usageTool({ budget: fakeBudget(0.02) });
+  const ctx = makeCtx(http);
+  for (const body of [
+    '',
+    'null',
+    '{"data":null,"errors":[null]}',
+    '{"data":{}}',
+    '{"data":{"project_usage":null,"project_id":null}}',
+    '{"data":{"project_usage":" "}}',
+    '{"data":{"project_usage":"n/a"}}',
+    '{"data":{"project_usage":1e999}}',
+    '{"data":{"project_usage":-1}}',
+    '{"data":{"project_usage":1.5}}',
+  ]) {
+    http.pool
+      .intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS })
+      .reply(200, body);
+    const out = await tool.handler({}, ctx);
+    const report = out.data as UsageReport;
+    assert.equal(out.summary, 'platform usage unknown; local session estimate $0.02.', body);
+    assert.deepEqual(report.platform, { posts_read: 0 }, body);
+    assert.match(report.note, /UNKNOWN, not zero/, body);
+    assert.doesNotMatch(report.note, /Platform reason/, body);
+  }
+  http.assertDone();
+  await http.close();
+});
+
+test('DRIFT-1: numeric and string zero both report a measured 0% of a known cap', async () => {
+  const http = mockHttp();
+  const tool = usageTool({ budget: fakeBudget(0) });
+  const ctx = makeCtx(http);
+  for (const value of [0, '0']) {
+    http.pool
+      .intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS })
+      .reply(200, { data: { project_usage: value, project_cap: '100' } });
+    const out = await tool.handler({}, ctx);
+    const report = out.data as UsageReport;
+    assert.equal(out.summary, '0 of 100 posts read (0%); local session estimate $0.');
+    assert.deepEqual(report.platform, { posts_read: 0, cap: 100, percent_used: 0 });
+    assert.doesNotMatch(report.note, /UNKNOWN|placeholder/);
+  }
+  http.assertDone();
+  await http.close();
+});
+
 test('a zero platform cap (and a zero budget limit) is reported as stated but never divided by', async () => {
   // COST-7 says the cap is surfaced exactly as the platform states it — even a nonsense 0.
   // A 0 denominator must simply drop percent_used (both platform- and budget-side), never

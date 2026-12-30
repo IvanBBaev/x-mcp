@@ -131,10 +131,10 @@ const WRITE_LIMITS_NOTE =
   'every process that uses the same counter file; its limits are operator-set too, and a call ' +
   'over one is refused before anything is sent or charged.';
 
-/** DRIFT-1: a missing `data` block must not read as "nothing was consumed". */
+/** DRIFT-1: a report can include a cap and daily rows without the cycle count. */
 const DEGRADED_NOTE =
-  'The platform returned no usage block, so the platform figures are UNKNOWN, not zero — do ' +
-  'not read the absence as "no posts read this cycle".';
+  'The project read count is UNKNOWN, not zero. The required platform.posts_read field ' +
+  'uses 0 as a placeholder when X omits the count or returns an unreadable value.';
 
 /**
  * Quote the platform's own reason for an empty report (REND-2: a 200 body may carry
@@ -148,9 +148,10 @@ const DEGRADED_NOTE =
  * it here is what left the error path unguarded in the first place.
  */
 function platformReason(res: RawUsageResponse): string[] {
-  const first = res.errors?.[0];
-  if (first === undefined) return [];
-  const reason = [sanitizePlatformText(first.title), sanitizePlatformText(first.detail)]
+  const first = res?.errors?.[0];
+  if (first === undefined || first === null) return [];
+  const reason = [first.title, first.detail]
+    .map((s) => (typeof s === 'string' ? sanitizePlatformText(s) : undefined))
     .filter((s) => s !== undefined && s !== '')
     .join(': ');
   return reason === '' ? [] : [`Platform reason: ${reason}`];
@@ -220,9 +221,10 @@ function dailySeries(
 
 // --- Rendering ------------------------------------------------------------------------
 
-function renderPlatform(res: RawUsageResponse): PlatformUsage {
-  const data = res.data;
-  const postsRead = toCount(data?.project_usage);
+function renderPlatform(
+  data: RawUsageResponse['data'],
+  postsRead: number | undefined,
+): PlatformUsage {
   const cap = toCount(data?.project_cap);
   const capResetDay = toCount(data?.cap_reset_day);
 
@@ -248,7 +250,7 @@ function renderPlatform(res: RawUsageResponse): PlatformUsage {
 
   const percent = postsRead !== undefined && cap !== undefined ? pct(postsRead, cap) : undefined;
   return {
-    ...(data?.project_id !== undefined ? { project_id: data.project_id } : {}),
+    ...(typeof data?.project_id === 'string' ? { project_id: data.project_id } : {}),
     posts_read: postsRead ?? 0,
     ...(cap !== undefined ? { cap } : {}),
     ...(percent !== undefined ? { percent_used: percent } : {}),
@@ -329,9 +331,13 @@ export function createUsageTools(deps: UsageToolDeps): AnyToolDef[] {
         return { data: res, summary: 'Raw usage response.' };
       }
 
-      const platform = renderPlatform(res);
+      // Keep absence distinct from a measured zero until the compact schema needs a number.
+      const count = toCount(res?.data?.project_usage);
+      const postsRead =
+        count !== undefined && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+      const platform = renderPlatform(res?.data, postsRead);
       const notes = [
-        ...(res.data === undefined ? [DEGRADED_NOTE, ...platformReason(res)] : []),
+        ...(postsRead === undefined ? [DEGRADED_NOTE, ...platformReason(res)] : []),
         ...(clamp?.note !== undefined ? [clamp.note] : []),
         USAGE_NOTE,
         ...(deps.ledger !== undefined ? [LEDGER_NOTE] : []),
@@ -348,12 +354,12 @@ export function createUsageTools(deps: UsageToolDeps): AnyToolDef[] {
       };
 
       const capPart =
-        platform.cap !== undefined
-          ? `${platform.posts_read} of ${platform.cap} posts read` +
-            (platform.percent_used !== undefined ? ` (${platform.percent_used}%)` : '')
-          : res.data === undefined
-            ? 'platform usage unknown'
-            : `${platform.posts_read} posts read`;
+        postsRead === undefined
+          ? 'platform usage unknown'
+          : platform.cap !== undefined
+            ? `${postsRead} of ${platform.cap} posts read` +
+              (platform.percent_used !== undefined ? ` (${platform.percent_used}%)` : '')
+            : `${postsRead} posts read`;
       return {
         data: report,
         summary:
