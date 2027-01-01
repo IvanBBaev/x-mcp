@@ -262,6 +262,8 @@ development chronology lives in `WORKLOG.md`.
   cursor when another entry is malformed. Raw and compact reads count only rows in
   the returned array. A raw read reports an API error if the response has no object
   envelope.
+- `x_bookmarks_list` keeps usable posts, expansions, partial errors and the next cursor
+  when a saved post has no usable ID. Compact billing counts all returned array rows.
 
 ## [0.9.0] - 2026-12-25
 

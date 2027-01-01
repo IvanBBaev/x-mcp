@@ -47,14 +47,7 @@ import { XError, apiError } from '../core/errors.js';
 import { PAGE_DEFAULTS, pageCost, pageSize } from '../core/pagecost.js';
 import type { PageSizeInput, PageSpec } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
-import {
-  billableUnits,
-  buildPage,
-  postUrl,
-  rawSummary,
-  renderMissing,
-  renderPostPage,
-} from '../core/render.js';
+import { buildPage, postUrl, rawSummary, renderMissing, renderPosts } from '../core/render.js';
 import type { RawError, RawListResponse } from '../core/render.js';
 import type { Missing, Page } from '../core/render-shapes.js';
 import { NUMERIC_ID_RE, parsePostId } from '../core/resolve.js';
@@ -502,7 +495,13 @@ export const xBookmarksList = defineTool({
     );
     const res = await listBookmarks(ctx.http, userId, prepared.params);
     if (input.raw === true) return rawOutput(res);
-    return pageOutput(renderPostPage(res), prepared.notes, billableUnits(res));
+    const rows = bookmarkRows(res?.data);
+    // Compact the usable posts together so they still share one expansion index.
+    const { items } = renderPosts({
+      data: withIds(rows, NUMERIC_ID_RE),
+      ...(res?.includes !== undefined ? { includes: res.includes } : {}),
+    });
+    return pageOutput(bookmarkPage(items, res, true), prepared.notes, rows.length);
   },
 });
 
@@ -527,7 +526,7 @@ const folderPageFields = {
  * at all (fetched 2026-11-20), so a response without it is treated as the final page —
  * never as an error (BKF-2).
  */
-function folderPage<T>(items: readonly T[], res: RawListResponse<unknown>, untrusted: boolean) {
+function bookmarkPage<T>(items: readonly T[], res: RawListResponse<unknown>, untrusted: boolean) {
   // Keep the usable parts of a partial failure without coercing an object into an id or prose.
   const errors: RawError[] = [];
   const fields = ['resource_id', 'value', 'parameter', 'title', 'type', 'detail'] as const;
@@ -589,7 +588,7 @@ export const xBookmarkFoldersList = defineTool({
     if (input.raw === true) return rawOutput(res);
     const rows = bookmarkRows(res?.data);
     const items = withIds(rows, FOLDER_ID_PATTERN).map(renderFolder);
-    return pageOutput(folderPage(items, res, true), prepared.notes, rows.length);
+    return pageOutput(bookmarkPage(items, res, true), prepared.notes, rows.length);
   },
 });
 
@@ -635,7 +634,7 @@ export const xBookmarkFolderPosts = defineTool({
     const rows = bookmarkRows(res?.data);
     const items = withIds(rows, NUMERIC_ID_RE).map(({ id }) => ({ id, url: postUrl(id) }));
     // Ids carry no third-party text, so no untrusted-content note (REND-6 is about text).
-    return pageOutput(folderPage(items, res, false), prepared.notes, rows.length);
+    return pageOutput(bookmarkPage(items, res, false), prepared.notes, rows.length);
   },
 });
 

@@ -642,6 +642,70 @@ test('bookmarks list: GET /2/users/me-id/bookmarks renders a compact page (REND-
   await mock.close();
 });
 
+test('REND-2: a broken bookmark keeps its neighbors, expansions, errors and cursor', async () => {
+  const mock = mockHttp();
+  try {
+    const request = { path: '/2/users/9/bookmarks', method: 'GET' };
+    const first = { id: '11', text: 'first', author_id: '42' };
+    const last = { id: '12', text: 'last' };
+    const body = {
+      data: [first, null, last],
+      includes: { users: [{ id: '42', username: 'sample' }] },
+      errors: [null, { resource_id: '13', title: 'Forbidden' }],
+      meta: { next_token: ' +opaque= ' },
+    };
+    for (const raw of [false, true]) {
+      const query = { ...BOOKMARK_FIELD_PARAMS, max_results: raw ? '10' : '100' };
+      interceptMe(mock);
+      mock.pool.intercept({ ...request, query }).reply(200, body);
+      const out = await xBookmarksList.handler({ raw }, contextFor(mock));
+      assert.equal(out.units, 3);
+      if (raw) {
+        assert.deepEqual(out.data, body);
+        assert.equal(out.summary, `3 raw result(s). ${UNTRUSTED_CONTENT_NOTE}`);
+      } else {
+        assert.deepEqual(out.data, {
+          items: [
+            { id: '11', text: 'first', author: '@sample', url: 'https://x.com/i/status/11' },
+            { id: '12', text: 'last', author: '', url: 'https://x.com/i/status/12' },
+          ],
+          result_count: 2,
+          missing: [{ id: '13', reason: 'protected' }],
+          next_token: body.meta.next_token,
+          note: UNTRUSTED_CONTENT_NOTE,
+        });
+        assert.equal(out.summary, '2 result(s), more available.');
+      }
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('COST-3: compact bookmarks count only array rows and never invent a post id', async () => {
+  const mock = mockHttp();
+  try {
+    const path = '/2/users/9/bookmarks';
+    const query = { ...BOOKMARK_FIELD_PARAMS, max_results: '100' };
+    for (const data of [{ length: 37 }, 'not a page', [{}, { id: 8 }, { id: 'x' }]]) {
+      const body = { data, meta: { next_token: '  ' }, errors: [{ resource_id: '8' }] };
+      interceptMe(mock);
+      mock.pool.intercept({ path, method: 'GET', query }).reply(200, body);
+      const out = await xBookmarksList.handler({}, contextFor(mock));
+      assert.equal(out.units, Array.isArray(data) ? 3 : 0);
+      const page = out.data as CompactPageResult;
+      assert.deepEqual(page.items, []);
+      assert.equal(page.result_count, 0);
+      assert.equal(page.next_token, undefined);
+      assert.match(page.note ?? '', /unavailable/i);
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
 test('PAGE-1: page_token rides the wire as pagination_token, next_token comes back', async () => {
   const mock = mockHttp();
   interceptMe(mock);
