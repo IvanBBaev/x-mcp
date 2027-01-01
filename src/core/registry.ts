@@ -445,6 +445,10 @@ export function createRegistry(tools: readonly AnyToolDef[], deps: RegistryDeps)
       if (needed !== undefined && needed !== deps.credentialMode) {
         throw credentialModeError(tool, needed);
       }
+      if (deps.credentialMode === 'app-only') {
+        const option = tool.userOnlyFor?.(input);
+        if (option !== undefined) throw credentialModeError(tool, 'user', option);
+      }
     }
 
     // The price is a pure function of the input. One estimate object serves the whole call:
@@ -677,14 +681,19 @@ export function requiredCredential(tool: AnyToolDef): CredentialMode | undefined
  * not retryable), the same class as X's own AUTH-17 mapping, and it names the mode to run.
  * It also says that nothing was sent or charged.
  */
-export function credentialModeError(tool: AnyToolDef, needed: CredentialMode): XError {
+export function credentialModeError(
+  tool: AnyToolDef,
+  needed: CredentialMode,
+  option?: string,
+): XError {
+  const subject = option === undefined ? `"${tool.name}"` : `"${tool.name}" with ${option}`;
   const message =
     needed === 'app-only'
       ? `"${tool.name}" accepts only an app-only bearer token, and this process signs with a ` +
         'user-context token (`X_MCP_AUTH_MODE=oauth2`). Refused locally (AUTH-17): nothing was ' +
         'sent or charged, and retrying will not help. Run a process with ' +
         '`X_MCP_AUTH_MODE=app-only` and `X_MCP_BEARER_TOKEN` for this tool.'
-      : `"${tool.name}" needs a user-context token, and this process signs with an app-only ` +
+      : `${subject} needs a user-context token, and this process signs with an app-only ` +
         'bearer token (`X_MCP_AUTH_MODE=app-only`). Refused locally (AUTH-17): nothing was ' +
         'sent or charged, and retrying will not help. Run a process in the default ' +
         '`X_MCP_AUTH_MODE=oauth2` mode (after the `authorize` subcommand) for this tool.';

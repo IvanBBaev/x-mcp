@@ -388,19 +388,20 @@ test('RATE-2/INT-3: a SUCCESSFUL read that spends the last unit refuses the next
   // The look-ahead the preflight gate promises (RATE-2): a 200 whose headers say the window
   // is spent trains the bucket exactly as the 429 after it would — so the second call is
   // refused locally, before the origin ever gets to answer it with a 429 (T-320 F6).
-  mock.pool
-    .intercept({ path: '/2/users/me', method: 'GET', query: USERS_PROJECTION })
-    .reply(200, loadFixture<RawSingleResponse<RawUser>>('users/me.json'), {
-      headers: {
-        'x-rate-limit-limit': '25',
-        'x-rate-limit-remaining': '0',
-        'x-rate-limit-reset': String(Math.floor(Date.now() / 1000) + 900),
-      },
-    });
+  // Use an id here: app-only can read public profiles but has no `me` (AUTH-17).
+  const query = { ids: ME_ID, ...USERS_PROJECTION };
+  const body = { data: [{ id: ME_ID, username: 'example', name: 'Example' }] };
+  mock.pool.intercept({ path: '/2/users', method: 'GET', query }).reply(200, body, {
+    headers: {
+      'x-rate-limit-limit': '25',
+      'x-rate-limit-remaining': '0',
+      'x-rate-limit-reset': String(Math.floor(Date.now() / 1000) + 900),
+    },
+  });
 
   const client = await connect(composeFor(mock));
 
-  const first = await call(client, 'x_user_get', { users: ['me'] });
+  const first = await call(client, 'x_user_get', { users: [ME_ID] });
   assert.notEqual(first.isError, true);
   assert.deepEqual(
     textPayload<Rendered<{ items: Array<{ id: string }> }>>(first).data.items.map((u) => u.id),
@@ -424,9 +425,13 @@ test('RATE-2/INT-3: a SUCCESSFUL read that spends the last unit refuses the next
     [{ limit: 25, remaining: 0, exhausted: true }],
   );
 
-  // No interceptor is registered for a second `me` read: reaching the network would fail
+  // A known credential mismatch must still win before the exhausted bucket.
+  const self = await call(client, 'x_user_get', { users: [ME_ID, 'me'] });
+  assert.equal(textPayload<RenderedError>(self).error.kind, 'auth');
+
+  // No interceptor is registered for a second id read: reaching the network would fail
   // the mock, so a `rate-limit` error here can only have come from the local preflight.
-  const refused = await call(client, 'x_user_get', { users: ['me'] });
+  const refused = await call(client, 'x_user_get', { users: [ME_ID] });
   assert.equal(refused.isError, true);
   assert.equal(textPayload<RenderedError>(refused).error.kind, 'rate-limit');
 

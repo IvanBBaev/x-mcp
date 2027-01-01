@@ -220,6 +220,9 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- Under app-only authentication, `x_user_get` refuses a batch containing the `me` self
+  reference before sending any requests or charging the session. Use a user token for
+  self lookups. The explicit handle `@me` still works with an app token.
 - List reads now count returned rows only when X supplies an array. A string or an object
   with a `length` property could overstate the session cost estimate or interrupt a partial
   page. Compact pages keep the cursor and missing entries, and raw page summaries use the

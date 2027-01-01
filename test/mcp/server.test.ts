@@ -986,6 +986,73 @@ test('AUTH-17/OD-1: under an app-only bearer a user-only tool stays listed but r
   await mock.close();
 });
 
+test('AUTH-17: app-only self lookups refuse the batch before charging or dispatch', async () => {
+  const mock = mockHttp();
+  const { composition, requests } = composeTimed(mock);
+  const client = await connect(composition);
+
+  for (const users of [['me'], ['12', ' ME '], ['@other', 'me']]) {
+    const result = await call(client, 'x_user_get', { users });
+    assert.equal(result.isError, true);
+    const err = textPayload<RenderedError>(result).error;
+    assert.equal(err.kind, 'auth');
+    assert.equal(err.retryable, false);
+    assert.match(err.message, /`me`/);
+    assert.match(err.message, /X_MCP_AUTH_MODE=oauth2/);
+  }
+  const invalid = await call(client, 'x_user_get', { users: ['me', 'bad handle'] });
+  assert.equal(textPayload<RenderedError>(invalid).error.kind, 'validation');
+  assert.equal(composition.budget.total(), 0);
+  assert.equal(requests(), 0);
+
+  await client.close();
+  await mock.close();
+});
+
+test('AUTH-17: policy still decides before the self lookup credential check', async () => {
+  const mock = mockHttp();
+  const { composition, requests } = composeTimed(mock, { X_MCP_POLICY_DENY: 'read:user' });
+  const client = await connect(composition);
+
+  const result = await call(client, 'x_user_get', { users: ['me'] });
+  assert.equal(textPayload<RenderedError>(result).error.kind, 'policy');
+  assert.equal(requests(), 0);
+  assert.equal(composition.budget.total(), 0);
+
+  await client.close();
+  await mock.close();
+});
+
+test('AUTH-17: app-only @me uses the handle route and a user token can read me', async () => {
+  const fields = {
+    'user.fields':
+      'created_at,description,location,public_metrics,protected,url,verified,username,name',
+  };
+  const profile = { id: '12', username: 'me', name: 'Example' };
+  for (const userContext of [false, true]) {
+    const mock = mockHttp();
+    if (userContext) {
+      mock.pool
+        .intercept({ path: '/2/users/me', method: 'GET', query: fields })
+        .reply(200, { data: profile });
+    } else {
+      mock.pool
+        .intercept({ path: '/2/users/by', method: 'GET', query: { usernames: 'me', ...fields } })
+        .reply(200, { data: [profile] });
+    }
+    const { composition, requests } = composeTimed(mock, {}, userContext);
+    const client = await connect(composition);
+    const users = userContext ? ['me'] : ['@me'];
+    const result = await call(client, 'x_user_get', { users });
+    assert.notEqual(result.isError, true);
+    assert.equal(requests(), 1);
+    assert.ok(composition.budget.total() > 0);
+    mock.assertDone();
+    await client.close();
+    await mock.close();
+  }
+});
+
 test('ART-5/AUTH-17: under an app-only bearer the article writes refuse locally — no request, no charge', async () => {
   const mock = mockHttp();
   const composition = composeFor(mock, { X_MCP_POLICY: 'publish' });

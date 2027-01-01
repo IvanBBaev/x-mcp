@@ -195,9 +195,11 @@ Phase tags (`P1`–`P3`) mark when the behavior must exist, matching
   Since 2026-11-19 (OD-1) the known mismatches never reach X: the registry refuses them
   after the policy check and before the rate-limit preflight and the budget charge, with
   the same `auth` class and remediation — a `user-only` tool under an app-only bearer, and
-  a tool marked `credential: 'app-only'` (counts/all, usage) under `oauth2`. The tools stay
-  registered (0 B `tools/list`). Tests assert zero requests and zero charge; X's own
-  refusal mapping stays the fallback for an endpoint the registry does not know about.
+  a tool marked `credential: 'app-only'` (counts/all, usage) under `oauth2`. An app-only
+  `x_user_get` batch containing the `me` sentinel is refused in full before any id or
+  handle lookup. Explicit `@me` remains a handle. The tools stay registered (0 B
+  `tools/list`). Tests assert zero requests and zero charge. X's own refusal mapping
+  stays the fallback for an endpoint the registry does not know about.
 
 - **AUTH-18 — Re-authorizing needs no restart** `P2` `[new]`
   In the terminal state (AUTH-8) every call re-reads the token store first. A pair whose

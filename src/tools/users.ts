@@ -49,6 +49,10 @@ export function createUsersTools(deps: UsersToolDeps) {
     policy: 'read:user',
     availability: 'app+user',
     scopes: ['users.read'],
+    // An app token can look up @me, but cannot resolve the self sentinel. Classify
+    // the whole batch first so malformed references still fail validation.
+    userOnlyFor: (input) =>
+      input.users.map(classifyUserRef).some((ref) => ref.kind === 'me') ? '`me`' : undefined,
     // `me` is one lookup however often it is named; every id and handle can return a record.
     cost: (input) => {
       const refs = input.users.map(classifyUserRef);

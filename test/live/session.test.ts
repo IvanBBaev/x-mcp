@@ -431,11 +431,13 @@ test('the harness unit rail stops BEFORE the cap: at 20 units the next call is r
 
 // --- reportedHandle, printSummary, close -----------------------------------------------
 
-test('reportedHandle() asks x_user_get for `me` through the pipeline and returns the @handle X reports', async () => {
+test('reportedHandle() cannot identify a user with app-only credentials (AUTH-17)', async () => {
   const h = await openHarness();
   try {
-    interceptMe(h.mock).reply(200, loadFixture<object>('users/me.json'));
-    assert.equal(await h.session.reportedHandle(), '@self_bot');
+    await assert.rejects(h.session.reportedHandle(), { message: /^x_user_get failed \[auth\]: / });
+    assert.equal(h.wire.sent(), 0);
+    assert.equal(h.session.composition.budget.total(), 0);
+    // The operator guard counts attempts even when the server refuses before dispatch.
     assert.deepEqual(h.session.guard.report().calls, ['x_user_get x1 ($0.0100)']);
     h.mock.assertDone();
   } finally {

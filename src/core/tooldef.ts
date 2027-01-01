@@ -295,6 +295,12 @@ export interface ToolDef<I = unknown> {
    */
   readonly credential?: 'app-only';
   /**
+   * For a mixed read, name the option that selects a user-only endpoint, if any.
+   * Return only a fixed label, never user data. The registry checks this after policy
+   * and before pricing the batch (AUTH-17).
+   */
+  readonly userOnlyFor?: (input: I) => string | undefined;
+  /**
    * Set on a write that accepts `dry_run` (Q14). With `dry_run: true` the registry runs every
    * local gate, quotes the price without charging, and returns this preview in place of the
    * handler's result — no request, no charge, no token refresh.
@@ -357,6 +363,7 @@ export function defineTool<S extends z.ZodType>(def: {
   readonly phase: 1 | 2 | 3;
   readonly conditional?: boolean;
   readonly credential?: 'app-only';
+  readonly userOnlyFor?: (input: z.infer<S>) => string | undefined;
   readonly preview?: ToolPreviewer<z.infer<S>>;
   readonly confirmNote?: string;
   readonly writeUnits?: (input: z.infer<S>) => number;
