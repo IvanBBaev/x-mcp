@@ -586,6 +586,63 @@ test('DRIFT-1: an unparseable cap string drops the cap — the summary falls bac
   await http.close();
 });
 
+test('DRIFT-1: unusable caps cannot produce non-finite or misleading percentages', async () => {
+  const http = mockHttp();
+  const tool = usageTool({ budget: fakeBudget(0) });
+  const ctx = makeCtx(http);
+  for (const cap of ['1e-310', -1, 0.5, '9007199254740992', '0x10']) {
+    http.pool
+      .intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS })
+      .reply(200, { data: { project_usage: '3', project_cap: cap, cap_reset_day: -1 } });
+    const out = await tool.handler({}, ctx);
+    assert.deepEqual((out.data as UsageReport).platform, { posts_read: 3 });
+    assert.equal(out.summary, '3 posts read; local session estimate $0.');
+  }
+  http.assertDone();
+  await http.close();
+});
+
+test('DRIFT-1: invalid app counts never offset valid reads or round unsafe totals', async () => {
+  const http = mockHttp();
+  const response = {
+    data: {
+      project_usage: '5',
+      daily_project_usage: [
+        { date: '2026-07-17', usage: '-2' },
+        { date: '2026-07-18', usage: '0' },
+        { date: '2026-07-19', usage: 5 },
+      ],
+      daily_client_app_usage: [
+        { client_app_id: 'a', usage: [{ usage: '5' }, { usage: '-2' }, { usage: 1.5 }] },
+        { client_app_id: 'b', usage: [{ usage: Number.MAX_SAFE_INTEGER }, { usage: 1 }] },
+        { client_app_id: 'c', usage: [{ usage: '0' }] },
+        { client_app_id: 'd', usage: [{ usage: -1 }] },
+      ],
+    },
+  };
+  http.pool
+    .intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS })
+    .reply(200, response)
+    .times(2);
+  const tool = usageTool({ budget: fakeBudget(0) });
+  const ctx = makeCtx(http);
+  const out = await tool.handler({}, ctx);
+  assert.deepEqual((out.data as UsageReport).platform, {
+    posts_read: 5,
+    daily: [
+      { date: '2026-07-18T00:00:00.000Z', posts_read: 0 },
+      { date: '2026-07-19T00:00:00.000Z', posts_read: 5 },
+    ],
+    by_app: [
+      { client_app_id: 'a', posts_read: 5 },
+      { client_app_id: 'c', posts_read: 0 },
+    ],
+  });
+  assert.deepEqual((await tool.handler({ raw: true }, ctx)).data, response);
+  http.assertDone();
+  await http.close();
+});
+
 test('REND-9 / DRIFT-1: malformed daily and per-app entries are skipped or zeroed, never invented', async () => {
   const http = mockHttp();
   http.pool

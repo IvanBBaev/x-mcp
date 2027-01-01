@@ -174,11 +174,28 @@ function usd(n: number): number {
  * Read a counter that the endpoint may return as a number, as a numeric string, or not at
  * all. Anything unparseable becomes `undefined` — never a fabricated 0.
  */
-function toCount(value: string | number | undefined): number | undefined {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  if (typeof value !== 'string' || value.trim() === '') return undefined;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : undefined;
+function toCount(value: unknown): number | undefined {
+  const n = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+}
+
+/** Missing usage defaults to zero. A malformed observation contributes no measurement. */
+function dayCount(day: RawDailyUsage | null): number | undefined {
+  if (!day || typeof day !== 'object' || Array.isArray(day)) return undefined;
+  return day.usage === undefined ? 0 : toCount(day.usage);
+}
+
+function appCount(days: readonly (RawDailyUsage | null)[]): number | undefined {
+  let total = 0;
+  let measured = days.length === 0;
+  for (const day of days) {
+    const count = dayCount(day);
+    if (count === undefined) continue;
+    total += count;
+    if (!Number.isSafeInteger(total)) return undefined;
+    measured = true;
+  }
+  return measured ? total : undefined;
 }
 
 // --- days clamp -----------------------------------------------------------------------
@@ -233,8 +250,9 @@ function renderPlatform(
     // new Date(null) invents an epoch day, and coercing an object can throw.
     if (typeof day?.date !== 'string' && typeof day?.date !== 'number') continue;
     const date = toIso(day.date); // REND-9: ISO-8601 UTC.
-    if (date === undefined) continue;
-    daily.push({ date, posts_read: toCount(day.usage) ?? 0 });
+    const count = dayCount(day);
+    if (date === undefined || count === undefined) continue;
+    daily.push({ date, posts_read: count });
   }
 
   const byApp: UsageByApp[] = [];
@@ -243,8 +261,8 @@ function renderPlatform(
     // An omitted series defaults to empty. An explicit null is a malformed breakdown.
     const days = app.usage === undefined ? [] : usageRows<RawDailyUsage>(app.usage);
     if (days === undefined) continue;
-    const total = days.reduce((sum, day) => sum + (toCount(day?.usage) ?? 0), 0);
-    if (!Number.isFinite(total)) continue;
+    const total = appCount(days);
+    if (total === undefined) continue;
     byApp.push({ client_app_id: app.client_app_id, posts_read: total });
   }
 
@@ -332,9 +350,7 @@ export function createUsageTools(deps: UsageToolDeps): AnyToolDef[] {
       }
 
       // Keep absence distinct from a measured zero until the compact schema needs a number.
-      const count = toCount(res?.data?.project_usage);
-      const postsRead =
-        count !== undefined && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+      const postsRead = toCount(res?.data?.project_usage);
       const platform = renderPlatform(res?.data, postsRead);
       const notes = [
         ...(postsRead === undefined ? [DEGRADED_NOTE, ...platformReason(res)] : []),

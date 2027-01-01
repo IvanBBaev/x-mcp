@@ -220,6 +220,8 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- `x_usage_get` ignores malformed read counts and caps. Negative reads no longer reduce app
+  totals, and an unsafe total or a percentage based on an invalid cap stays out of the report.
 - `x_usage_get` now labels a missing or invalid project read count as unknown, even when
   X returns the cap or a daily breakdown. A measured zero still shows as zero.
 - `x_usage_get` keeps project totals and valid daily and app rows when a usage breakdown
