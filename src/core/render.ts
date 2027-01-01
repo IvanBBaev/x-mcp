@@ -366,7 +366,9 @@ export function postUrl(id: string): string {
  * number; returns `undefined` for an absent or unparseable value (never throws).
  */
 export function toIso(value: string | number | undefined): string | undefined {
-  if (value === undefined) return undefined;
+  // Wire fields are unchecked. Date coerces null and false to the epoch and
+  // can throw while coercing a malformed object, losing the rest of the page.
+  if (typeof value !== 'string' && typeof value !== 'number') return undefined;
   const date = new Date(value);
   const time = date.getTime();
   return Number.isNaN(time) ? undefined : date.toISOString();

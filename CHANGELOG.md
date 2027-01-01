@@ -269,6 +269,8 @@ development chronology lives in `WORKLOG.md`.
 - Compact reads keep successful items and readable failure reasons when part of
   `errors[]` is malformed. An unreadable error list on an empty page now reports
   an unavailable result.
+- Compact reads omit invalid timestamps from X. A null date no longer appears
+  as January 1970, and a damaged date leaves the rest of the report readable.
 
 ## [0.9.0] - 2026-12-25
 

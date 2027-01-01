@@ -432,6 +432,39 @@ test('x_post_counts_recent: maps buckets to numeric counts with a total', async 
   await http.close();
 });
 
+test('REND-9: unreadable bucket dates keep counts and other boundaries intact', async () => {
+  const http = mockHttp();
+  try {
+    const end = '2026-07-19T00:00:00.000Z';
+    const body = {
+      data: [
+        { start: null, end, post_count: 7 },
+        { start: end, end: { toString: false }, post_count: 3 },
+      ],
+    };
+    for (const raw of [false, true]) {
+      http.pool
+        .intercept({ path: '/2/tweets/counts/recent', method: 'GET', query: { query: 'x' } })
+        .reply(200, body);
+      const out = await xPostCountsRecent.handler({ query: 'x', raw }, makeCtx(http));
+      if (raw) {
+        assert.deepEqual(out.data, body);
+      } else {
+        assert.deepEqual(out.data, {
+          counts: [
+            { end, count: 7 },
+            { start: end, count: 3 },
+          ],
+          total: 10,
+        });
+      }
+    }
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
+});
+
 test('x_post_counts_recent: granularity and page_token ride the wire, the window ISO-normalized', async () => {
   const http = mockHttp();
   // Pins every optional query param the tool can forward: granularity passes through, the

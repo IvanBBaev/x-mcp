@@ -417,6 +417,24 @@ test('REND-9: timestamps normalise to ISO-8601 UTC', () => {
   assert.equal(toIso(undefined), undefined);
 });
 
+test('REND-9: malformed dates neither invent an instant nor discard the page', () => {
+  const iso = '2026-07-19T00:00:00.000Z';
+  const page = renderPostPage({
+    data: [
+      { id: '1', created_at: null },
+      { id: '2', created_at: false },
+      { id: '3', created_at: [iso] },
+      { id: '4', created_at: { toString: 1 } },
+      { id: '5', created_at: 0 },
+      { id: '6', created_at: iso },
+    ],
+  } as never);
+  assert.equal(page.result_count, 6);
+  for (const post of page.items.slice(0, 4)) assert.equal(Object.hasOwn(post, 'created_at'), false);
+  assert.equal(page.items[4]?.created_at, '1970-01-01T00:00:00.000Z');
+  assert.equal(page.items[5]?.created_at, iso);
+});
+
 test('REND-10: raw:true max_results is capped at 25', () => {
   assert.equal(capRawMaxResults(100), 25);
   assert.equal(capRawMaxResults(25), 25);
