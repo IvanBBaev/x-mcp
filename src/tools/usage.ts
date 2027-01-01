@@ -185,6 +185,19 @@ function dayCount(day: RawDailyUsage | null): number | undefined {
   return day.usage === undefined ? 0 : toCount(day.usage);
 }
 
+/**
+ * Date can roll February 29 into March in a non-leap year. Check the source day before
+ * converting the full timestamp, since an offset can move a valid reading across midnight UTC.
+ */
+function dailyInstant(value: unknown): string | undefined {
+  if (typeof value === 'number') return toIso(value);
+  if (typeof value !== 'string') return undefined;
+  const stamp = value.trim();
+  const day = stamp.slice(0, 10);
+  if (toIso(day)?.slice(0, 10) !== day) return undefined;
+  return toIso(stamp);
+}
+
 function appCount(days: readonly (RawDailyUsage | null)[]): number | undefined {
   let total = 0;
   let measured = days.length === 0;
@@ -247,9 +260,7 @@ function renderPlatform(
 
   const daily: UsageDaily[] = [];
   for (const day of dailySeries(data?.daily_project_usage)) {
-    // new Date(null) invents an epoch day, and coercing an object can throw.
-    if (typeof day?.date !== 'string' && typeof day?.date !== 'number') continue;
-    const date = toIso(day.date); // REND-9: ISO-8601 UTC.
+    const date = dailyInstant(day?.date);
     const count = dayCount(day);
     if (date === undefined || count === undefined) continue;
     daily.push({ date, posts_read: count });

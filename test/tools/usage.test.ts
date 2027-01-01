@@ -680,6 +680,60 @@ test('REND-9 / DRIFT-1: malformed daily and per-app entries are skipped or zeroe
   await http.close();
 });
 
+test('REND-9: an impossible date cannot move reads into the following month', async () => {
+  const http = mockHttp();
+  const response = {
+    data: {
+      project_usage: '17',
+      daily_project_usage: {
+        usage: [
+          { date: '2026-02-29', usage: '4' },
+          { date: '2026-03-01', usage: '5' },
+          { date: '2026-04-31T12:00:00Z', usage: '6' },
+          { date: '2026-05', usage: '2' },
+        ],
+      },
+    },
+  };
+  http.pool
+    .intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS })
+    .reply(200, response)
+    .times(2);
+  const tool = usageTool({ budget: fakeBudget(0) });
+  const ctx = makeCtx(http);
+  const out = await tool.handler({}, ctx);
+  assert.deepEqual((out.data as UsageReport).platform, {
+    posts_read: 17,
+    daily: [{ date: '2026-03-01T00:00:00.000Z', posts_read: 5 }],
+  });
+  assert.deepEqual((await tool.handler({ raw: true }, ctx)).data, response);
+  http.assertDone();
+  await http.close();
+});
+
+test('REND-9: validate the local leap day before applying the timestamp offset', async () => {
+  const http = mockHttp();
+  http.pool.intercept({ path: '/2/usage/tweets', method: 'GET', query: FIELD_PARAMS }).reply(200, {
+    data: {
+      project_usage: '10',
+      daily_project_usage: [
+        { date: '2024-02-29T23:30:00-02:00', usage: '3' },
+        { date: '2024-03-02T00:30:00+02:00', usage: '4' },
+        { date: '2024-03-03T25:30:00Z', usage: '2' },
+        { date: 0, usage: '1' },
+      ],
+    },
+  });
+  const out = await usageTool({ budget: fakeBudget(0) }).handler({}, makeCtx(http));
+  assert.deepEqual((out.data as UsageReport).platform.daily, [
+    { date: '2024-03-01T01:30:00.000Z', posts_read: 3 },
+    { date: '2024-03-01T22:30:00.000Z', posts_read: 4 },
+    { date: '1970-01-01T00:00:00.000Z', posts_read: 1 },
+  ]);
+  http.assertDone();
+  await http.close();
+});
+
 test('DRIFT-1: malformed breakdown rows do not hide usage totals or intact siblings', async () => {
   const http = mockHttp();
   const response = {
