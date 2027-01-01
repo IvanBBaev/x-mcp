@@ -252,6 +252,8 @@ development chronology lives in `WORKLOG.md`.
   name. Both name sources use the same text cleanup as list reads.
 - `x_bookmark_folder_create` keeps a successful creation when X omits or damages the
   receipt. It checks the folder ID and name separately and falls back to the requested name.
+- A bulk `x_bookmark_set` keeps valid results when another entry is unreadable. An empty
+  error list alone no longer marks every requested post as saved.
 
 ## [0.9.0] - 2026-12-25
 

@@ -270,6 +270,11 @@ interface BookmarkedPost {
   readonly bookmarked: boolean;
 }
 
+/** A broken response array must not discard the usable half of a bulk receipt. */
+function bookmarkRows<T>(rows: readonly T[] | undefined): readonly (T | null)[] {
+  return Array.isArray(rows) ? (rows as readonly (T | null)[]) : [];
+}
+
 /**
  * Account for every requested post exactly once: X's per-post answer goes to `items`, its
  * per-post error (or its silence) to `missing`. Only an answer with neither `data` nor
@@ -277,24 +282,40 @@ interface BookmarkedPost {
  */
 function bulkBookmarkResult(
   postIds: readonly string[],
-  res: RawBulkBookmarkResponse,
+  res: RawBulkBookmarkResponse | null | undefined,
 ): { items: readonly BookmarkedPost[]; missing?: readonly Missing[] } {
-  const saved = new Map((res.data ?? []).map((entry) => [entry.tweet_id, entry]));
-  const failed = new Map((res.errors ?? []).map((error) => [error.tweet_id, error]));
-  const bare = res.data === undefined && failed.size === 0;
+  const saved = new Map<string, boolean>();
+  for (const entry of bookmarkRows(res?.data)) {
+    if (typeof entry?.tweet_id !== 'string') continue;
+    if (entry.bookmarked !== undefined && typeof entry.bookmarked !== 'boolean') continue;
+    // A duplicate without a state cannot override an explicit rejection.
+    saved.set(entry.tweet_id, entry.bookmarked !== false && saved.get(entry.tweet_id) !== false);
+  }
+  const failed = new Map<string, RawError>();
+  for (const error of bookmarkRows(res?.errors)) {
+    if (typeof error?.tweet_id !== 'string') continue;
+    failed.set(error.tweet_id, {
+      ...(typeof error.title === 'string' ? { title: error.title } : {}),
+      ...(typeof error.detail === 'string' ? { detail: error.detail } : {}),
+    });
+  }
+  // BKF-8: check the wire shape before filtering. Even an empty errors array
+  // makes this a per-post response, so every unmentioned post is missing.
+  const bare =
+    res == null ||
+    (typeof res === 'object' &&
+      !Array.isArray(res) &&
+      res.data === undefined &&
+      res.errors === undefined);
   const items: BookmarkedPost[] = [];
   const errors: RawError[] = [];
   for (const id of postIds) {
-    const entry = saved.get(id);
-    if (entry !== undefined || bare) {
-      items.push({ post_id: id, url: postUrl(id), bookmarked: entry?.bookmarked ?? true });
+    const state = saved.get(id);
+    const failure = failed.get(id);
+    if (bare || (state !== undefined && failure === undefined)) {
+      items.push({ post_id: id, url: postUrl(id), bookmarked: state ?? true });
     } else {
-      const { title, detail } = failed.get(id) ?? {};
-      errors.push({
-        resource_id: id,
-        ...(title !== undefined ? { title } : {}),
-        ...(detail !== undefined ? { detail } : {}),
-      });
+      errors.push({ resource_id: id, ...failure });
     }
   }
   return errors.length > 0 ? { items, missing: renderMissing(errors) } : { items };

@@ -1182,7 +1182,7 @@ test('BKF-4: an over-long folder name from X is capped at the name field length'
 async function bulkAdd(
   input: Record<string, unknown>,
   body: string,
-  reply: Record<string, unknown>,
+  reply: Record<string, unknown> | string,
 ): Promise<{ data: unknown; summary?: string | undefined }> {
   const mock = mockHttp();
   interceptMe(mock);
@@ -1273,7 +1273,78 @@ test('BKF-8: a post X does not mention is missing, never assumed saved', async (
 });
 
 test('BKF-8: a bare 2xx for a bulk add counts as success, as for a single post', async () => {
-  const out = await bulkAdd({ post_ids: ['1', '2'] }, '{"tweet_ids":["1","2"]}', {});
-  assert.deepEqual(out.data, { action: 'add', items: [saved('1'), saved('2')] });
-  assert.equal(out.summary, 'Bookmarked 2 of 2 post(s).');
+  for (const reply of [{}, '', 'null']) {
+    const out = await bulkAdd({ post_ids: ['1', '2'] }, '{"tweet_ids":["1","2"]}', reply);
+    assert.deepEqual(out.data, { action: 'add', items: [saved('1'), saved('2')] });
+    assert.equal(out.summary, 'Bookmarked 2 of 2 post(s).');
+  }
+});
+
+test('BKF-8: an empty errors array cannot confirm unmentioned posts', async () => {
+  const input = { post_ids: ['1', '2'] };
+  const body = '{"tweet_ids":["1","2"]}';
+  const missing = { id: '2', reason: 'unavailable' };
+  const none = await bulkAdd(input, body, { errors: [] });
+  assert.deepEqual(none.data, {
+    action: 'add',
+    items: [],
+    missing: [{ id: '1', reason: 'unavailable' }, missing],
+  });
+  assert.equal(none.summary, 'Bookmarked 0 of 2 post(s); 2 failed.');
+
+  const partial = await bulkAdd(input, body, {
+    data: [{ tweet_id: '1', bookmarked: true }],
+    errors: [],
+  });
+  assert.deepEqual(partial.data, { action: 'add', items: [saved('1')], missing: [missing] });
+  assert.equal(partial.summary, 'Bookmarked 1 of 2 post(s); 1 failed.');
+});
+
+test('BKF-8: damaged bulk rows keep their neighbors and cannot invent success', async () => {
+  const ids = ['1', '2', '3', '4', '5'];
+  const out = await bulkAdd({ post_ids: ids }, JSON.stringify({ tweet_ids: ids }), {
+    data: [
+      null,
+      { tweet_id: '5', bookmarked: false },
+      { tweet_id: '1' },
+      { tweet_id: '2', bookmarked: 'false' },
+      { tweet_id: '3', bookmarked: true },
+      { tweet_id: '5' },
+    ],
+    errors: [
+      null,
+      { tweet_id: '3', title: 'Not Found' },
+      { tweet_id: '4', title: { toString: false }, detail: 'protected' },
+    ],
+  });
+  assert.deepEqual(out.data, {
+    action: 'add',
+    items: [saved('1'), { ...saved('5'), bookmarked: false }],
+    missing: [
+      { id: '2', reason: 'unavailable' },
+      { id: '3', reason: 'not-found' },
+      { id: '4', reason: 'protected' },
+    ],
+  });
+  assert.equal(out.summary, 'Bookmarked 1 of 5 post(s); 4 failed.');
+});
+
+test('BKF-8: damaged arrays never trigger the bare success fallback', async () => {
+  for (const reply of [{ errors: [null] }, { errors: {} }, { data: {} }, { data: null }]) {
+    const out = await bulkAdd({ post_ids: ['1'] }, '{"tweet_ids":["1"]}', reply);
+    assert.deepEqual(out.data, {
+      action: 'add',
+      items: [],
+      missing: [{ id: '1', reason: 'unavailable' }],
+    });
+  }
+  const partial = await bulkAdd({ post_ids: ['1', '2'] }, '{"tweet_ids":["1","2"]}', {
+    data: [{ tweet_id: '1', bookmarked: true }],
+    errors: {},
+  });
+  assert.deepEqual(partial.data, {
+    action: 'add',
+    items: [saved('1')],
+    missing: [{ id: '2', reason: 'unavailable' }],
+  });
 });
