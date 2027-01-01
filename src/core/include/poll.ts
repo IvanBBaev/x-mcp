@@ -5,6 +5,7 @@
 import { toIso } from '../render.js';
 import type { RawAttachments, RawIncludes, RawTweet } from '../render.js';
 import { FIELD_CAPS, sanitizeOptional, sanitizeText } from '../sanitize.js';
+import { expansionRows, expansionText } from './group.js';
 import type { IncludeGroup } from './group.js';
 
 interface RawPollOption {
@@ -40,18 +41,22 @@ export interface CompactPoll {
 }
 
 function renderPoll(post: PollPost, includes: PollIncludes): CompactPoll | undefined {
-  const ids = post.attachments?.poll_ids ?? [];
+  const ids = post.attachments?.poll_ids;
+  if (!Array.isArray(ids)) return undefined;
   // A post holds at most one poll. An id with no expansion object degrades to no poll (REND-5).
-  const raw = includes.polls?.find((poll) => poll.id !== undefined && ids.includes(poll.id));
+  const matches = (poll: RawPoll) => typeof poll.id === 'string' && ids.includes(poll.id);
+  const raw = expansionRows(includes.polls).find(matches);
   if (raw === undefined) return undefined;
 
-  const status = sanitizeOptional(raw.voting_status, FIELD_CAPS.name);
-  const endsAt = toIso(raw.end_datetime);
+  const position = (option: RawPollOption) =>
+    typeof option.position === 'number' ? option.position : 0;
+  const status = sanitizeOptional(expansionText(raw.voting_status), FIELD_CAPS.name);
+  const endsAt = toIso(expansionText(raw.end_datetime));
   return {
-    options: [...(raw.options ?? [])]
-      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    options: expansionRows(raw.options)
+      .sort((a, b) => position(a) - position(b))
       .map((option) => ({
-        label: sanitizeText(option.label ?? '', { maxLength: FIELD_CAPS.name }),
+        label: sanitizeText(expansionText(option.label) ?? '', { maxLength: FIELD_CAPS.name }),
         ...(Number.isFinite(option.votes) ? { votes: option.votes as number } : {}),
       })),
     ...(status !== undefined ? { status } : {}),

@@ -240,6 +240,71 @@ test('REND-5: missing author expansion degrades to the numeric id, never crashes
   assert.equal(post.url, 'https://x.com/i/status/1');
 });
 
+test('REND-5: broken expansions keep the post and each usable field', () => {
+  const page = renderPostPage({
+    data: [
+      {
+        id: '1',
+        author_id: '41',
+        text: 'preview',
+        attachments: { media_keys: [null, 'img'] },
+        referenced_tweets: [
+          null,
+          { type: 'retweeted', id: {} },
+          { type: 'retweeted', id: '2' },
+          { type: 'quoted', id: 2 },
+          { type: 'quoted', id: '3' },
+        ],
+      },
+      { id: '3', author_id: '42', text: 'next' },
+    ],
+    includes: {
+      users: [null, { id: '41', username: {} }, { id: '42', username: 'other' }],
+      posts: { length: 1 },
+      tweets: [false, { id: '2', note_tweet: { text: [] }, text: 'expanded' }],
+      media: [
+        null,
+        {
+          media_key: 'img',
+          type: 'photo',
+          url: {},
+          preview_image_url: 'https://example.invalid/photo',
+          alt_text: 7,
+        },
+      ],
+    },
+    meta: { next_token: 'more' },
+  } as never);
+  assert.equal(page.result_count, 2);
+  assert.equal(page.note, UNTRUSTED_CONTENT_NOTE);
+  assert.equal(page.next_token, 'more');
+  assert.equal(page.items[0]?.author, '41');
+  assert.deepEqual(page.items[0]?.quoted, { id: '3' });
+  assert.equal(page.items[0]?.note_tweet, 'expanded');
+  assert.deepEqual(page.items[0]?.media, [{ type: 'photo', url: 'https://example.invalid/photo' }]);
+  assert.equal(page.items[1]?.author, '@other');
+});
+
+test('REND-5: an empty renamed expansion wins and unusable buckets do not throw', () => {
+  const post = renderPost(
+    {
+      id: '1',
+      text: 'preview',
+      attachments: { media_keys: {} },
+      referenced_posts: [{ type: 'retweeted', id: '2' }],
+    } as never,
+    {
+      users: 'unknown',
+      posts: [],
+      tweets: [{ id: '2', text: 'obsolete' }],
+      media: { length: 1 },
+    } as never,
+  );
+  assert.equal(post.truncated, true);
+  assert.equal(post.note_tweet, undefined);
+  assert.equal(post.media, undefined);
+});
+
 test('REND-5: a reply whose parent is absent from includes keeps the id and omits the author', () => {
   // The parent is neither in `includes.tweets` nor resolvable to a user: the reference must
   // still carry the id (the caller can fetch it), with no author rather than a crash or a

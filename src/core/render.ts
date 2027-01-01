@@ -34,7 +34,7 @@ import type {
 // Re-export the canonical partial-failure shapes so batch tools can import them alongside
 // the renderers from this module (the definitions live in ./render-shapes.ts — INT-4).
 export type { BatchResult, Missing, MissingReason } from './render-shapes.js';
-import { renderExtra } from './include/group.js';
+import { expansionRows, expansionText, renderExtra } from './include/group.js';
 import type { IncludeGroup } from './include/group.js';
 import { FIELD_CAPS, sanitizeOptional, sanitizeText } from './sanitize.js';
 
@@ -398,7 +398,7 @@ function numOr(value: number | undefined): number | undefined {
 
 /** Resolve a user object to sanitized `@handle` form, or `undefined` if unresolvable. */
 function handleOf(user: RawUser | undefined): string | undefined {
-  if (user === undefined || user.username === undefined) return undefined;
+  if (typeof user?.username !== 'string') return undefined;
   const body = sanitizeText(user.username.replace(/^@+/, ''), { maxLength: FIELD_CAPS.handle });
   return body.length > 0 ? `@${body}` : undefined;
 }
@@ -417,10 +417,15 @@ function buildIncludes(includes: RawIncludes | undefined): IncludesIndex {
   const users = new Map<string, RawUser>();
   const tweets = new Map<string, RawTweet>();
   const media = new Map<string, RawMedia>();
-  for (const u of includes?.users ?? []) if (u.id !== undefined) users.set(u.id, u);
-  for (const t of includes?.posts ?? includes?.tweets ?? [])
-    if (t.id !== undefined) tweets.set(t.id, t);
-  for (const m of includes?.media ?? []) if (m.media_key !== undefined) media.set(m.media_key, m);
+  for (const u of expansionRows(includes?.users)) {
+    if (typeof u.id === 'string') users.set(u.id, u);
+  }
+  for (const t of expansionRows(includes?.posts, includes?.tweets)) {
+    if (typeof t.id === 'string') tweets.set(t.id, t);
+  }
+  for (const m of expansionRows(includes?.media)) {
+    if (typeof m.media_key === 'string') media.set(m.media_key, m);
+  }
   return {
     user: (id) => (id === undefined ? undefined : users.get(id)),
     tweet: (id) => (id === undefined ? undefined : tweets.get(id)),
@@ -482,9 +487,10 @@ function isMediaType(t: string | undefined): t is CompactMedia['type'] {
 export function renderMedia(raw: RawMedia | undefined): CompactMedia | undefined {
   if (raw === undefined || !isMediaType(raw.type)) return undefined;
   const out: MutableCompactMedia = { type: raw.type };
-  const url = sanitizeOptional(raw.url ?? raw.preview_image_url, FIELD_CAPS.url);
+  const src = expansionText(raw.url) ?? expansionText(raw.preview_image_url);
+  const url = sanitizeOptional(src, FIELD_CAPS.url);
   if (url !== undefined) out.url = url;
-  const alt = sanitizeOptional(raw.alt_text, FIELD_CAPS.altText);
+  const alt = sanitizeOptional(expansionText(raw.alt_text), FIELD_CAPS.altText);
   if (alt !== undefined) out.alt_text = alt;
   return out;
 }
@@ -493,9 +499,10 @@ function mediaFromKeys(
   keys: readonly string[] | undefined,
   inc: IncludesIndex,
 ): readonly CompactMedia[] | undefined {
-  if (keys === undefined || keys.length === 0) return undefined;
+  if (!Array.isArray(keys) || keys.length === 0) return undefined;
   const out: CompactMedia[] = [];
   for (const key of keys) {
+    if (typeof key !== 'string') continue;
     const item = renderMedia(inc.media(key));
     if (item !== undefined) out.push(item);
   }
@@ -529,9 +536,10 @@ function renderPostWith(raw: RawTweet, inc: IncludesIndex): CompactPost {
   const metrics = compactPostMetrics(raw.public_metrics);
   if (metrics !== undefined) post.metrics = metrics;
 
-  const replyTo = referencedRef(raw, 'replied_to', inc);
+  const references = expansionRows(raw.referenced_posts, raw.referenced_tweets);
+  const replyTo = referencedRef(references, 'replied_to', inc);
   if (replyTo !== undefined) post.reply_to = replyTo;
-  const quoted = referencedRef(raw, 'quoted', inc);
+  const quoted = referencedRef(references, 'quoted', inc);
   if (quoted !== undefined) post.quoted = quoted;
 
   const media = mediaFromKeys(raw.attachments?.media_keys, inc);
@@ -542,7 +550,7 @@ function renderPostWith(raw: RawTweet, inc: IncludesIndex): CompactPost {
   if (raw.paid_partnership === true) post.paid_partnership = true;
 
   // REND-3: recover the full body for long-form notes and reposts; mark truncation.
-  const full = fullNoteText(raw, inc);
+  const full = fullNoteText(raw, references, inc);
   if (full.text !== undefined) {
     post.note_tweet = full.text;
     post.truncated = true;
@@ -552,23 +560,18 @@ function renderPostWith(raw: RawTweet, inc: IncludesIndex): CompactPost {
   return post;
 }
 
-/** A post's references to other posts, under either name (DRIFT-5). */
-function referencesOf(raw: RawTweet): readonly RawReferencedTweet[] {
-  return asArray(raw.referenced_posts ?? raw.referenced_tweets);
-}
-
 /** A post's own long-form body, under either name (DRIFT-5). */
 function noteOf(raw: RawTweet | undefined): string | undefined {
-  return (raw?.note_post ?? raw?.note_tweet)?.text;
+  return expansionText(raw?.note_post?.text) ?? expansionText(raw?.note_tweet?.text);
 }
 
 function referencedRef(
-  raw: RawTweet,
+  references: readonly RawReferencedTweet[],
   type: 'replied_to' | 'quoted',
   inc: IncludesIndex,
 ): PostRef | undefined {
-  const ref = referencesOf(raw).find((r) => r.type === type);
-  if (ref === undefined || ref.id === undefined) return undefined;
+  const ref = references.find((r) => r.type === type && typeof r.id === 'string');
+  if (typeof ref?.id !== 'string') return undefined;
   const target = inc.tweet(ref.id);
   const author = handleOf(inc.user(target?.author_id));
   const out: MutablePostRef = { id: ref.id };
@@ -581,7 +584,11 @@ interface FullText {
   clippedUnrecoverable: boolean;
 }
 
-function fullNoteText(raw: RawTweet, inc: IncludesIndex): FullText {
+function fullNoteText(
+  raw: RawTweet,
+  references: readonly RawReferencedTweet[],
+  inc: IncludesIndex,
+): FullText {
   // The post's own long-form note body.
   const note = noteOf(raw);
   if (note !== undefined) {
@@ -591,10 +598,10 @@ function fullNoteText(raw: RawTweet, inc: IncludesIndex): FullText {
     };
   }
   // A repost: pull the referenced tweet's full body from `includes` where available.
-  const rt = referencesOf(raw).find((r) => r.type === 'retweeted');
+  const rt = references.find((r) => r.type === 'retweeted' && typeof r.id === 'string');
   if (rt !== undefined && rt.id !== undefined) {
     const target = inc.tweet(rt.id);
-    const src = noteOf(target) ?? target?.text;
+    const src = noteOf(target) ?? expansionText(target?.text);
     if (src !== undefined) {
       return {
         text: sanitizeText(src, { maxLength: FIELD_CAPS.noteText }),

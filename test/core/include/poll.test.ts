@@ -33,6 +33,20 @@ test('REND-13: options come in ballot order with votes, status and an ISO end ti
   });
 });
 
+test('REND-13: a partial poll keeps its usable options without changing their raw order', () => {
+  const valid = { position: 2, label: 'Yes', votes: 4 };
+  const options = [valid, null, { position: {}, label: {}, votes: 1 }];
+  const polls = [null, { id: '9', options, voting_status: [], end_datetime: {} }];
+  assert.deepEqual(poll.render(post, { polls } as never), {
+    options: [
+      { label: '', votes: 1 },
+      { label: 'Yes', votes: 4 },
+    ],
+  });
+  assert.equal(options[0], valid);
+  assert.equal(poll.render(post, { polls: {} } as never), undefined);
+});
+
 test('REND-13/REND-6: option labels and the status are sanitized and capped', () => {
   const rendered = poll.render(
     post,

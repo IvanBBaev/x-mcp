@@ -264,6 +264,8 @@ development chronology lives in `WORKLOG.md`.
   envelope.
 - `x_bookmarks_list` keeps usable posts, expansions, partial errors and the next cursor
   when a saved post has no usable ID. Compact billing counts all returned array rows.
+- Compact reads keep the post and usable details when an expanded author, referenced
+  post, media item or poll is malformed. A broken parent does not hide the conversation ID.
 
 ## [0.9.0] - 2026-12-25
 

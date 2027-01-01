@@ -35,6 +35,21 @@ export interface IncludeGroup<R> {
   readonly render: (raw: R, includes: RawIncludes) => object | undefined;
 }
 
+/** Keep the first usable expansion array, including an empty one, and skip broken rows. */
+export function expansionRows<T extends object>(
+  ...sources: readonly (readonly T[] | undefined)[]
+): T[] {
+  const rows = sources.find((source): boolean => Array.isArray(source));
+  if (rows === undefined) return [];
+  // Return a fresh array so callers can order rows without changing the raw response.
+  return rows.filter((row) => row !== null && typeof row === 'object' && !Array.isArray(row));
+}
+
+/** Do not coerce damaged expansion fields into handles, media URLs or message text. */
+export function expansionText(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
 /**
  * The query with every group's values appended to its comma-separated lists. X declares the
  * lists `uniqueItems`, so a value already requested is not repeated.

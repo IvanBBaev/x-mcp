@@ -28,6 +28,26 @@ test('REND-14: a reply gives the conversation id and the author of its parent po
   });
 });
 
+test('REND-14: malformed expanded parents do not remove the conversation id', () => {
+  const fallback = { posts: {}, tweets: [null, { id: '2', author_id: '22' }] };
+  assert.deepEqual(conversation.render(reply, fallback as never), {
+    conversation_id: '1',
+    in_reply_to_user_id: '22',
+  });
+  const damaged = { posts: [null, { id: '2', author_id: {} }] };
+  assert.deepEqual(conversation.render(reply, damaged as never), { conversation_id: '1' });
+  const damagedReply = {
+    conversation_id: {},
+    referenced_tweets: [
+      { type: 'replied_to', id: {} },
+      { type: 'replied_to', id: '2' },
+    ],
+  };
+  assert.deepEqual(conversation.render(damagedReply as never, parents), {
+    in_reply_to_user_id: '22',
+  });
+});
+
 test('REND-14/DRIFT-5: the renamed reference and expansion keys are read too', () => {
   const renamed = {
     conversation_id: '1',

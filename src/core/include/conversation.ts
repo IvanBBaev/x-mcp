@@ -10,6 +10,7 @@
 
 import type { RawIncludes, RawTweet } from '../render.js';
 import { FIELD_CAPS, sanitizeOptional } from '../sanitize.js';
+import { expansionRows, expansionText } from './group.js';
 import type { IncludeGroup } from './group.js';
 
 interface ConversationPost extends RawTweet {
@@ -27,18 +28,18 @@ export interface CompactConversation {
 /** The author of the post `post` replies to, when X returned that post. */
 function repliedToUserId(post: RawTweet, includes: RawIncludes): string | undefined {
   // Both spellings of each name are read, the new one first (DRIFT-5).
-  const references = post.referenced_posts ?? post.referenced_tweets ?? [];
-  const parentId = references.find((ref) => ref.type === 'replied_to')?.id;
-  if (parentId === undefined) return undefined;
-  const expanded = includes.posts ?? includes.tweets ?? [];
-  return expanded.find((candidate) => candidate.id === parentId)?.author_id;
+  const references = expansionRows(post.referenced_posts, post.referenced_tweets);
+  const parentId = references.find((r) => r.type === 'replied_to' && typeof r.id === 'string')?.id;
+  if (typeof parentId !== 'string') return undefined;
+  const expanded = expansionRows(includes.posts, includes.tweets);
+  return expansionText(expanded.find((candidate) => candidate.id === parentId)?.author_id);
 }
 
 function renderConversation(
   post: ConversationPost,
   includes: RawIncludes,
 ): CompactConversation | undefined {
-  const conversationId = sanitizeOptional(post.conversation_id ?? undefined, FIELD_CAPS.handle);
+  const conversationId = sanitizeOptional(expansionText(post.conversation_id), FIELD_CAPS.handle);
   const userId = sanitizeOptional(repliedToUserId(post, includes), FIELD_CAPS.handle);
   if (conversationId === undefined && userId === undefined) return undefined;
   return {
