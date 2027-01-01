@@ -18,10 +18,11 @@ import { defineTool } from '../core/tooldef.js';
 import { COUNTS_ARCHIVE_USD } from '../core/budget.js';
 import { PAGE_DEFAULTS, pageCost } from '../core/pagecost.js';
 import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
-import { billableUnits, rawMaxResults, rawSummary, renderPostPage, toIso } from '../core/render.js';
+import { billableUnits, rawMaxResults, rawSummary, renderPostPage } from '../core/render.js';
 import { normalizeTimeBounds } from '../core/timebounds.js';
 import { countsArchive, searchArchive } from '../api/endpoints/archive.js';
 import type { SearchArchiveParams } from '../api/endpoints/archive.js';
+import { compactCounts } from './counts.js';
 import {
   BUCKET_END_TIME_DESC,
   BUCKET_START_TIME_DESC,
@@ -180,18 +181,6 @@ const countsInput = z
   .strict()
   .superRefine((value, ctx) => checkInvalidOperators(value.query, ctx));
 
-/** One compact histogram bucket: numbers + ISO timestamps only, never third-party text. */
-interface CountBucket {
-  readonly start?: string;
-  readonly end?: string;
-  readonly count: number;
-}
-
-/** Coerce a possibly-absent/non-finite count to a safe non-negative-ish number (default 0). */
-function finiteCount(value: number | undefined): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-}
-
 export const xPostCountsArchive = defineTool({
   name: 'x_post_counts_archive',
   title: 'Count posts across the archive',
@@ -232,30 +221,7 @@ export const xPostCountsArchive = defineTool({
       return { data: res, summary: rawSummary(`${res.data?.length ?? 0} raw bucket(s).`) };
     }
 
-    // REND-9: bucket bounds are re-emitted as ISO-8601 UTC; an unparseable one is omitted.
-    const counts: readonly CountBucket[] = (res.data ?? []).map((b) => {
-      const start = toIso(b.start);
-      const end = toIso(b.end);
-      return {
-        ...(start !== undefined ? { start } : {}),
-        ...(end !== undefined ? { end } : {}),
-        count: finiteCount(b.post_count ?? b.tweet_count),
-      };
-    });
-    // DRIFT-5: X's older and newer names for the same counters.
-    const reportedTotal = res.meta?.total_post_count ?? res.meta?.total_tweet_count;
-    const total =
-      reportedTotal !== undefined
-        ? finiteCount(reportedTotal)
-        : counts.reduce((sum, b) => sum + b.count, 0);
-    const continuation = toCursor(res.meta?.next_token);
-    const data = {
-      counts,
-      total,
-      ...(continuation !== undefined ? { next_token: continuation } : {}),
-      ...(bounds.notes.length > 0 ? { note: bounds.notes.join(' ') } : {}),
-    };
-    return { data, summary: `${total} posts across ${counts.length} buckets.` };
+    return compactCounts(res, bounds.notes);
   },
 });
 

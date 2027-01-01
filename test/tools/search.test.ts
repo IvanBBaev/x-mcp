@@ -1047,6 +1047,38 @@ test('NEWS-5: through the real budget gate a lookup settles at one r:post, a sea
   await http.close();
 });
 
+test('DRIFT-5: recent counts recover older fields without replacing a reported zero', async () => {
+  const http = mockHttp();
+  try {
+    const body = {
+      data: [
+        { post_count: 'bad', tweet_count: 7 },
+        { post_count: 0, tweet_count: 5 },
+        { post_count: 2, tweet_count: 6 },
+      ],
+      meta: { total_post_count: false, total_tweet_count: 13, next_token: 'more' },
+    };
+    for (const raw of [false, true]) {
+      http.pool
+        .intercept({ path: '/2/tweets/counts/recent', method: 'GET', query: { query: 'x' } })
+        .reply(200, body);
+      const out = await xPostCountsRecent.handler({ query: 'x', raw }, makeCtx(http));
+      if (raw) assert.deepEqual(out.data, body);
+      else {
+        assert.deepEqual(out.data, {
+          counts: [{ count: 7 }, { count: 0 }, { count: 2 }],
+          total: 13,
+          next_token: 'more',
+        });
+        assert.equal(out.summary, '13 posts across 3 buckets.');
+      }
+    }
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
+});
+
 test('DRIFT-5: x_post_counts_recent reads post_count and total_post_count', async () => {
   const http = mockHttp();
   http.pool

@@ -553,6 +553,37 @@ test('x_post_counts_archive: granularity, ISO-normalized time window (REND-9), a
   await http.close();
 });
 
+test('DRIFT-5: archive counts sum recovered buckets only when neither total is usable', async () => {
+  const http = mockHttp();
+  try {
+    for (const [meta, total] of [
+      [{ total_post_count: -1, total_tweet_count: 13 }, 13],
+      [{ total_post_count: 0, total_tweet_count: 13 }, 0],
+      [{ total_post_count: 'bad', total_tweet_count: false }, 7],
+    ] as const) {
+      http.pool
+        .intercept({ path: '/2/tweets/counts/all', method: 'GET', query: { query: 'x' } })
+        .reply(200, {
+          data: [
+            { post_count: -1, tweet_count: 2 },
+            { post_count: 1.5, tweet_count: 4 },
+            { post_count: Number.MAX_SAFE_INTEGER + 1, tweet_count: 1 },
+            { post_count: false, tweet_count: -7 },
+          ],
+          meta,
+        });
+      const out = await xPostCountsArchive.handler({ query: 'x' }, makeCtx(http));
+      assert.deepEqual(out.data, {
+        counts: [{ count: 2 }, { count: 4 }, { count: 1 }, { count: 0 }],
+        total,
+      });
+    }
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
+});
+
 test('DRIFT-5: x_post_counts_archive reads post_count and total_post_count', async () => {
   const http = mockHttp();
   http.pool

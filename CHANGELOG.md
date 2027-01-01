@@ -220,6 +220,9 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- Recent and archive post counts now use a valid older field when the newer name carries
+  an invalid count. A reported zero still wins. Both tools sum the buckets only when
+  neither reported total is usable.
 - `x_usage_get` ignores malformed read counts and caps. Negative reads no longer reduce app
   totals, and an unsafe total or a percentage based on an invalid cap stays out of the report.
 - `x_usage_get` now labels a missing or invalid project read count as unknown, even when
