@@ -946,6 +946,120 @@ test('pin/unpin: POST and DELETE /2/users/:id/pinned_lists', async () => {
 
 // --- DRIFT-1 across the write family ---------------------------------------------
 
+test('DRIFT-1: missing list write bodies retain the documented success fallbacks', async () => {
+  const mock = mockHttp();
+  try {
+    mock.pool.intercept({ path: '/2/lists', method: 'POST' }).reply(201, '');
+    const created = await xListCreate.handler({ name: 'Local' }, contextFor(mock));
+    assert.deepEqual(created.data, { list_id: '', name: 'Local', private: false });
+    mock.pool.intercept({ path: `/2/lists/${LIST_ID}`, method: 'PUT' }).reply(200, 'null');
+    const input = { list_id: LIST_ID, private: true };
+    const updated = await xListUpdate.handler(input, contextFor(mock));
+    assert.deepEqual(updated.data, { list_id: LIST_ID, updated: true });
+    mock.pool.intercept({ path: `/2/lists/${LIST_ID}`, method: 'DELETE' }).reply(204);
+    const deleted = await xListDelete.handler({ list_id: LIST_ID }, contextFor(mock));
+    assert.deepEqual(deleted.data, { list_id: LIST_ID, deleted: true });
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('a list update or deletion with a negative receipt never claims success', async () => {
+  const mock = mockHttp();
+  try {
+    mock.pool
+      .intercept({ path: `/2/lists/${LIST_ID}`, method: 'PUT' })
+      .reply(200, { data: { updated: false } });
+    const input = { list_id: LIST_ID, private: true };
+    const updated = await xListUpdate.handler(input, contextFor(mock));
+    assert.deepEqual(updated.data, { list_id: LIST_ID, updated: false });
+    assert.equal(updated.summary, `List ${LIST_ID} was not updated.`);
+    mock.pool
+      .intercept({ path: `/2/lists/${LIST_ID}`, method: 'DELETE' })
+      .reply(200, { data: { deleted: false } });
+    const deleted = await xListDelete.handler({ list_id: LIST_ID }, contextFor(mock));
+    assert.deepEqual(deleted.data, { list_id: LIST_ID, deleted: false });
+    assert.equal(deleted.summary, `List ${LIST_ID} was not deleted.`);
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('list toggles report the actual state when X did not apply the change', async () => {
+  const mock = mockHttp();
+  try {
+    mock.pool
+      .intercept({ path: `/2/lists/${LIST_ID}/members/101`, method: 'DELETE' })
+      .reply(200, { data: { is_member: true } });
+    const member = await xListMemberSet.handler(
+      { list_id: LIST_ID, user: '101', action: 'remove' },
+      contextFor(mock),
+    );
+    assert.equal(member.summary, `User 101 is still a member of list ${LIST_ID}.`);
+    mock.pool
+      .intercept({ path: `/2/lists/${LIST_ID}/members`, method: 'POST' })
+      .reply(200, { data: { is_member: false } });
+    const added = await xListMemberSet.handler(
+      { list_id: LIST_ID, user: '101', action: 'add' },
+      contextFor(mock),
+    );
+    assert.equal(added.summary, `User 101 is not a member of list ${LIST_ID}.`);
+    interceptAuthMe(mock);
+    mock.pool
+      .intercept({ path: `/2/users/${AUTH_ME_ID}/followed_lists`, method: 'POST' })
+      .reply(200, { data: { following: false } });
+    const follow = await xListFollowSet.handler(
+      { list_id: LIST_ID, action: 'follow' },
+      contextFor(mock),
+    );
+    assert.equal(follow.summary, `Not following list ${LIST_ID}.`);
+    interceptAuthMe(mock);
+    mock.pool
+      .intercept({ path: `/2/users/${AUTH_ME_ID}/followed_lists/${LIST_ID}`, method: 'DELETE' })
+      .reply(200, { data: { following: true } });
+    const unfollow = await xListFollowSet.handler(
+      { list_id: LIST_ID, action: 'unfollow' },
+      contextFor(mock),
+    );
+    assert.equal(unfollow.summary, `Still following list ${LIST_ID}.`);
+    interceptAuthMe(mock);
+    mock.pool
+      .intercept({ path: `/2/users/${AUTH_ME_ID}/pinned_lists/${LIST_ID}`, method: 'DELETE' })
+      .reply(200, { data: { pinned: true } });
+    const pin = await xListPinSet.handler({ list_id: LIST_ID, action: 'unpin' }, contextFor(mock));
+    assert.equal(pin.summary, `List ${LIST_ID} is still pinned.`);
+    interceptAuthMe(mock);
+    mock.pool
+      .intercept({ path: `/2/users/${AUTH_ME_ID}/pinned_lists`, method: 'POST' })
+      .reply(200, { data: { pinned: false } });
+    const pinInput = { list_id: LIST_ID, action: 'pin' } as const;
+    const requested = await xListPinSet.handler(pinInput, contextFor(mock));
+    assert.equal(requested.summary, `List ${LIST_ID} is not pinned.`);
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('an unreadable list outcome calls for verification instead of a retry', async () => {
+  const mock = mockHttp();
+  try {
+    mock.pool
+      .intercept({ path: `/2/lists/${LIST_ID}`, method: 'DELETE' })
+      .reply(200, { data: { deleted: 'false' } });
+    await assert.rejects(
+      () => xListDelete.handler({ list_id: LIST_ID }, contextFor(mock)),
+      (err: unknown) =>
+        XError.is(err) && err.kind === 'api' && !err.retryable && /Verify/.test(err.message),
+    );
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
 test('DRIFT-1: empty 2xx envelopes fall back to the requested state across the list writes', async () => {
   const mock = mockHttp();
 

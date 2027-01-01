@@ -242,6 +242,15 @@ const listPrivateField = z
   .boolean()
   .describe('Whether the list is private (visible only to its owner).');
 
+/** A missing echo has a documented fallback. A contradictory type cannot confirm a write. */
+function receiptState(value: unknown, fallback: boolean): boolean {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== 'boolean') {
+    throw apiError('X returned an unreadable list state. Verify the list before trying again.');
+  }
+  return value;
+}
+
 // --- x_list_create ---------------------------------------------------------------
 
 const createInput = z
@@ -283,9 +292,9 @@ export const xListCreate = defineTool({
     });
     // DRIFT-1: creating a list is not idempotent. Keep the successful receipt even
     // when an echo is unusable, and never round a numeric snowflake into a new id.
-    const id = res.data?.id;
+    const id = res?.data?.id;
     const listId = typeof id === 'string' && LIST_ID_RE.test(id) ? id : '';
-    const echoed = res.data?.name;
+    const echoed = res?.data?.name;
     const options = { maxLength: FIELD_CAPS.name };
     const clean = typeof echoed === 'string' ? sanitizeText(echoed, options) : '';
     const name = clean.trim() === '' ? sanitizeText(input.name, options) : clean;
@@ -351,10 +360,10 @@ export const xListUpdate = defineTool({
       ...(input.private !== undefined ? { private: input.private } : {}),
     });
     // DRIFT-1: the 2xx envelope echoes `updated`; if omitted the write still succeeded.
-    const updated = res.data?.updated ?? true;
+    const updated = receiptState(res?.data?.updated, true);
     return {
       data: { list_id: listId, updated },
-      summary: `Updated list ${listId}.`,
+      summary: updated ? `Updated list ${listId}.` : `List ${listId} was not updated.`,
     };
   },
 });
@@ -389,10 +398,10 @@ export const xListDelete = defineTool({
     const res = await deleteList(ctx.http, listId);
     // DRIFT-1 fallback only; a 404 (already gone / never existed) propagates as a typed
     // `not-found` — unlike x_post_delete, no already-deleted success mapping applies here.
-    const deleted = res.data?.deleted ?? true;
+    const deleted = receiptState(res?.data?.deleted, true);
     return {
       data: { list_id: listId, deleted },
-      summary: `Deleted list ${listId}.`,
+      summary: deleted ? `Deleted list ${listId}.` : `List ${listId} was not deleted.`,
     };
   },
 });
@@ -526,18 +535,20 @@ export const xListMemberSet = defineTool({
     // and nothing is spent; an unknown handle is a `not-found` before the write.
     const listId = parseListId(input.list_id);
     const userId = await resolveUserRef(input.user, ctx);
-    const res =
-      input.action === 'add'
-        ? await addListMember(ctx.http, listId, userId)
-        : await removeListMember(ctx.http, listId, userId);
+    const adding = input.action === 'add';
+    const res = adding
+      ? await addListMember(ctx.http, listId, userId)
+      : await removeListMember(ctx.http, listId, userId);
     // DRIFT-1: fall back to the state the action requested when the echo is omitted.
-    const isMember = res.data?.is_member ?? input.action === 'add';
+    const isMember = receiptState(res?.data?.is_member, adding);
     return {
       data: { list_id: listId, user_id: userId, action: input.action, is_member: isMember },
       summary:
-        input.action === 'add'
-          ? `Added user ${userId} to list ${listId}.`
-          : `Removed user ${userId} from list ${listId}.`,
+        isMember !== adding
+          ? `User ${userId} is ${isMember ? 'still' : 'not'} a member of list ${listId}.`
+          : adding
+            ? `Added user ${userId} to list ${listId}.`
+            : `Removed user ${userId} from list ${listId}.`,
     };
   },
 });
@@ -646,15 +657,19 @@ export const xListFollowSet = defineTool({
   handler: async (input, ctx) => {
     const listId = parseListId(input.list_id);
     const userId = await selfUserId(ctx);
-    const res =
-      input.action === 'follow'
-        ? await followList(ctx.http, userId, listId)
-        : await unfollowList(ctx.http, userId, listId);
-    const following = res.data?.following ?? input.action === 'follow';
+    const follow = input.action === 'follow';
+    const res = follow
+      ? await followList(ctx.http, userId, listId)
+      : await unfollowList(ctx.http, userId, listId);
+    const following = receiptState(res?.data?.following, follow);
     return {
       data: { list_id: listId, action: input.action, following },
       summary:
-        input.action === 'follow' ? `Followed list ${listId}.` : `Unfollowed list ${listId}.`,
+        following !== follow
+          ? `${following ? 'Still' : 'Not'} following list ${listId}.`
+          : follow
+            ? `Followed list ${listId}.`
+            : `Unfollowed list ${listId}.`,
     };
   },
 });
@@ -691,14 +706,19 @@ export const xListPinSet = defineTool({
   handler: async (input, ctx) => {
     const listId = parseListId(input.list_id);
     const userId = await selfUserId(ctx);
-    const res =
-      input.action === 'pin'
-        ? await pinList(ctx.http, userId, listId)
-        : await unpinList(ctx.http, userId, listId);
-    const pinned = res.data?.pinned ?? input.action === 'pin';
+    const pin = input.action === 'pin';
+    const res = pin
+      ? await pinList(ctx.http, userId, listId)
+      : await unpinList(ctx.http, userId, listId);
+    const pinned = receiptState(res?.data?.pinned, pin);
     return {
       data: { list_id: listId, action: input.action, pinned },
-      summary: input.action === 'pin' ? `Pinned list ${listId}.` : `Unpinned list ${listId}.`,
+      summary:
+        pinned !== pin
+          ? `List ${listId} is ${pinned ? 'still' : 'not'} pinned.`
+          : pin
+            ? `Pinned list ${listId}.`
+            : `Unpinned list ${listId}.`,
     };
   },
 });
