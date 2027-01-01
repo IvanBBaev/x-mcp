@@ -152,6 +152,34 @@ test('partial failure yields one item and one classified missing entry', async (
   await mock.close();
 });
 
+test('REND-2: a malformed failure keeps compact post billing and the raw error list', async () => {
+  const mock = mockHttp();
+  try {
+    const body = {
+      data: [{ id: '111', text: 'kept' }],
+      errors: [null, { resource_id: {}, value: '999', title: 'Deleted', detail: ['suspended'] }],
+    };
+    for (const raw of [false, true]) {
+      mock.pool
+        .intercept({ path: '/2/tweets', method: 'GET', query: queryFor('111,999') })
+        .reply(200, body);
+      const out = await xPostGet.handler({ ids: ['111', '999'], raw }, contextFor(mock));
+      assert.equal(out.units, 1);
+      if (raw) {
+        assert.deepEqual(out.data, body);
+      } else {
+        const batch = out.data as BatchResult<CompactPost>;
+        assert.equal(batch.items[0]?.text, 'kept');
+        assert.deepEqual(batch.missing, [{ id: '999', reason: 'deleted' }]);
+        assert.equal(out.summary, `1 post(s), 1 missing ${UNTRUSTED_CONTENT_NOTE}`);
+      }
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
 test('REND-6: an all-missing batch (0 items) carries no untrusted-content note', async () => {
   const mock = mockHttp();
   // No `data` at all — every requested id came back only in `errors[]`. Nothing third-party

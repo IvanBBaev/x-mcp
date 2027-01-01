@@ -527,18 +527,7 @@ const folderPageFields = {
  * never as an error (BKF-2).
  */
 function bookmarkPage<T>(items: readonly T[], res: RawListResponse<unknown>, untrusted: boolean) {
-  // Keep the usable parts of a partial failure without coercing an object into an id or prose.
-  const errors: RawError[] = [];
-  const fields = ['resource_id', 'value', 'parameter', 'title', 'type', 'detail'] as const;
-  for (const error of bookmarkRows(res?.errors)) {
-    if (!error || typeof error !== 'object' || Array.isArray(error)) continue;
-    const safe: Partial<Record<keyof RawError, string>> = {};
-    for (const field of fields) {
-      if (typeof error[field] === 'string') safe[field] = error[field];
-    }
-    errors.push(safe);
-  }
-  const missing = renderMissing(errors);
+  const missing = renderMissing(res?.errors);
   const token = res?.meta?.next_token;
   const nextToken = typeof token === 'string' ? toCursor(token) : undefined;
   return buildPage(items, {

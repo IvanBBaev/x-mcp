@@ -53,6 +53,46 @@ test('REND-2: partial failures surface as missing[] with a controlled reason', (
   ]);
 });
 
+test('REND-2: malformed failures keep their usable neighbors, cursor and safe reasons', () => {
+  const page = renderPostPage({
+    data: [{ id: '1', text: 'ok' }],
+    errors: [
+      null,
+      { resource_id: 2, value: '2', title: 'Forbidden', detail: { toString: 1 } },
+      ['deleted'],
+      { resource_id: '', value: {}, parameter: '3', type: 'not-found', title: ['suspended'] },
+      { resource_id: '4', title: 'Forbidden', detail: 'Suspended: DETAIL_SENTINEL' },
+      false,
+    ],
+    meta: { next_token: 'more' },
+  } as never);
+  assert.equal(page.result_count, 1);
+  assert.equal(page.items[0]?.id, '1');
+  assert.equal(page.next_token, 'more');
+  assert.equal(page.note, UNTRUSTED_CONTENT_NOTE);
+  assert.deepEqual(page.missing, [
+    { id: '2', reason: 'protected' },
+    { id: '3', reason: 'not-found' },
+    { id: '4', reason: 'suspended' },
+  ]);
+  assert.equal(JSON.stringify(page).includes('DETAIL_SENTINEL'), false);
+});
+
+test('REND-2: an unreadable error list keeps an empty page distinct from zero results', () => {
+  const page = renderUserPage({ errors: [null, 7, ['suspended']] } as never);
+  assert.deepEqual(page, {
+    items: [],
+    result_count: 0,
+    note: ALL_MISSING_NOTE,
+    missing: [{ id: '', reason: 'unavailable' }],
+  });
+  for (const errors of [null, 'deleted', { length: 1 }]) {
+    const batch = renderPosts({ data: [{ id: '1' }], errors } as never);
+    assert.equal(batch.items.length, 1);
+    assert.equal(batch.missing, undefined);
+  }
+});
+
 test('REND-2: suspended and deleted resources map to their own controlled reasons', () => {
   const out = renderPosts({
     data: [],

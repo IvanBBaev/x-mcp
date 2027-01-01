@@ -702,15 +702,23 @@ function renderListWith(raw: RawList, inc: IncludesIndex): CompactList {
  */
 export function renderMissing(errors: readonly RawError[] | undefined): readonly Missing[] {
   const out: Missing[] = [];
-  for (const err of errors ?? []) {
-    const id = sanitizeOptional(err.resource_id ?? err.value ?? err.parameter, FIELD_CAPS.handle);
+  for (const err of expansionRows(errors)) {
+    const id = errorId(err.resource_id) ?? errorId(err.value) ?? errorId(err.parameter);
     out.push({ id: id ?? '', reason: reasonFor(err) });
+  }
+  // An unreadable failure list still distinguishes a refused page from a zero-result read.
+  if (out.length === 0 && Array.isArray(errors) && errors.length > 0) {
+    out.push({ id: '', reason: 'unavailable' });
   }
   return out;
 }
 
+function errorId(value: unknown): string | undefined {
+  return sanitizeOptional(expansionText(value), FIELD_CAPS.handle);
+}
+
 function reasonFor(err: RawError): MissingReason {
-  const hay = `${err.title ?? ''} ${err.type ?? ''} ${err.detail ?? ''}`.toLowerCase();
+  const hay = [err.title, err.type, err.detail].map(expansionText).join(' ').toLowerCase();
   // The specific signals win over the generic not-found type they often arrive with.
   if (hay.includes('suspend')) return 'suspended';
   if (hay.includes('delet')) return 'deleted';

@@ -266,6 +266,9 @@ development chronology lives in `WORKLOG.md`.
   when a saved post has no usable ID. Compact billing counts all returned array rows.
 - Compact reads keep the post and usable details when an expanded author, referenced
   post, media item or poll is malformed. A broken parent does not hide the conversation ID.
+- Compact reads keep successful items and readable failure reasons when part of
+  `errors[]` is malformed. An unreadable error list on an empty page now reports
+  an unavailable result.
 
 ## [0.9.0] - 2026-12-25
 
