@@ -22,7 +22,7 @@ import { billableUnits, rawMaxResults, rawSummary, renderPostPage } from '../cor
 import { normalizeTimeBounds } from '../core/timebounds.js';
 import { countsArchive, searchArchive } from '../api/endpoints/archive.js';
 import type { SearchArchiveParams } from '../api/endpoints/archive.js';
-import { compactCounts } from './counts.js';
+import { renderCounts } from './counts.js';
 import {
   BUCKET_END_TIME_DESC,
   BUCKET_START_TIME_DESC,
@@ -217,11 +217,7 @@ export const xPostCountsArchive = defineTool({
       ...(nextToken !== undefined ? { nextToken } : {}),
     });
 
-    if (input.raw === true) {
-      return { data: res, summary: rawSummary(`${res.data?.length ?? 0} raw bucket(s).`) };
-    }
-
-    return compactCounts(res, bounds.notes);
+    return renderCounts(res, bounds.notes, input.raw === true);
   },
 });
 

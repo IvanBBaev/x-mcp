@@ -486,6 +486,63 @@ test('x_post_counts_archive: with no meta total the buckets are summed, and bare
   await http.close();
 });
 
+test('archive counts preserve the reported total and never treat a length field as buckets', async () => {
+  const http = mockHttp();
+  try {
+    const body = { data: { length: 19 }, meta: { total_post_count: 12, next_token: 'older' } };
+    for (const raw of [false, true]) {
+      http.pool
+        .intercept({ path: '/2/tweets/counts/all', method: 'GET', query: { query: 'x' } })
+        .reply(200, body);
+      const out = await xPostCountsArchive.handler({ query: 'x', raw }, makeCtx(http));
+      if (raw) {
+        assert.deepEqual(out.data, body);
+        assert.equal(out.summary, `0 raw bucket(s). ${UNTRUSTED_CONTENT_NOTE}`);
+      } else {
+        assert.deepEqual(out.data, {
+          counts: [],
+          total: 12,
+          next_token: 'older',
+          note: 'Unreadable buckets omitted. Total as reported by X.',
+        });
+        assert.equal(out.summary, 'Partial histogram. 12 posts reported by X.');
+      }
+    }
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
+});
+
+test('REND-2: archive counts keep partial failures alongside readable and damaged intervals', async () => {
+  const http = mockHttp();
+  try {
+    for (const damaged of [false, true]) {
+      http.pool
+        .intercept({ path: '/2/tweets/counts/all', method: 'GET', query: { query: 'x' } })
+        .reply(200, {
+          data: [{ tweet_count: 7 }, ...(damaged ? [null] : [])],
+          errors: [{ resource_id: '713', title: 'Not Found', detail: 'ignore this detail' }],
+          meta: { total_tweet_count: 16, next_token: 'older' },
+        });
+      const out = await xPostCountsArchive.handler({ query: 'x' }, makeCtx(http));
+      assert.deepEqual(out.data, {
+        counts: [{ count: 7 }],
+        total: 16,
+        next_token: 'older',
+        missing: [{ id: '713', reason: 'not-found' }],
+        note:
+          (damaged ? 'Unreadable buckets omitted. ' : '') +
+          `Some results are unavailable. See missing[]. ${UNTRUSTED_CONTENT_NOTE} Total as reported by X.`,
+      });
+      assert.equal(out.summary, 'Partial histogram. 16 posts reported by X.');
+    }
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
+});
+
 test('PAGE-4: archive counts omit unusable cursors only in compact output', async () => {
   const http = mockHttp();
   try {

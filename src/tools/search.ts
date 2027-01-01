@@ -26,7 +26,7 @@ import { parsePostId } from '../core/resolve.js';
 import { normalizeTimeBounds } from '../core/timebounds.js';
 import { countsRecent, getNews, searchNews, searchRecent } from '../api/endpoints/search.js';
 import type { RawNews, SearchRecentParams } from '../api/endpoints/search.js';
-import { compactCounts } from './counts.js';
+import { renderCounts } from './counts.js';
 import {
   BUCKET_END_TIME_DESC,
   BUCKET_START_TIME_DESC,
@@ -215,11 +215,7 @@ export const xPostCountsRecent = defineTool({
       ...(nextToken !== undefined ? { nextToken } : {}),
     });
 
-    if (input.raw === true) {
-      return { data: res, summary: rawSummary(`${res.data?.length ?? 0} raw bucket(s).`) };
-    }
-
-    return compactCounts(res, bounds.notes);
+    return renderCounts(res, bounds.notes, input.raw === true);
   },
 });
 

@@ -220,6 +220,10 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- Recent and archive histograms keep readable buckets and the next page when X returns
+  malformed entries. Partial reports identify whether the total came from X or from the
+  readable buckets. A page with errors shows `missing[]` and distinguishes unavailable
+  results from zero matches. Raw summaries count only array entries.
 - Recent and archive post counts now use a valid older field when the newer name carries
   an invalid count. A reported zero still wins. Both tools sum the buckets only when
   neither reported total is usable.

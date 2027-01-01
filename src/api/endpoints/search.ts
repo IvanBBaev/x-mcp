@@ -9,7 +9,7 @@
 // blank field never becomes an empty `?key=` parameter.
 
 import type { EndpointInvoker } from '../../core/tooldef.js';
-import type { RawListResponse, RawSingleResponse, RawTweet } from '../../core/render.js';
+import type { RawError, RawListResponse, RawSingleResponse, RawTweet } from '../../core/render.js';
 
 // The tweet compaction field set, shared with the post read tools so search results carry
 // author handles, engagement metrics, references, media, and long-form note bodies.
@@ -75,6 +75,7 @@ export interface RawCountBucket {
  */
 export interface RawCountsResponse {
   readonly data?: readonly RawCountBucket[];
+  readonly errors?: readonly RawError[];
   readonly meta?: {
     readonly total_post_count?: number;
     /** Older name of `total_post_count` (DRIFT-5). */

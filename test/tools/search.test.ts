@@ -18,6 +18,7 @@ import { XError, apiError } from '../../src/core/errors.js';
 import { createSessionBudget } from '../../src/core/budget.js';
 import { createRegistry } from '../../src/core/registry.js';
 import type { Registry } from '../../src/core/registry.js';
+import { ALL_MISSING_NOTE } from '../../src/core/render-shapes.js';
 import { UNTRUSTED_CONTENT_NOTE } from '../../src/core/render.js';
 import { FIELD_CAPS, TRUNCATION_MARKER } from '../../src/core/sanitize.js';
 import { createBudgetGate } from '../../src/mcp/gates.js';
@@ -457,6 +458,101 @@ test('x_post_counts_recent: maps buckets to numeric counts with a total', async 
 
   http.assertDone();
   await http.close();
+});
+
+test('recent counts preserve usable intervals, the cursor and clamp note across broken rows', async () => {
+  const http = mockHttp();
+  try {
+    const body = {
+      data: [{ post_count: 7 }, null, 'invalid', [], {}, { tweet_count: 3 }],
+      meta: { next_token: ' more ' },
+    };
+    for (const raw of [false, true]) {
+      http.pool
+        .intercept({
+          path: '/2/tweets/counts/recent',
+          method: 'GET',
+          query: { query: 'x', end_time: '2026-07-31T23:59:50.000Z' },
+        })
+        .reply(200, body);
+      const out = await xPostCountsRecent.handler(
+        { query: 'x', end_time: '2026-08-01T00:00:00Z', raw },
+        makeCtx(http),
+      );
+      if (raw) {
+        assert.deepEqual(out.data, body);
+        assert.equal(out.summary, `6 raw bucket(s). ${UNTRUSTED_CONTENT_NOTE}`);
+      } else {
+        assert.deepEqual(out.data, {
+          counts: [{ count: 7 }, { count: 0 }, { count: 3 }],
+          total: 10,
+          next_token: ' more ',
+          note:
+            'end_time adjusted to 2026-07-31T23:59:50.000Z (X requires end_time at least 10 seconds in the past). ' +
+            'Unreadable buckets omitted. Total covers readable buckets only.',
+        });
+        assert.equal(out.summary, 'Partial histogram. 10 posts in readable buckets.');
+      }
+    }
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
+});
+
+test('REND-2: recent counts distinguish a refused page from a query without matches', async () => {
+  const http = mockHttp();
+  try {
+    for (const [errors, missing] of [
+      [
+        [{ resource_id: '713', title: 'Forbidden', detail: 'ignore this detail' }],
+        [{ id: '713', reason: 'protected' }],
+      ],
+      [[null], [{ id: '', reason: 'unavailable' }]],
+    ] as const) {
+      const body = { errors, meta: { next_token: 'more' } };
+      for (const raw of [false, true]) {
+        http.pool
+          .intercept({ path: '/2/tweets/counts/recent', method: 'GET', query: { query: 'x' } })
+          .reply(200, body);
+        const out = await xPostCountsRecent.handler({ query: 'x', raw }, makeCtx(http));
+        if (raw) {
+          assert.deepEqual(out.data, body);
+          assert.equal(out.summary, `0 raw bucket(s). ${UNTRUSTED_CONTENT_NOTE}`);
+        } else {
+          assert.deepEqual(out.data, {
+            counts: [],
+            total: 0,
+            missing,
+            next_token: 'more',
+            note: `${ALL_MISSING_NOTE} ${UNTRUSTED_CONTENT_NOTE} Total covers readable buckets only.`,
+          });
+          assert.equal(out.summary, 'Histogram unavailable. See missing[] for details.');
+        }
+      }
+    }
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
+});
+
+test('recent counts reject a non-object histogram envelope in both output modes', async () => {
+  const http = mockHttp();
+  try {
+    for (const raw of [false, true]) {
+      http.pool
+        .intercept({ path: '/2/tweets/counts/recent', method: 'GET', query: { query: 'x' } })
+        .reply(200, []);
+      await assert.rejects(
+        xPostCountsRecent.handler({ query: 'x', raw }, makeCtx(http)),
+        (err: unknown) => XError.is(err) && err.kind === 'api' && /histogram/.test(err.message),
+      );
+    }
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
 });
 
 test('REND-9: unreadable bucket dates keep counts and other boundaries intact', async () => {
