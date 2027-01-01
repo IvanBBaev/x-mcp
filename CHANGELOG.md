@@ -258,6 +258,10 @@ development chronology lives in `WORKLOG.md`.
   state is unreadable, it asks you to verify your bookmarks before trying again.
 - `x_repost_set` keeps a successful empty receipt and respects the returned repost state.
   If X sends an unreadable state, it asks you to verify the post before trying again.
+- Bookmark folder and folder post pages keep usable entries, partial errors and the next
+  cursor when another entry is malformed. Raw and compact reads count only rows in
+  the returned array. A raw read reports an API error if the response has no object
+  envelope.
 
 ## [0.9.0] - 2026-12-25
 

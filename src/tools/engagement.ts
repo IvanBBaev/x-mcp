@@ -57,7 +57,7 @@ import {
 } from '../core/render.js';
 import type { RawError, RawListResponse } from '../core/render.js';
 import type { Missing, Page } from '../core/render-shapes.js';
-import { parsePostId } from '../core/resolve.js';
+import { NUMERIC_ID_RE, parsePostId } from '../core/resolve.js';
 import { FIELD_CAPS, sanitizeText } from '../core/sanitize.js';
 import { defineTool } from '../core/tooldef.js';
 import type { ToolContext, ToolOutput } from '../core/tooldef.js';
@@ -275,7 +275,7 @@ interface BookmarkedPost {
   readonly bookmarked: boolean;
 }
 
-/** A broken response array must not discard the usable half of a bulk receipt. */
+/** A broken response array must not discard the usable parts of a receipt or page. */
 function bookmarkRows<T>(rows: readonly T[] | undefined): readonly (T | null)[] {
   return Array.isArray(rows) ? (rows as readonly (T | null)[]) : [];
 }
@@ -447,11 +447,17 @@ function preparePage(
  * `raw: true` output: the exact API JSON, size-capped upstream (REND-10). Billed per
  * resource the page returned, not per call (COST-3).
  */
-function rawOutput<T>(res: RawListResponse<T>): ToolOutput {
+function rawOutput<T>(res: RawListResponse<T> | null | undefined): ToolOutput {
+  if (res === null || typeof res !== 'object' || Array.isArray(res)) {
+    throw apiError('X returned no usable bookmark response envelope.');
+  }
+  // Keep the raw envelope verbatim, but a string or an object with a length
+  // field must not add billable rows that the compact page never received.
+  const units = bookmarkRows(res.data).length;
   return {
     data: res,
-    summary: rawSummary(`${res.data?.length ?? 0} raw result(s).`),
-    units: billableUnits(res),
+    summary: rawSummary(`${units} raw result(s).`),
+    units,
   };
 }
 
@@ -522,8 +528,20 @@ const folderPageFields = {
  * never as an error (BKF-2).
  */
 function folderPage<T>(items: readonly T[], res: RawListResponse<unknown>, untrusted: boolean) {
-  const missing = renderMissing(res.errors);
-  const nextToken = res.meta?.next_token;
+  // Keep the usable parts of a partial failure without coercing an object into an id or prose.
+  const errors: RawError[] = [];
+  const fields = ['resource_id', 'value', 'parameter', 'title', 'type', 'detail'] as const;
+  for (const error of bookmarkRows(res?.errors)) {
+    if (!error || typeof error !== 'object' || Array.isArray(error)) continue;
+    const safe: Partial<Record<keyof RawError, string>> = {};
+    for (const field of fields) {
+      if (typeof error[field] === 'string') safe[field] = error[field];
+    }
+    errors.push(safe);
+  }
+  const missing = renderMissing(errors);
+  const token = res?.meta?.next_token;
+  const nextToken = typeof token === 'string' ? toCursor(token) : undefined;
   return buildPage(items, {
     untrusted,
     ...(nextToken !== undefined ? { nextToken } : {}),
@@ -533,11 +551,15 @@ function folderPage<T>(items: readonly T[], res: RawListResponse<unknown>, untru
 
 /** One compact folder: the id plus the user-chosen name, sanitized (REND-6). */
 function renderFolder(raw: RawBookmarkFolder & { readonly id: string }) {
-  return { id: raw.id, name: sanitizeText(raw.name ?? '', { maxLength: FIELD_CAPS.name }) };
+  const name = typeof raw.name === 'string' ? raw.name : '';
+  return { id: raw.id, name: sanitizeText(name, { maxLength: FIELD_CAPS.name }) };
 }
 
-function hasId<T extends { readonly id?: string }>(raw: T): raw is T & { readonly id: string } {
-  return raw.id !== undefined && raw.id !== '';
+/** Every compact id must work as input to the next tool. Never round a numeric JSON id. */
+function withIds<T extends RawBookmarkFolderPost>(rows: readonly (T | null)[], pattern: RegExp) {
+  return rows.filter((row): row is T & { readonly id: string } => {
+    return typeof row?.id === 'string' && pattern.test(row.id);
+  });
 }
 
 // --- x_bookmark_folders_list -------------------------------------------------------
@@ -565,8 +587,9 @@ export const xBookmarkFoldersList = defineTool({
     );
     const res = await listBookmarkFolders(ctx.http, userId, prepared.params);
     if (input.raw === true) return rawOutput(res);
-    const items = (res.data ?? []).filter(hasId).map(renderFolder);
-    return pageOutput(folderPage(items, res, true), prepared.notes, billableUnits(res));
+    const rows = bookmarkRows(res?.data);
+    const items = withIds(rows, FOLDER_ID_PATTERN).map(renderFolder);
+    return pageOutput(folderPage(items, res, true), prepared.notes, rows.length);
   },
 });
 
@@ -609,14 +632,10 @@ export const xBookmarkFolderPosts = defineTool({
     );
     const res = await listBookmarkFolderPosts(ctx.http, userId, input.folder_id, prepared.params);
     if (input.raw === true) return rawOutput(res);
-    const items = (res.data ?? [])
-      .filter(hasId)
-      .map((raw: RawBookmarkFolderPost & { readonly id: string }) => ({
-        id: raw.id,
-        url: postUrl(raw.id),
-      }));
+    const rows = bookmarkRows(res?.data);
+    const items = withIds(rows, NUMERIC_ID_RE).map(({ id }) => ({ id, url: postUrl(id) }));
     // Ids carry no third-party text, so no untrusted-content note (REND-6 is about text).
-    return pageOutput(folderPage(items, res, false), prepared.notes, billableUnits(res));
+    return pageOutput(folderPage(items, res, false), prepared.notes, rows.length);
   },
 });
 

@@ -988,6 +988,111 @@ test('folders list: entries without an id are dropped; a data-less 200 is an emp
   await mock.close();
 });
 
+test('BKF-2: a partial folder page keeps its usable ids, errors and opaque cursor', async () => {
+  const mock = mockHttp();
+  try {
+    const request = { path: '/2/users/9/bookmarks/folders', method: 'GET' };
+    const body = {
+      data: [
+        null,
+        { id: 11 },
+        { id: '1'.repeat(20) },
+        { id: FOLDER_ID, name: 'Ke\u200bpt' },
+        { id: '7', name: { text: 'not a string' } },
+      ],
+      errors: [null, { resource_id: 8, value: '8', title: 'Forbidden', detail: { toString: 1 } }],
+      meta: { next_token: ' +opaque= ' },
+    };
+    interceptMe(mock);
+    mock.pool.intercept({ ...request, query: { max_results: '20' } }).reply(200, body);
+    const compact = await xBookmarkFoldersList.handler({}, contextFor(mock));
+    assert.deepEqual(compact.data, {
+      items: [
+        { id: FOLDER_ID, name: 'Kept' },
+        { id: '7', name: '' },
+      ],
+      missing: [{ id: '8', reason: 'protected' }],
+      result_count: 2,
+      note: UNTRUSTED_CONTENT_NOTE,
+      next_token: body.meta.next_token,
+    });
+    assert.equal(compact.units, 5);
+    assert.equal(compact.summary, '2 result(s), more available.');
+    interceptMe(mock);
+    mock.pool.intercept({ ...request, query: { max_results: '10' } }).reply(200, body);
+    const raw = await xBookmarkFoldersList.handler({ raw: true }, contextFor(mock));
+    assert.deepEqual(raw.data, body);
+    assert.equal(raw.units, 5);
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('COST-3: raw folder pages count only rows of an array', async () => {
+  const mock = mockHttp();
+  try {
+    const request = { path: FOLDER_POSTS_PATH, method: 'GET', query: { max_results: '10' } };
+    const input = { folder_id: FOLDER_ID, raw: true };
+    for (const data of ['broken', { length: 37 }]) {
+      const envelope = { data, meta: { next_token: 'keep' } };
+      interceptMe(mock);
+      mock.pool.intercept(request).reply(200, envelope);
+      const out = await xBookmarkFolderPosts.handler(input, contextFor(mock));
+      assert.deepEqual(out.data, envelope);
+      assert.equal(out.units, 0);
+      assert.equal(out.summary, `0 raw result(s). ${UNTRUSTED_CONTENT_NOTE}`);
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('raw bookmark folders require an object envelope', async () => {
+  const mock = mockHttp();
+  try {
+    const path = '/2/users/9/bookmarks/folders';
+    for (const body of [undefined, 'null', '[]', '"not a page"']) {
+      interceptMe(mock);
+      const route = mock.pool.intercept({ path, method: 'GET', query: { max_results: '10' } });
+      if (body === undefined) route.reply(204);
+      else route.reply(200, body);
+      await assert.rejects(
+        () => xBookmarkFoldersList.handler({ raw: true }, contextFor(mock)),
+        (err: unknown) =>
+          XError.is(err) && err.kind === 'api' && /bookmark response envelope/.test(err.message),
+      );
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('BKF-1: folder posts keep numeric strings and omit unusable cursors', async () => {
+  const mock = mockHttp();
+  try {
+    const id = '1'.repeat(20);
+    const data = [null, { id: 8 }, { id: 'bad' }, { id: id + '1' }, { id }];
+    const request = { path: FOLDER_POSTS_PATH, method: 'GET', query: { max_results: '20' } };
+    for (const token of [null, 8, '   ']) {
+      interceptMe(mock);
+      mock.pool.intercept(request).reply(200, { data, errors: {}, meta: { next_token: token } });
+      const out = await xBookmarkFolderPosts.handler({ folder_id: FOLDER_ID }, contextFor(mock));
+      assert.deepEqual(out.data, {
+        items: [{ id, url: `https://x.com/i/status/${id}` }],
+        result_count: 1,
+      });
+      assert.equal(out.units, 5);
+      assert.equal(out.summary, '1 result(s).');
+    }
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
 test('BKF-1: folder posts are ids only, rendered as {id, url} without an untrusted note', async () => {
   const mock = mockHttp();
   interceptMe(mock);
