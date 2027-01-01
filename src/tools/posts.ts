@@ -42,6 +42,7 @@ import {
   RAW_MAX_RESULTS,
   billableUnits,
   capRawMaxResults,
+  listRows,
   postUrl,
   rawSummary,
   renderPosts,
@@ -125,7 +126,7 @@ export const xPostGet = defineTool({
     const units = billableUnits(res);
 
     if (input.raw === true) {
-      const all = res.data ?? [];
+      const all = listRows(res.data);
       const capped = all.slice(0, capRawMaxResults(all.length));
       const truncated = all.length > capped.length;
       return {

@@ -24,6 +24,7 @@ import { PAGE_BOUNDS, clampMaxResults, toCursor } from '../core/paginate.js';
 import {
   billableUnits,
   buildPage,
+  listRows,
   rawMaxResults,
   rawSummary,
   renderMissing,
@@ -168,11 +169,11 @@ export const xCommunitySearch = defineTool({
     if (input.raw === true) {
       return {
         data: res,
-        summary: rawSummary(`${res.data?.length ?? 0} raw communit(ies).`),
+        summary: rawSummary(`${units} raw communit(ies).`),
         units,
       };
     }
-    const page = buildPage((res.data ?? []).map(renderCommunity), {
+    const page = buildPage(listRows(res.data).map(renderCommunity), {
       untrusted: true,
       missing: renderMissing(res.errors),
       ...(typeof res.meta?.next_token === 'string' ? { nextToken: res.meta.next_token } : {}),

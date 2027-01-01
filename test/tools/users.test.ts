@@ -188,6 +188,42 @@ test('x_user_get de-dupes a user reached by both id and @handle', async () => {
   await mock.close();
 });
 
+test('COST-3: a damaged handle lookup leaves the id batch and its count intact', async () => {
+  const mock = mockHttp();
+  const errors = [{ value: 'absent', title: 'Not Found Error' }];
+  for (const raw of [false, true]) {
+    mock.pool
+      .intercept({
+        path: '/2/users',
+        method: 'GET',
+        query: { ids: '12', 'user.fields': USER_FIELDS },
+      })
+      .reply(200, NASA_BODY);
+    mock.pool
+      .intercept({
+        path: '/2/users/by',
+        method: 'GET',
+        query: { usernames: 'absent', 'user.fields': USER_FIELDS },
+      })
+      .reply(200, { data: 'invalid', errors });
+    const out = await xUserGet.handler({ users: ['12', '@absent'], raw }, ctxFor(mock));
+    assert.equal(out.units, 1);
+    if (raw) {
+      assert.deepEqual(out.data, { data: NASA_BODY.data, errors });
+      assert.equal(out.summary, `1 raw user record(s) ${UNTRUSTED_CONTENT_NOTE}`);
+    } else {
+      const batch = out.data as BatchResult<CompactUser>;
+      assert.deepEqual(
+        batch.items.map((row) => row.id),
+        ['12'],
+      );
+      assert.deepEqual(batch.missing, [{ id: 'absent', reason: 'not-found' }]);
+    }
+  }
+  mock.assertDone();
+  await mock.close();
+});
+
 test('x_user_get raw:true returns the uncompacted envelope, capped', async () => {
   const mock = mockHttp();
   mock.pool
@@ -240,6 +276,64 @@ test('x_user_get raw:true merges @handle + me batches and carries the API errors
   assert.deepEqual(envelope.errors, byFixture.errors);
   assert.equal(out.summary, `2 raw user record(s) ${UNTRUSTED_CONTENT_NOTE}`);
   assert.equal(out.units, 2); // one by-handle record + the me record
+  mock.assertDone();
+  await mock.close();
+});
+
+test('COST-3: a damaged me response preserves other users without billing a profile', async () => {
+  const mock = mockHttp();
+  const errors = [{ value: 'me', title: 'Not Found Error' }];
+  for (const data of [null, 'invalid', false, 7, [{ id: '13' }]]) {
+    mock.pool
+      .intercept({
+        path: '/2/users',
+        method: 'GET',
+        query: { ids: '12', 'user.fields': USER_FIELDS },
+      })
+      .reply(200, NASA_BODY)
+      .times(2);
+    mock.pool
+      .intercept({ path: '/2/users/me', method: 'GET', query: { 'user.fields': USER_FIELDS } })
+      .reply(200, { data, errors })
+      .times(2);
+
+    const users = ['12', 'me'];
+    const out = await xUserGet.handler({ users }, ctxFor(mock));
+    const batch = out.data as BatchResult<CompactUser>;
+    assert.deepEqual(
+      batch.items.map((row) => row.id),
+      ['12'],
+    );
+    assert.deepEqual(batch.missing, [{ id: 'me', reason: 'not-found' }]);
+    assert.equal(out.units, 1);
+    assert.equal(out.summary, `1 user(s), 1 missing ${UNTRUSTED_CONTENT_NOTE}`);
+    const raw = await xUserGet.handler({ users, raw: true }, ctxFor(mock));
+    assert.deepEqual(raw.data, { data: NASA_BODY.data, errors });
+    assert.equal(raw.units, 1);
+    assert.equal(raw.summary, `1 raw user record(s) ${UNTRUSTED_CONTENT_NOTE}`);
+  }
+  mock.assertDone();
+  await mock.close();
+});
+
+test('COST-3: a real me object still counts when the same id was also requested', async () => {
+  const mock = mockHttp();
+  mock.pool
+    .intercept({
+      path: '/2/users',
+      method: 'GET',
+      query: { ids: '12', 'user.fields': USER_FIELDS },
+    })
+    .reply(200, NASA_BODY);
+  mock.pool
+    .intercept({ path: '/2/users/me', method: 'GET', query: { 'user.fields': USER_FIELDS } })
+    .reply(200, { data: { id: '12' } });
+  const out = await xUserGet.handler({ users: ['12', 'me'] }, ctxFor(mock));
+  const batch = out.data as BatchResult<CompactUser>;
+  assert.equal(batch.items.length, 1);
+  assert.equal(batch.items[0]?.id, '12');
+  assert.equal(batch.missing, undefined);
+  assert.equal(out.units, 2);
   mock.assertDone();
   await mock.close();
 });

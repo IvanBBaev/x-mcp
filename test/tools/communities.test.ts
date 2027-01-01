@@ -16,6 +16,7 @@ import { OPT_IN_PACKAGES } from '../../src/core/packages.js';
 import { createRegistry } from '../../src/core/registry.js';
 import type { Registry, RegistryDeps } from '../../src/core/registry.js';
 import { UNTRUSTED_CONTENT_NOTE } from '../../src/core/render.js';
+import { ALL_MISSING_NOTE } from '../../src/core/render-shapes.js';
 import type { RawListResponse } from '../../src/core/render.js';
 import { FIELD_CAPS, TRUNCATION_MARKER } from '../../src/core/sanitize.js';
 import type { AnyToolDef, ToolContext } from '../../src/core/tooldef.js';
@@ -191,6 +192,43 @@ test('x_community_search: max_results is clamped to 10-100 with a note; page_tok
   assert.match(page.note ?? '', /10/);
   assert.equal(out.summary, '1 communit(ies).');
 
+  http.assertDone();
+  await http.close();
+});
+
+test('COMM-4: an unreadable community list retains its cursor without billing characters', async () => {
+  const http = mockHttp();
+  const envelope = {
+    data: 'invalid',
+    errors: [{ resource_id: '13', title: 'Deleted' }],
+    meta: { next_token: 'more' },
+  };
+  for (const raw of [false, true]) {
+    http.pool
+      .intercept({
+        path: '/2/communities/search',
+        method: 'GET',
+        query: { query: 'oss', max_results: '10', ...FIELDS },
+      })
+      .reply(200, envelope);
+    const out = await xCommunitySearch.handler(
+      { query: 'oss', max_results: 10, raw },
+      makeCtx(http),
+    );
+    assert.equal(out.units, 0);
+    if (raw) {
+      assert.deepEqual(out.data, envelope);
+      assert.equal(out.summary, `0 raw communit(ies). ${UNTRUSTED_CONTENT_NOTE}`);
+    } else {
+      assert.deepEqual(out.data, {
+        items: [],
+        result_count: 0,
+        next_token: 'more',
+        note: ALL_MISSING_NOTE,
+        missing: [{ id: '13', reason: 'deleted' }],
+      });
+    }
+  }
   http.assertDone();
   await http.close();
 });

@@ -197,10 +197,11 @@ export function preparePage(input: SharedPageInput): PreparedPage {
  * resource the page returned, not per call (COST-3).
  */
 export function rawOutput<T>(res: RawListResponse<T>): ToolOutput {
+  const units = billableUnits(res);
   return {
     data: res,
-    summary: rawSummary(`${res.data?.length ?? 0} raw result(s).`),
-    units: billableUnits(res),
+    summary: rawSummary(`${units} raw result(s).`),
+    units,
   };
 }
 

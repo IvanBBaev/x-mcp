@@ -220,6 +220,11 @@ development chronology lives in `WORKLOG.md`.
 
 ### Fixed
 
+- List reads now count returned rows only when X supplies an array. A string or an object
+  with a `length` property could overstate the session cost estimate or interrupt a partial
+  page. Compact pages keep the cursor and missing entries, and raw page summaries use the
+  same count as the session budget. Mixed user lookups also keep valid profiles and
+  reported errors when `me` returns a malformed value instead of a profile.
 - Recent and archive histograms keep readable buckets and the next page when X returns
   malformed entries. Partial reports identify whether the total came from X or from the
   readable buckets. A page with errors shows `missing[]` and distinguishes unavailable

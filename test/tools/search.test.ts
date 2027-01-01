@@ -852,6 +852,35 @@ test('x_news_search: max_results is clamped to 1-100 with a note; max_age_hours 
   await http.close();
 });
 
+test('NEWS-5: an object with a length cannot supply or bill news stories', async () => {
+  const http = mockHttp();
+  const envelope = { data: { length: 5 }, errors: [{ resource_id: '25', title: 'Deleted' }] };
+  for (const raw of [false, true]) {
+    http.pool
+      .intercept({
+        path: '/2/news/search',
+        method: 'GET',
+        query: { query: 'ai', ...NEWS_FIELD_PARAMS, max_results: '10' },
+      })
+      .reply(200, envelope);
+    const out = await xNewsSearch.handler({ query: 'ai', max_results: 10, raw }, makeCtx(http));
+    assert.equal(out.units, 0);
+    if (raw) {
+      assert.deepEqual(out.data, envelope);
+      assert.equal(out.summary, `0 raw stor(ies). ${UNTRUSTED_CONTENT_NOTE}`);
+    } else {
+      assert.deepEqual(out.data, {
+        items: [],
+        result_count: 0,
+        note: ALL_MISSING_NOTE,
+        missing: [{ id: '25', reason: 'deleted' }],
+      });
+    }
+  }
+  http.assertDone();
+  await http.close();
+});
+
 test('x_news_search: raw:true returns the exact envelope, caps the wire at 25 and keeps the warning (REND-10)', async () => {
   const http = mockHttp();
   const fixture = loadFixture<RawListResponse<RawNews>>('search/news-search.json');

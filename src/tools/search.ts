@@ -14,6 +14,7 @@ import { notFoundError } from '../core/errors.js';
 import {
   billableUnits,
   buildPage,
+  listRows,
   rawMaxResults,
   rawSummary,
   renderMissing,
@@ -149,7 +150,7 @@ export const xSearchRecent = defineTool({
     if (input.raw === true) {
       return {
         data: res,
-        summary: rawSummary(`${res.data?.length ?? 0} raw result(s).`),
+        summary: rawSummary(`${units} raw result(s).`),
         units,
       };
     }
@@ -319,10 +320,10 @@ export const xNewsSearch = defineTool({
     // NEWS-5: billed per story returned, from the raw envelope (COST-3).
     const units = billableUnits(res);
     if (input.raw === true) {
-      return { data: res, summary: rawSummary(`${res.data?.length ?? 0} raw stor(ies).`), units };
+      return { data: res, summary: rawSummary(`${units} raw stor(ies).`), units };
     }
     // NEWS-1: X returns one unpaginated page, so no next_token is ever emitted.
-    const page = buildPage((res.data ?? []).map(renderNews), {
+    const page = buildPage(listRows(res.data).map(renderNews), {
       untrusted: true,
       missing: renderMissing(res.errors),
       ...(clamp?.note ? { extraNotes: [clamp.note] } : {}),

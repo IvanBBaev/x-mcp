@@ -263,7 +263,7 @@ export function rawSummary(summary: string): string {
  * honest price of an empty page.
  */
 export function billableUnits(res: { readonly data?: readonly unknown[] | undefined }): number {
-  return res.data?.length ?? 0;
+  return listRows(res.data).length;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -391,8 +391,9 @@ export function rawMaxResults(clamped: number | undefined): number {
   return clamped === undefined ? RAW_DEFAULT_MAX_RESULTS : capRawMaxResults(clamped);
 }
 
-function asArray<T>(data: readonly T[] | undefined): readonly T[] {
-  return data ?? [];
+/** Only an array represents rows. A string or an object may also have a length. */
+export function listRows<T>(data: readonly T[] | undefined): readonly T[] {
+  return Array.isArray(data) ? (data as readonly T[]) : [];
 }
 
 function numOr(value: number | undefined): number | undefined {
@@ -758,7 +759,7 @@ export function renderPosts(
   include: readonly IncludeGroup<RawTweet>[] = [],
 ): BatchResult<CompactPost> {
   const inc = buildIncludes(res.includes);
-  const items = asArray(res.data).map((t): CompactPost => {
+  const items = listRows(res.data).map((t): CompactPost => {
     const post = renderPostWith(t, inc);
     const extra = renderExtra(include, t, res.includes);
     return extra === undefined ? post : { ...post, extra };
@@ -771,7 +772,7 @@ export function renderUsers(
   res: RawListResponse<RawUser>,
   include: readonly IncludeGroup<RawUser>[] = [],
 ): BatchResult<CompactUser> {
-  const items = asArray(res.data).map((u): CompactUser => {
+  const items = listRows(res.data).map((u): CompactUser => {
     const user = renderUser(u);
     const extra = renderExtra(include, u, res.includes);
     return extra === undefined ? user : { ...user, extra };
@@ -820,13 +821,13 @@ export function buildPage<T>(items: readonly T[], opts: PageOptions = {}): Page<
 /** Compact a paginated post response (timelines, search, …). */
 export function renderPostPage(res: RawListResponse<RawTweet>): Page<CompactPost> {
   const inc = buildIncludes(res.includes);
-  const items = asArray(res.data).map((t) => renderPostWith(t, inc));
+  const items = listRows(res.data).map((t) => renderPostWith(t, inc));
   return pageFrom(items, res);
 }
 
 /** Compact a paginated user response (followers, list members, …). */
 export function renderUserPage(res: RawListResponse<RawUser>): Page<CompactUser> {
-  const items = asArray(res.data).map((u) => renderUser(u));
+  const items = listRows(res.data).map((u) => renderUser(u));
   return pageFrom(items, res);
 }
 
@@ -836,14 +837,14 @@ export function renderDmPage(
   extraNotes?: readonly string[],
 ): Page<CompactDm> {
   const inc = buildIncludes(res.includes);
-  const items = asArray(res.data).map((d) => renderDmWith(d, inc));
+  const items = listRows(res.data).map((d) => renderDmWith(d, inc));
   return pageFrom(items, res, extraNotes);
 }
 
 /** Compact a paginated list response. */
 export function renderListPage(res: RawListResponse<RawList>): Page<CompactList> {
   const inc = buildIncludes(res.includes);
-  const items = asArray(res.data).map((l) => renderListWith(l, inc));
+  const items = listRows(res.data).map((l) => renderListWith(l, inc));
   return pageFrom(items, res);
 }
 

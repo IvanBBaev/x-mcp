@@ -6,11 +6,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  billableUnits,
   renderPost,
   renderUser,
   renderDm,
   renderList,
   renderPosts,
+  renderUsers,
   renderPostPage,
   renderUserPage,
   renderDmPage,
@@ -154,6 +156,27 @@ test('REND-2: every paged renderer carries missing[] from an errors-only page', 
     assert.equal(page.note, ALL_MISSING_NOTE);
     assert.deepEqual(page.missing, [{ id: '42', reason: 'protected' }]);
   }
+});
+
+test('COST-3/REND-2: non-array data is not a resource count or a list of rows', () => {
+  for (const data of [null, 'unreadable', { length: 7 }, { length: '7' }]) {
+    const res = { ...ERRORS_ONLY, data, meta: { next_token: 'n2' } } as never;
+    assert.equal(billableUnits(res), 0);
+    const missing = [{ id: '42', reason: 'protected' }];
+    for (const render of [renderPostPage, renderUserPage, renderDmPage, renderListPage]) {
+      assert.deepEqual(render(res), {
+        items: [],
+        result_count: 0,
+        next_token: 'n2',
+        note: ALL_MISSING_NOTE,
+        missing,
+      });
+    }
+    assert.deepEqual(renderPosts(res), { items: [], missing });
+    assert.deepEqual(renderUsers(res), { items: [], missing });
+  }
+  // Every slot of a real array still counts, even when the record is unusable.
+  assert.equal(billableUnits({ data: [null, { length: 7 }] }), 2);
 });
 
 test('REND-2: extra notes and next_token survive on an errors-only page', () => {

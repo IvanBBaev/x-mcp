@@ -1400,6 +1400,20 @@ test('a non-XError rejection propagates unchanged through the create and hide ca
   );
 });
 
+test('raw: an invalid post collection is empty before the local cap is applied', async () => {
+  const mock = mockHttp();
+  const errors = [{ value: '999', title: 'Not Found Error' }];
+  mock.pool
+    .intercept({ path: '/2/tweets', method: 'GET', query: queryFor('999') })
+    .reply(200, { data: { length: 7 }, errors });
+  const out = await xPostGet.handler({ ids: ['999'], raw: true }, contextFor(mock));
+  assert.deepEqual(out.data, { data: [], errors });
+  assert.equal(out.units, 0);
+  assert.equal(out.summary, `0 raw post(s) ${UNTRUSTED_CONTENT_NOTE}`);
+  mock.assertDone();
+  await mock.close();
+});
+
 test('raw: a data-less envelope (all ids missing) counts 0 and keeps the warning', async () => {
   const mock = mockHttp();
   // /2/tweets answers 200 with only `errors[]` when every requested id is gone — no

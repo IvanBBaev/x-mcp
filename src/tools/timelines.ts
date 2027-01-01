@@ -183,7 +183,7 @@ function renderTimelinePage(
   if (raw) {
     return {
       data: res,
-      summary: rawSummary(`${res.data?.length ?? 0} raw result(s).`),
+      summary: rawSummary(`${units} raw result(s).`),
       units,
     };
   }

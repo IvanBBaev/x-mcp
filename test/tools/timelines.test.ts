@@ -528,6 +528,40 @@ test('REND-10: raw:true returns the exact API JSON and caps max_results at 25', 
   await http.close();
 });
 
+test('COST-3: a length property cannot bill a malformed timeline as seven posts', async () => {
+  const http = mockHttp();
+  const envelope = {
+    data: { length: 7 },
+    meta: { next_token: 'abc' },
+    errors: [{ resource_id: '999', title: 'Deleted' }],
+  };
+  for (const raw of [false, true]) {
+    http.pool
+      .intercept({
+        path: '/2/users/50393960/tweets',
+        method: 'GET',
+        query: { ...TIMELINE_FIELD_PARAMS, max_results: '10' },
+      })
+      .reply(200, envelope);
+    const out = await xTimelineUser.handler({ user: '50393960', raw }, makeCtx(http));
+    assert.equal(out.units, 0);
+    if (raw) {
+      assert.deepEqual(out.data, envelope);
+      assert.equal(out.summary, `0 raw result(s). ${UNTRUSTED_CONTENT_NOTE}`);
+    } else {
+      assert.deepEqual(out.data, {
+        items: [],
+        result_count: 0,
+        next_token: 'abc',
+        note: ALL_MISSING_NOTE,
+        missing: [{ id: '999', reason: 'deleted' }],
+      });
+    }
+  }
+  http.assertDone();
+  await http.close();
+});
+
 test('REND-10: raw without max_results sends the raw default (10); a data-less 200 counts as 0', async () => {
   const http = mockHttp();
   // With no size asked for, the raw read sends the raw default (10) so the page stays under

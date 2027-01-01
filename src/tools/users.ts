@@ -8,10 +8,17 @@
 import { z } from 'zod';
 
 import { defineTool } from '../core/tooldef.js';
-import { capRawMaxResults, rawSummary, renderUsers, withUntrustedNote } from '../core/render.js';
+import {
+  capRawMaxResults,
+  listRows,
+  rawSummary,
+  renderUsers,
+  withUntrustedNote,
+} from '../core/render.js';
 import type { RawListResponse, RawUser } from '../core/render.js';
 import type { BatchResult, CompactUser, Missing } from '../core/render-shapes.js';
 import { batchCost } from '../core/pagecost.js';
+import { expansionRows } from '../core/include/group.js';
 import { USER_INCLUDE_GROUPS, describeInclude, selectGroups } from '../core/include/index.js';
 import { classifyUserRef } from '../core/resolve.js';
 import { getMe, getUsersByIds, getUsersByUsernames } from '../api/endpoints/users.js';
@@ -97,22 +104,18 @@ export function createUsersTools(deps: UsersToolDeps) {
       // Summed from the raw responses, so a user asked for twice (once by id, once by handle)
       // is charged twice even though the compact batch below de-duplicates it — X returned
       // and billed two records. `me` is one record when present.
-      const units =
-        (byIds?.data?.length ?? 0) +
-        (byHandles?.data?.length ?? 0) +
-        (meRes?.data !== undefined ? 1 : 0);
+      const idRows = listRows(byIds?.data);
+      const handleRows = listRows(byHandles?.data);
+      // The single-user endpoint returns one object, never a list. A damaged
+      // value must not create a billable row or hide the other users (REND-2).
+      const meRows = meRes?.data === undefined ? [] : expansionRows([meRes.data]);
+      const meErrors = listRows(meRes?.errors);
+      const units = idRows.length + handleRows.length + meRows.length;
 
       // raw: true → the merged, uncompacted envelope, capped at the endpoint maximum (REND-10).
       if (input.raw === true) {
-        const rawUsers: RawUser[] = [];
-        if (byIds?.data !== undefined) rawUsers.push(...byIds.data);
-        if (byHandles?.data !== undefined) rawUsers.push(...byHandles.data);
-        if (meRes?.data !== undefined) rawUsers.push(meRes.data);
-        const errors = [
-          ...(byIds?.errors ?? []),
-          ...(byHandles?.errors ?? []),
-          ...(meRes?.errors ?? []),
-        ];
+        const rawUsers: RawUser[] = [...idRows, ...handleRows, ...meRows];
+        const errors = [...listRows(byIds?.errors), ...listRows(byHandles?.errors), ...meErrors];
         const capped = rawUsers.slice(0, capRawMaxResults(rawUsers.length));
         const envelope: RawListResponse<RawUser> = {
           data: capped,
@@ -140,14 +143,7 @@ export function createUsersTools(deps: UsersToolDeps) {
 
       if (byIds !== undefined) addBatch(renderUsers(byIds, include));
       if (byHandles !== undefined) addBatch(renderUsers(byHandles, include));
-      if (meRes !== undefined) {
-        // Wrap the single `me` response as a one-item list so `renderUsers` compacts it uniformly.
-        const meList: RawListResponse<RawUser> = {
-          ...(meRes.data !== undefined ? { data: [meRes.data] } : {}),
-          ...(meRes.errors !== undefined ? { errors: meRes.errors } : {}),
-        };
-        addBatch(renderUsers(meList, include));
-      }
+      if (wantsMe) addBatch(renderUsers({ data: meRows, errors: meErrors }, include));
 
       // exactOptionalPropertyTypes: only include `missing` when there is something to report.
       const batch: BatchResult<CompactUser> = missing.length > 0 ? { items, missing } : { items };
