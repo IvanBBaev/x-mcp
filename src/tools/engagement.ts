@@ -629,9 +629,14 @@ export const xBookmarkFolderCreate = defineTool({
       'the bookmark folders endpoint cannot be addressed; the folder was not created.',
     );
     const res = await createBookmarkFolder(ctx.http, userId, input.name);
-    // DRIFT-1: a 201 without `data` still created the folder; report what is known.
-    const folderId = res.data?.id ?? '';
-    const name = sanitizeText(res.data?.name ?? input.name, { maxLength: FIELD_CAPS.name });
+    // BKF-5: the create is not idempotent. Keep the receipt even if either echo
+    // is unusable, and never turn a rounded numeric id into a folder reference.
+    const id = res?.data?.id;
+    const folderId = typeof id === 'string' && FOLDER_ID_PATTERN.test(id) ? id : '';
+    const echoed = res?.data?.name;
+    const options = { maxLength: FIELD_CAPS.name };
+    const clean = typeof echoed === 'string' ? sanitizeText(echoed, options) : '';
+    const name = clean.trim() === '' ? sanitizeText(input.name, options) : clean;
     return {
       data: { folder_id: folderId, name },
       summary: `Created bookmark folder "${name}"${folderId !== '' ? ` (id ${folderId})` : ''}.`,

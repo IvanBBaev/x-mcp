@@ -1047,6 +1047,50 @@ test('BKF-5: a 201 without data still reports the requested name (DRIFT-1)', asy
   await mock.close();
 });
 
+test('BKF-5: an absent or damaged echo cannot erase the created folder', async () => {
+  for (const body of [
+    '',
+    'null',
+    { data: { id: 123, name: { toString: false } } },
+    { data: { id: '1'.repeat(20), name: ' \u200b' } },
+  ]) {
+    const mock = mockHttp();
+    try {
+      interceptMe(mock);
+      mock.pool
+        .intercept({ path: '/2/users/9/bookmarks/folders', method: 'POST' })
+        .reply(201, body);
+      const out = await xBookmarkFolderCreate.handler({ name: 'La\u200bter' }, contextFor(mock));
+      assert.deepEqual(out.data, { folder_id: '', name: 'Later' });
+      assert.equal(out.summary, 'Created bookmark folder "Later".');
+      mock.assertDone();
+    } finally {
+      await mock.close();
+    }
+  }
+});
+
+test('BKF-5: the folder id and sanitized name survive independently', async () => {
+  const mock = mockHttp();
+  try {
+    interceptMe(mock);
+    mock.pool
+      .intercept({ path: '/2/users/9/bookmarks/folders', method: 'POST' })
+      .reply(201, { data: { id: FOLDER_ID, name: 7 } });
+    const first = await xBookmarkFolderCreate.handler({ name: 'Original' }, contextFor(mock));
+    assert.deepEqual(first.data, { folder_id: FOLDER_ID, name: 'Original' });
+    interceptMe(mock);
+    mock.pool
+      .intercept({ path: '/2/users/9/bookmarks/folders', method: 'POST' })
+      .reply(201, { data: { id: '123x', name: 'New\u202ename' } });
+    const second = await xBookmarkFolderCreate.handler({ name: 'Original' }, contextFor(mock));
+    assert.deepEqual(second.data, { folder_id: '', name: 'Newname' });
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
 test('bookmark folder tools: a me-response without an id addresses no folder endpoint', async () => {
   const cases = [
     {

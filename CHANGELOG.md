@@ -250,6 +250,8 @@ development chronology lives in `WORKLOG.md`.
 - `x_list_create` keeps a successful creation receipt when X returns a malformed ID or name.
   An unusable ID becomes an empty string. A missing or blank name falls back to the requested
   name. Both name sources use the same text cleanup as list reads.
+- `x_bookmark_folder_create` keeps a successful creation when X omits or damages the
+  receipt. It checks the folder ID and name separately and falls back to the requested name.
 
 ## [0.9.0] - 2026-12-25
 
