@@ -192,18 +192,23 @@ export const xRepostSet = defineTool({
   handler: async (input, ctx) => {
     const postId = parsePostId(input.post);
     const userId = await selfUserId(ctx);
-    const res =
-      input.action === 'repost'
-        ? await createRepost(ctx.http, { userId, postId })
-        : await deleteRepost(ctx.http, { userId, postId });
+    const adding = input.action === 'repost';
+    const res = adding
+      ? await createRepost(ctx.http, { userId, postId })
+      : await deleteRepost(ctx.http, { userId, postId });
     // The raw envelope says `retweeted`; the tool surface speaks "repost" (docs/03).
-    const reposted = res.data?.retweeted ?? input.action === 'repost';
+    const reposted: unknown = res?.data?.retweeted ?? adding;
+    if (typeof reposted !== 'boolean') {
+      throw apiError('X returned an unreadable state. Verify your reposts before retrying.');
+    }
     return {
       data: { post_id: postId, url: postUrl(postId), action: input.action, reposted },
       summary:
-        input.action === 'repost'
-          ? `Reposted post ${postId}.`
-          : `Removed repost of post ${postId}.`,
+        reposted !== adding
+          ? `Post ${postId} is ${reposted ? 'still' : 'not'} reposted.`
+          : adding
+            ? `Reposted post ${postId}.`
+            : `Removed repost of post ${postId}.`,
     };
   },
 });

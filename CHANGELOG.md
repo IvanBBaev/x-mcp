@@ -256,6 +256,8 @@ development chronology lives in `WORKLOG.md`.
   error list alone no longer marks every requested post as saved.
 - For a single post, `x_bookmark_set` reports the bookmark state that X returned. If the
   state is unreadable, it asks you to verify your bookmarks before trying again.
+- `x_repost_set` keeps a successful empty receipt and respects the returned repost state.
+  If X sends an unreadable state, it asks you to verify the post before trying again.
 
 ## [0.9.0] - 2026-12-25
 

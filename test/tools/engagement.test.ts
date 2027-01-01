@@ -292,6 +292,58 @@ test('unrepost: DELETE /2/users/me-id/retweets/:source_tweet_id reports reposted
   await mock.close();
 });
 
+test('repost: an opposite boolean changes the summary and the returned state', async () => {
+  const mock = mockHttp();
+  try {
+    const post = { post_id: '222', url: 'https://x.com/i/status/222' };
+    interceptMe(mock);
+    mock.pool
+      .intercept({ path: '/2/users/9/retweets', method: 'POST' })
+      .reply(200, { data: { retweeted: false } });
+    const added = await xRepostSet.handler({ post: '222', action: 'repost' }, contextFor(mock));
+    assert.deepEqual(added.data, { ...post, action: 'repost', reposted: false });
+    assert.equal(added.summary, 'Post 222 is not reposted.');
+    interceptMe(mock);
+    mock.pool
+      .intercept({ path: '/2/users/9/retweets/222', method: 'DELETE' })
+      .reply(200, { data: { retweeted: true } });
+    const removed = await xRepostSet.handler({ post: '222', action: 'unrepost' }, contextFor(mock));
+    assert.deepEqual(removed.data, { ...post, action: 'unrepost', reposted: true });
+    assert.equal(removed.summary, 'Post 222 is still reposted.');
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('DRIFT-1: reposts accept empty receipts and reject string states', async () => {
+  const mock = mockHttp();
+  try {
+    const request = { path: '/2/users/9/retweets', method: 'POST' };
+    const input = { post: '222', action: 'repost' } as const;
+    interceptMe(mock);
+    mock.pool.intercept(request).reply(200, 'null');
+    const added = await xRepostSet.handler(input, contextFor(mock));
+    assert.equal((added.data as { reposted: boolean }).reposted, true);
+    assert.equal(added.summary, 'Reposted post 222.');
+    interceptMe(mock);
+    mock.pool.intercept({ path: '/2/users/9/retweets/222', method: 'DELETE' }).reply(204);
+    const removed = await xRepostSet.handler({ post: '222', action: 'unrepost' }, contextFor(mock));
+    assert.equal((removed.data as { reposted: boolean }).reposted, false);
+    assert.equal(removed.summary, 'Removed repost of post 222.');
+    interceptMe(mock);
+    mock.pool.intercept(request).reply(200, { data: { retweeted: 'false' } });
+    await assert.rejects(
+      () => xRepostSet.handler(input, contextFor(mock)),
+      (err: unknown) =>
+        XError.is(err) && err.kind === 'api' && !err.retryable && /Verify/.test(err.message),
+    );
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
 // --- x_bookmark_set --------------------------------------------------------------
 
 test('bookmark add: POST /2/users/me-id/bookmarks with the tweet_id body', async () => {
