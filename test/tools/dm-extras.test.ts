@@ -184,7 +184,7 @@ test('DMX-2: the first message may be one attachment alone, or text with it', as
 });
 
 test('DMX-2/DRIFT-1: a 2xx without the documented ids still reports the create', async () => {
-  for (const body of [{}, { data: { dm_conversation_id: 42, dm_event_id: ' ' } }]) {
+  for (const body of ['', 'null', {}, { data: { dm_conversation_id: 42, dm_event_id: ' ' } }]) {
     const mock = mockHttp();
     mock.pool.intercept({ path: '/2/dm_conversations', method: 'POST' }).reply(201, body);
     const out = await xDmGroupCreate.handler(
@@ -307,15 +307,18 @@ test('DMX-4: x_dm_event_delete sends DELETE /2/dm_events/:id and says what X del
 
 test('DMX-4/DRIFT-1: deleted:false is reported as such; a 2xx without it is a delete', async () => {
   const cases = [
-    [{ data: { deleted: false } }, false],
-    [{}, true],
+    [200, { data: { deleted: false } }, false],
+    [200, {}, true],
+    [200, 'null', true],
+    [204, '', true],
   ] as const;
-  for (const [body, deleted] of cases) {
+  for (const [status, body, deleted] of cases) {
     const mock = mockHttp();
-    mock.pool.intercept({ path: `/2/dm_events/${EVENT}`, method: 'DELETE' }).reply(200, body);
+    mock.pool.intercept({ path: `/2/dm_events/${EVENT}`, method: 'DELETE' }).reply(status, body);
     const out = await xDmEventDelete.handler({ event_id: EVENT }, contextFor(mock));
     assert.deepEqual(out.data, { event_id: EVENT, deleted });
-    if (!deleted) assert.equal(out.summary, `X answered that DM event ${EVENT} was not deleted.`);
+    if (deleted) assert.equal(out.summary, `Deleted DM event ${EVENT}. ${DM_DELETE_NOTE}`);
+    else assert.equal(out.summary, `X answered that DM event ${EVENT} was not deleted.`);
     mock.assertDone();
     await mock.close();
   }

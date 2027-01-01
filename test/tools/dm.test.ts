@@ -426,6 +426,26 @@ test('x_dm_send: a 2xx confirmation without the documented envelope still report
   await mock.close();
 });
 
+test('DRIFT-1: an empty or null DM confirmation keeps the sent state and XChat note', async () => {
+  for (const [path, target] of [
+    ['/2/dm_conversations/with/777/messages', { participant: '777' }],
+    ['/2/dm_conversations/9-777/messages', { conversation_id: '9-777' }],
+  ] as const) {
+    for (const body of ['', 'null']) {
+      const mock = mockHttp();
+      try {
+        mock.pool.intercept({ path, method: 'POST' }).reply(201, body);
+        const out = await xDmSend.handler({ ...target, text: 'ping' }, contextFor(mock));
+        assert.deepEqual(out.data, { sent: true });
+        assert.equal(out.summary, `Sent DM. ${DM_XCHAT_NOTE}`);
+        mock.assertDone();
+      } finally {
+        await mock.close();
+      }
+    }
+  }
+});
+
 test('DRIFT-1: malformed receipt IDs cannot invalidate a successful DM send', async () => {
   const schema: Record<string, unknown> | undefined = toolOutputSchema('x_dm_send');
   assert.ok(schema);

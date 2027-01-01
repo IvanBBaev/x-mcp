@@ -587,8 +587,8 @@ export const xDmSend = defineTool({
     }
 
     // DRIFT-1: tolerate a 2xx confirmation without the documented envelope.
-    const conversationId = receiptId(res.data?.dm_conversation_id);
-    const eventId = receiptId(res.data?.dm_event_id);
+    const conversationId = receiptId(res?.data?.dm_conversation_id);
+    const eventId = receiptId(res?.data?.dm_event_id);
     const sent =
       conversationId !== undefined ? `Sent DM to conversation ${conversationId}.` : 'Sent DM.';
     return {

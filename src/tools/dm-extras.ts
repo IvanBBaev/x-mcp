@@ -172,8 +172,8 @@ export const xDmGroupCreate = defineTool({
       throw withXChatNote(err, DM_GROUP_XCHAT_NOTE); // DMX-6
     }
     // DRIFT-1: the spec requires both ids; a 2xx without them still reports the create.
-    const conversationId = receiptId(res.data?.dm_conversation_id);
-    const eventId = receiptId(res.data?.dm_event_id);
+    const conversationId = receiptId(res?.data?.dm_conversation_id);
+    const eventId = receiptId(res?.data?.dm_event_id);
     const members = input.participant_ids.length;
     const created =
       conversationId !== undefined
@@ -230,7 +230,7 @@ export const xDmEventDelete = defineTool({
   handler: async (input, ctx) => {
     const res = await deleteDmEvent(ctx.http, input.event_id);
     // DRIFT-1: only an explicit `deleted: false` is a refusal; a 2xx without it is a delete.
-    const deleted = res.data?.deleted !== false;
+    const deleted = res?.data?.deleted !== false;
     return {
       data: { event_id: input.event_id, deleted },
       summary: deleted
