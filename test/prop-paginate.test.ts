@@ -63,7 +63,7 @@ test('PAGE-1 property: page tokens round-trip verbatim; blank means first page',
   assert.equal(toCursor(undefined), undefined);
 });
 
-test('PAGE-4 property: the Page envelope — count, verbatim next_token iff non-empty, notes iff warranted', async () => {
+test('PAGE-4 property: the Page envelope — count, verbatim next_token iff non-blank, notes iff warranted', async () => {
   const itemsArb = fc.array(fc.record({ id: fc.string() }));
   const tokenArb = fc.option(fc.string(), { nil: undefined });
   const extraNoteArb = fc.option(fc.string({ minLength: 1 }), { nil: undefined });
@@ -72,9 +72,8 @@ test('PAGE-4 property: the Page envelope — count, verbatim next_token iff non-
       const page = buildPage(items, nextToken, extraNote);
       assert.equal(page.result_count, items.length);
       assert.deepEqual(page.items, items);
-      // next_token: present exactly when the API returned a non-empty cursor, and verbatim
-      // (PAGE-1). The last page omits the field entirely — never null, never ''.
-      const expectNext = typeof nextToken === 'string' && nextToken.length > 0;
+      // The next page must be reachable with the same opaque token under PAGE-1.
+      const expectNext = typeof nextToken === 'string' && /\S/u.test(nextToken);
       assert.equal(Object.hasOwn(page, 'next_token'), expectNext);
       if (expectNext) assert.equal(page.next_token, nextToken);
       // Notes: the zero-results note appears iff the page is empty (REND-1); an extra note
@@ -84,5 +83,12 @@ test('PAGE-4 property: the Page envelope — count, verbatim next_token iff non-
       assert.equal(note.includes(ZERO_RESULTS_NOTE), items.length === 0);
       if (extraNote !== undefined) assert.ok(note.includes(extraNote));
     }),
+    {
+      examples: [
+        [[], ' ', undefined],
+        [[{ id: '1' }], '\t\u00a0', 'clamped'],
+        [[], ' cursor ', undefined],
+      ],
+    },
   );
 });
