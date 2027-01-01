@@ -254,6 +254,8 @@ development chronology lives in `WORKLOG.md`.
   receipt. It checks the folder ID and name separately and falls back to the requested name.
 - A bulk `x_bookmark_set` keeps valid results when another entry is unreadable. An empty
   error list alone no longer marks every requested post as saved.
+- For a single post, `x_bookmark_set` reports the bookmark state that X returned. If the
+  state is unreadable, it asks you to verify your bookmarks before trying again.
 
 ## [0.9.0] - 2026-12-25
 

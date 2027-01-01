@@ -365,17 +365,22 @@ export const xBookmarkSet = defineTool({
     // The schema guarantees `post` here; the fallback is a typed refusal, not a crash.
     const postId = parsePostId(input.post ?? '');
     const userId = await selfUserId(ctx);
-    const res =
-      input.action === 'add'
-        ? await createBookmark(ctx.http, { userId, postId, ...folder })
-        : await deleteBookmark(ctx.http, { userId, postId });
-    const bookmarked = res.data?.bookmarked ?? input.action === 'add';
+    const adding = input.action === 'add';
+    const res = adding
+      ? await createBookmark(ctx.http, { userId, postId, ...folder })
+      : await deleteBookmark(ctx.http, { userId, postId });
+    const bookmarked: unknown = res?.data?.bookmarked ?? adding;
+    if (typeof bookmarked !== 'boolean') {
+      throw apiError('X returned an unreadable state. Verify your bookmarks before retrying.');
+    }
     return {
       data: { post_id: postId, url: postUrl(postId), action: input.action, bookmarked },
       summary:
-        input.action === 'add'
-          ? `Bookmarked post ${postId}.`
-          : `Removed bookmark from post ${postId}.`,
+        bookmarked !== adding
+          ? `Post ${postId} is ${bookmarked ? 'still' : 'not'} bookmarked.`
+          : adding
+            ? `Bookmarked post ${postId}.`
+            : `Removed bookmark from post ${postId}.`,
     };
   },
 });

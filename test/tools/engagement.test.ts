@@ -332,6 +332,56 @@ test('bookmark remove: DELETE /2/users/me-id/bookmarks/:tweet_id reports bookmar
   await mock.close();
 });
 
+test('DRIFT-1: the bookmark summary agrees with the state X returned', async () => {
+  const mock = mockHttp();
+  const post = { post_id: '333', url: 'https://x.com/i/status/333' };
+  try {
+    interceptMe(mock);
+    mock.pool
+      .intercept({ path: '/2/users/9/bookmarks', method: 'POST' })
+      .reply(200, { data: { bookmarked: false } });
+    const added = await xBookmarkSet.handler({ post: '333', action: 'add' }, contextFor(mock));
+    assert.deepEqual(added.data, { ...post, action: 'add', bookmarked: false });
+    assert.equal(added.summary, 'Post 333 is not bookmarked.');
+    interceptMe(mock);
+    mock.pool
+      .intercept({ path: '/2/users/9/bookmarks/333', method: 'DELETE' })
+      .reply(200, { data: { bookmarked: true } });
+    const removed = await xBookmarkSet.handler({ post: '333', action: 'remove' }, contextFor(mock));
+    assert.deepEqual(removed.data, { ...post, action: 'remove', bookmarked: true });
+    assert.equal(removed.summary, 'Post 333 is still bookmarked.');
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
+test('DRIFT-1: a bookmark state may be absent but must not be coerced', async () => {
+  const mock = mockHttp();
+  try {
+    const request = { path: '/2/users/9/bookmarks', method: 'POST' };
+    const input = { post: '333', action: 'add' } as const;
+    interceptMe(mock);
+    mock.pool.intercept(request).reply(200, 'null');
+    const added = await xBookmarkSet.handler(input, contextFor(mock));
+    assert.equal(added.summary, 'Bookmarked post 333.');
+    interceptMe(mock);
+    mock.pool.intercept({ path: '/2/users/9/bookmarks/333', method: 'DELETE' }).reply(204);
+    const removed = await xBookmarkSet.handler({ post: '333', action: 'remove' }, contextFor(mock));
+    assert.equal(removed.summary, 'Removed bookmark from post 333.');
+    interceptMe(mock);
+    mock.pool.intercept(request).reply(200, { data: { bookmarked: 'false' } });
+    await assert.rejects(
+      () => xBookmarkSet.handler(input, contextFor(mock)),
+      (err: unknown) =>
+        XError.is(err) && err.kind === 'api' && !err.retryable && /Verify/.test(err.message),
+    );
+    mock.assertDone();
+  } finally {
+    await mock.close();
+  }
+});
+
 // --- Post-ref normalization (REND-8) ----------------------------------------------
 
 test('REND-8: a full status URL normalizes to the numeric id on the wire', async () => {
