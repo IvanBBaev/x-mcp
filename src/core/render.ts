@@ -15,6 +15,7 @@
 //   REND-9  timestamps normalise to ISO-8601 UTC (never epoch / locale).
 //   REND-10 `raw: true` payloads are capped at 25 items (capRawMaxResults).
 
+import { toCursor } from './paginate.js';
 import { ALL_MISSING_NOTE, ZERO_RESULTS_NOTE } from './render-shapes.js';
 import type {
   BatchResult,
@@ -809,7 +810,8 @@ export function buildPage<T>(items: readonly T[], opts: PageOptions = {}): Page<
   for (const n of opts.extraNotes ?? []) notes.push(n);
 
   const page: MutablePage<T> = { items, result_count: items.length };
-  if (opts.nextToken !== undefined && opts.nextToken !== '') page.next_token = opts.nextToken;
+  const next = toCursor(opts.nextToken);
+  if (next !== undefined) page.next_token = next;
   if (notes.length > 0) page.note = notes.join(' ');
   if (missing.length > 0) page.missing = missing;
   return page;

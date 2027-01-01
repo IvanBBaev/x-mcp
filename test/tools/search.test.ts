@@ -123,6 +123,33 @@ test('x_search_recent: happy path renders a compact page with @handles and next_
   await http.close();
 });
 
+test('PAGE-4: a null cursor does not advertise more search results or count buckets', async () => {
+  const http = mockHttp();
+  try {
+    const meta = { next_token: null };
+    http.pool
+      .intercept({
+        path: '/2/tweets/search/recent',
+        method: 'GET',
+        query: { query: 'x', ...SEARCH_FIELD_PARAMS },
+      })
+      .reply(200, { data: [{ id: '1', text: 'kept' }], meta });
+    const page = await xSearchRecent.handler({ query: 'x' }, makeCtx(http));
+    assert.equal(page.units, 1);
+    assert.equal(page.summary, '1 result(s).');
+    assert.equal(Object.hasOwn(page.data as CompactPageResult, 'next_token'), false);
+
+    http.pool
+      .intercept({ path: '/2/tweets/counts/recent', method: 'GET', query: { query: 'x' } })
+      .reply(200, { data: [{ post_count: 7 }], meta });
+    const counts = await xPostCountsRecent.handler({ query: 'x' }, makeCtx(http));
+    assert.deepEqual(counts.data, { counts: [{ count: 7 }], total: 7 });
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
+});
+
 test('x_search_recent: over-bound max_results is clamped and the note explains it', async () => {
   const http = mockHttp();
   // Intercept pins max_results=100 (clamped), not 500 (requested): a match proves the clamp

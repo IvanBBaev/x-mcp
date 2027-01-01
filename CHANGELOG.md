@@ -271,6 +271,8 @@ development chronology lives in `WORKLOG.md`.
   an unavailable result.
 - Compact reads omit invalid timestamps from X. A null date no longer appears
   as January 1970, and a damaged date leaves the rest of the report readable.
+- Compact pages and count reports omit blank and non-string cursors. Search
+  no longer advertises more results when X returns a null cursor.
 
 ## [0.9.0] - 2026-12-25
 

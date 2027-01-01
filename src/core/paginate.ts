@@ -99,9 +99,10 @@ export function clampMaxResults(requested: number, bounds: PageBounds): MaxResul
  * The token round-trips verbatim — it is never parsed, trimmed, or re-encoded — so a
  * `next_token` handed back as `page_token` reproduces the exact cursor. A missing or
  * blank token means "start from the first page" and yields `undefined` (no cursor sent).
+ * Apply the same rule to unchecked response metadata before offering a next page.
  */
 export function toCursor(pageToken?: string): string | undefined {
-  if (pageToken === undefined) return undefined;
+  if (typeof pageToken !== 'string') return undefined;
   return pageToken.trim().length === 0 ? undefined : pageToken;
 }
 
@@ -129,7 +130,7 @@ export function pageTokenError(opts?: XErrorOptions): XError {
  *   appended; on an empty page both notes are surfaced together.
  */
 export function buildPage<T>(items: readonly T[], nextToken?: string, extraNote?: string): Page<T> {
-  const next = typeof nextToken === 'string' && nextToken.length > 0 ? nextToken : undefined;
+  const next = toCursor(nextToken);
 
   const notes: string[] = [];
   if (items.length === 0) notes.push(ZERO_RESULTS_NOTE);

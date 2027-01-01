@@ -588,6 +588,16 @@ test('renderList omits owner when the expansion is unresolvable (REND-5)', () =>
   assert.equal(Object.hasOwn(list, 'owner'), false);
 });
 
+test('PAGE-4: only a usable string can continue a compact page', () => {
+  for (const token of [null, 7, false, ['a'], { trim: 1 }, '', ' \t ']) {
+    const page = renderUserPage({ data: [{ id: '1' }], meta: { next_token: token } } as never);
+    assert.equal(page.result_count, 1);
+    assert.equal(Object.hasOwn(page, 'next_token'), false);
+  }
+  const cursor = ' opaque+/= ';
+  assert.equal(renderUserPage({ meta: { next_token: cursor } }).next_token, cursor);
+});
+
 test('a page omits next_token on the last page', () => {
   const page = renderUserPage({ data: [{ id: 'u1', username: 'a' }], meta: { result_count: 1 } });
   assert.equal(Object.hasOwn(page, 'next_token'), false);

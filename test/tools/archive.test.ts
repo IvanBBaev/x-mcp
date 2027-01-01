@@ -486,6 +486,25 @@ test('x_post_counts_archive: with no meta total the buckets are summed, and bare
   await http.close();
 });
 
+test('PAGE-4: archive counts omit unusable cursors only in compact output', async () => {
+  const http = mockHttp();
+  try {
+    for (const token of ['   ', ['later']]) {
+      const body = { data: [{ tweet_count: 2 }], meta: { next_token: token } };
+      for (const raw of [false, true]) {
+        http.pool
+          .intercept({ path: '/2/tweets/counts/all', method: 'GET', query: { query: 'x' } })
+          .reply(200, body);
+        const out = await xPostCountsArchive.handler({ query: 'x', raw }, makeCtx(http));
+        assert.deepEqual(out.data, raw ? body : { counts: [{ count: 2 }], total: 2 });
+      }
+    }
+    http.assertDone();
+  } finally {
+    await http.close();
+  }
+});
+
 test('x_post_counts_archive: a data-less compact envelope renders an empty histogram, total 0', async () => {
   const http = mockHttp();
   http.pool

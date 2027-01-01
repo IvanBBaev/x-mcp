@@ -246,10 +246,11 @@ export const xPostCountsRecent = defineTool({
       reportedTotal !== undefined
         ? finiteCount(reportedTotal)
         : counts.reduce((sum, b) => sum + b.count, 0);
+    const continuation = toCursor(res.meta?.next_token);
     const data = {
       counts,
       total,
-      ...(res.meta?.next_token !== undefined ? { next_token: res.meta.next_token } : {}),
+      ...(continuation !== undefined ? { next_token: continuation } : {}),
       ...(bounds.notes.length > 0 ? { note: bounds.notes.join(' ') } : {}),
     };
     return { data, summary: `${total} posts across ${counts.length} buckets.` };

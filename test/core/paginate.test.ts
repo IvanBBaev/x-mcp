@@ -175,7 +175,7 @@ test('PAGE-4: a full page passes next_token through and sets result_count', () =
 });
 
 test('PAGE-4: the last page omits next_token entirely (never null/undefined key)', () => {
-  for (const nt of [undefined, '', undefined as string | undefined]) {
+  for (const nt of [undefined, '', '  \t ']) {
     const page = buildPage(items('1', '2'), nt);
     assert.equal(page.result_count, 2);
     assert.equal(Object.hasOwn(page, 'next_token'), false);
